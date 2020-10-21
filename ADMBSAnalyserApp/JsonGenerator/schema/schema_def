@@ -1,0 +1,11 @@
+{
+  "$schema":"http://json-schema.org/draft-04/schema#",
+  "title":"MBScientificEA",
+  "description":"draft get/set object",
+  "type":"object",
+  "properties":{
+    "cmd":{"type":"string"},
+    "values":{"type":"array"},
+    "required": ["cmd","values"]
+  }
+}

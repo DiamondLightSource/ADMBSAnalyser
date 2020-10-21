@@ -1,1 +1,5 @@
-# Place any example specific dependencies here
+SUPPORT = /dls_sw/prod/R3.14.12.7/support
+
+FFMPEG = $(SUPPORT)/ffmpegServer/3-1dls2-5/
+
+ADUTIL = $(SUPPORT)/adUtil/2-24/
