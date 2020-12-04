@@ -94,6 +94,8 @@ public:
 
     void refresh();
 
+    std::string get_error_string();
+
     std::vector< std::pair< std::string, std::string > > put_response;
     std::vector< EAVariable* > put_response_ea;
     std::vector< EAVariable* > returnVariables;
@@ -122,6 +124,8 @@ private:
     int reply_index;
     bool frame_available;
     // std::string getValueAsString(rapidjson::Value v);
+
+    std::string error_string;
 
     std::string makeActionRequest(std::string value);
     std::string makeGetRequest(std::vector<std::string> values);

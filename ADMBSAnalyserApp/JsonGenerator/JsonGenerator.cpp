@@ -102,6 +102,9 @@ void JsonGenerator::parseString(std::string s) {
     validateJson(s);
 }
 
+std::string JsonGenerator::get_error_string(){
+    return error_string;
+}
 
 int JsonGenerator::parseResponse(std::string s) {
     std::vector<int>().swap(data_array);
@@ -121,19 +124,22 @@ int JsonGenerator::parseResponse(std::string s) {
         std::string det_response = (*document)["response"].GetString();
         if (det_response == "OK"){
             rpnse = OK;           
-
-
-
-}
-else if (det_response == "ERROR") {
-    rpnse = BAD;
-    int error_id = 0;
-    std::string error_msg((*document)["Error"].GetString());
-    if ((*document)["id"].IsInt()) {error_id = (*document)["id"].GetInt();}
-    else if ((*document)["id"].IsString()) {error_id = std::atoi((*document)["id"].GetString());}
+            error_string = "";
+        } else if (det_response == "ERROR") {
+            rpnse = BAD;
+            int error_id = 0;
+            std::string error_msg((*document)["Error"].GetString());
+            if ((*document)["id"].IsInt()) {
+                error_id = (*document)["id"].GetInt();
+            } else if ((*document)["id"].IsString()) {
+                error_id = std::atoi((*document)["id"].GetString());
+            }
             // std::string error_id = (*document)["id"].GetString();
-    std::cout<<"Received ERROR ("<<error_id<<"): "<<error_msg<<std::endl;
-    reply_index = error_id;
+            std::cout<<"Received ERROR ("<<error_id<<"): "<<error_msg<<std::endl;
+            std::stringstream ss;
+            ss << "ERROR ("<<error_id<<"): " << error_msg;
+            error_string = ss.str();
+            reply_index = error_id;
             if ((*document).HasMember("values")) { //Error, but returning updated values
 
             }
