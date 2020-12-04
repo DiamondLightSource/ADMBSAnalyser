@@ -192,27 +192,21 @@ ADMBAnalyser::~ADMBAnalyser() {
 
 asynStatus ADMBAnalyser::readStatus()
 {
-  int acquire;
+  int acquire = 0;
+  int connected = 0;
   getIntegerParam(ADAcquire, &acquire);
   if (!acquire){
-    this->unlock();
-    if (!getAll()) {
-      // Read status, OK
-    } else {
-      DEBUG(0, "Heartbeat failed, closing connection");
-      this->disconnect();
+    getIntegerParam(ADMBAnalyserConnected_, &connected);
+    if (connected == 1){
+      this->unlock();
+      if (!getAll()) {
+        // Read status, OK
+      } else {
+        DEBUG(0, "Heartbeat failed, closing connection");
+        this->disconnect();
+      }
+      this->lock();
     }
-    this->lock();
-  } else {
-/*    char cmd[EA_MAX_STRING];
-    std::vector<EAVariable*> v;
-    v.push_back(getEAParam(TotSteps));
-    std::string jsonOut(jg->get(v));
-
-    sprintf(cmd, jsonOut.c_str() );
-    printf("COMMAND: %s\n", cmd);
-    asynWriteRead(cmd, EA_MAX_STRING);
-*/
   }
   return asynSuccess;
 }
@@ -238,23 +232,27 @@ void ADMBAnalyser::ADMBAnalyserTask()
   status = epicsEventWaitWithTimeout(stopEventId_, 2);
 
 
-  jg = new JsonGenerator();
-  DEBUG(1, "JsonGenerator instantiated");
-
-  jg->UpdateADParamSet();
-
-  DEBUG(1, "getting all parameters");
-  if (!getAll()) {
-    DEBUG(1, "Created "<<paramMap.size()<<" Electron Analyser parameters.");
-    ADMBAnalyserParamsInstatiated_ = true;
-    printParams();
-    getImageSize();
-  }
-  else {
-    DEBUG(0, "ERROR getting parameters from device");
-    ADMBAnalyserParamsInstatiated_ = false;
-  }
-  validateImageSize();
+//  jg = new JsonGenerator();
+//  DEBUG(1, "JsonGenerator instantiated");
+//  printf("IN HERE   03!\n");
+//
+//  jg->UpdateADParamSet();
+//  printf("IN HERE   04!\n");
+//
+//  DEBUG(1, "getting all parameters");
+//  if (!getAll()) {
+//  printf("IN HERE   05!\n");
+//    DEBUG(1, "Created "<<paramMap.size()<<" Electron Analyser parameters.");
+//    ADMBAnalyserParamsInstatiated_ = true;
+//    printParams();
+//    getImageSize();
+//  printf("IN HERE   06!\n");
+//  }
+//  else {
+//    DEBUG(0, "ERROR getting parameters from device");
+//    ADMBAnalyserParamsInstatiated_ = false;
+//  }
+//  validateImageSize();
 
   currentIndex = 0;
   this->lock();
@@ -830,13 +828,40 @@ asynStatus ADMBAnalyser::makeConnection()
   status = connect();
   status |= connectData();
   status |= connectLiveData();
+
   if (status == asynSuccess){
-    setIntegerParam(ADStatus, ADStatusIdle);
-    setStringParam(ADStatusMessage, "");
+
+    if (firstConnect_){
+      jg = new JsonGenerator();
+      DEBUG(0, "JsonGenerator instantiated");
+
+      jg->UpdateADParamSet();
+      DEBUG(0, "JsonGenerator updateADParamSet called");
+      firstConnect_ = false;
+    }
+    if (!ADMBAnalyserParamsInstatiated_){
+      DEBUG(0, "First connection - Initialise parameters");
+      if (!getAll()) {
+        DEBUG(0, "Created "<<paramMap.size()<<" Electron Analyser parameters.");
+        ADMBAnalyserParamsInstatiated_ = true;
+        printParams();
+        getImageSize();
+        validateImageSize();
+      } else {
+        DEBUG(0, "Connection Failure");
+        setIntegerParam(ADStatus, ADStatusError);
+        setStringParam(ADStatusMessage, "Failed to reconnect to LabVIEW");
+        setIntegerParam(ADMBAnalyserConnected_, 0);
+      }
+    } else {
+      setIntegerParam(ADStatus, ADStatusIdle);
+      setStringParam(ADStatusMessage, "");
+    }
   } else {
     setIntegerParam(ADStatus, ADStatusError);
     setStringParam(ADStatusMessage, "Failed to reconnect to LabVIEW");
   }
+  callParamCallbacks();
   return (asynStatus)status;
 }
 
@@ -847,6 +872,17 @@ asynStatus ADMBAnalyser::connect()
 
   // Connect our Asyn user to the low level port that is a parameter to this constructor
   status = asynPortConnect(driverPort_, 0, &portUser_, "\r\n", "\r\n");
+
+  // Force reconnection to the control channel to ensure the LabVIEW application
+  // hasn't closed the connection due to inactivity
+  asynUser *tmp;
+  status = pasynCommonSyncIO->connect(driverPort_, 0, &tmp, NULL);
+  pasynCommonSyncIO->disconnectDevice(tmp);
+  pasynCommonSyncIO->connectDevice(tmp);
+  // If we don't wait for a short while here then the LabVIEW application does
+  // not see the first message
+  sleep(1);
+
   if (status != asynSuccess){
     DEBUG(0, "Connection Failure");
     setIntegerParam(ADMBAnalyserConnected_,     0);
@@ -960,10 +996,9 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 
   // Get the connected status
   getIntegerParam(ADMBAnalyserConnected_, &connected);
-
   // callParamCallbacks(); 
   // Only proceed if we are connected
-  if (connected == 1){
+//  if (connected == 1){
     sprintf(sendString, "%s", command);
     pasynOctetSyncIO->flush(portUser_); 
 
@@ -1000,7 +1035,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 //      }        
     }
     if (jg->rpnse != OK) {return asynError;}
-  }
+//  }
   return status;
 }
 
@@ -1520,16 +1555,23 @@ int ADMBAnalyser::setEAParam(std::string index, T1 v) {
 void ADMBAnalyser::setShutter(int open) {}
 
 asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
-  if (!ADMBAnalyserParamsInstatiated_) {return asynSuccess;}
   int varIndex = pasynUser->reason;
   asynStatus status = asynSuccess;
   int oldValue;
   char cmd[EA_MAX_STRING];
-
   int adstatus;
-
-
   int isAquiring;
+
+  if (!ADMBAnalyserParamsInstatiated_) {
+    if (varIndex == ADMBAnalyserConnect_) {
+      DEBUG(0, "Attempting a reconnection...");
+      status = makeConnection();
+      return status;
+    } else {
+//      this->disconnect();
+      return asynSuccess;
+    }
+  }
   getIntegerParam(ADAcquire, &isAquiring);
 
   if ((isAquiring) && (varIndex != ADAcquire) && (varIndex != ADReadStatus)) {

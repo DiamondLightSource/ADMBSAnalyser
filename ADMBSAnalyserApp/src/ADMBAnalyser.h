@@ -9,6 +9,7 @@
 
 // Asyn driver includes
 #include "asynOctetSyncIO.h"
+#include "asynCommonSyncIO.h"
 
 #include "JsonGenerator.h"
 #include "EAVariable.h"
