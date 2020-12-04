@@ -1016,6 +1016,14 @@ record(longin, "$(P)$(R)Progress_RBV")
   field(SCAN, "I/O Intr")
 }
 
+record(longin, "$(P)$(R)PreProgress_RBV") 
+{
+  field(DESC, "Swept mode pre-progress")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PRE_PROG")
+  field(SCAN, "I/O Intr")
+}
+
 record(longout, "$(P)$(R)Progress") 
 {
   field(DESC, "Progress")

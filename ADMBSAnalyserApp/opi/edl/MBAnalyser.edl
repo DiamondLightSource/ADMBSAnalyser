@@ -3,8 +3,8 @@ beginScreenProperties
 major 4
 minor 0
 release 1
-x 1001
-y 118
+x 510
+y 75
 w 390
 h 820
 font "arial-bold-r-12.0"
@@ -215,7 +215,7 @@ release 0
 x 5
 y 770
 w 380
-h 40
+h 45
 lineColor index 14
 fill
 fillColor index 3
@@ -228,9 +228,9 @@ major 4
 minor 1
 release 1
 x 85
-y 785
+y 800
 w 215
-h 15
+h 10
 indicatorColor index 16
 indicatorAlarm
 fgColor index 14
@@ -249,7 +249,7 @@ major 10
 minor 0
 release 0
 x 20
-y 785
+y 795
 w 60
 h 15
 controlPv "$(P)$(R)ArrayCounter_RBV"
@@ -287,7 +287,7 @@ major 10
 minor 0
 release 0
 x 310
-y 780
+y 790
 w 70
 h 25
 controlPv "$(P)$(R)TotSteps_RBV"
@@ -1320,5 +1320,26 @@ bgColor index 10
 fill
 font "arial-bold-r-12.0"
 fontAlign "center"
+endObjectProperties
+
+# (Bar)
+object activeBarClass
+beginObjectProperties
+major 4
+minor 1
+release 1
+x 85
+y 785
+w 215
+h 10
+indicatorColor index 20
+indicatorAlarm
+fgColor index 14
+bgColor index 3
+indicatorPv "$(P)$(R)PreProgress_RBV"
+font "arial-bold-r-12.0"
+min "0"
+max "100"
+scaleFormat "FFloat"
 endObjectProperties
 

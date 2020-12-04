@@ -36,7 +36,7 @@ unsigned int debug_level;
 static const char *driverName = "ADMBAnalyser";
 
 #define MIN_DELAY 1e-5
-#define WRITEREAD_TIMEOUT 8.0
+#define WRITEREAD_TIMEOUT 0.5
 #define CONNECTION_WAIT 0.0 // seconds to wait after connection before sending first message
 #define RETRYREADCOUNT 5
 #define HEARTBEATTIMER 1e6
@@ -128,6 +128,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserLiveDataConnectedString, asynParamInt32,    &ADMBAnalyserLiveDataConnected_);
     createParam(ADMBAnalyserPauseAcqString,          asynParamInt32,    &ADMBAnalyserPauseAcq_);
     createParam(ADMBAnalyserTotalProgressString,     asynParamInt32,    &ADMBAnalyserTotalProgress_);
+    createParam(ADMBAnalyserPreProgressString,       asynParamInt32,    &ADMBAnalyserPreProgress_);
     
 
     setIntegerParam(ADMBAnalyserConnected_,          0);
@@ -135,6 +136,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     setIntegerParam(ADMBAnalyserLiveDataConnected_,  0);
     setIntegerParam(ADMBAnalyserPauseAcq_,           0);
     setIntegerParam(ADMBAnalyserTotalProgress_,      0);
+    setIntegerParam(ADMBAnalyserPreProgress_,        0);
     setIntegerParam(NDArrayCallbacks,                1);
 
     // setStringParam(rawInput, "Hello World!!");
@@ -228,7 +230,10 @@ void ADMBAnalyser::ADMBAnalyserTask()
   int numSteps = 0;
   int numScans = 0;
   int totSteps = 0;
+  int totPreImages = 0;
+  int currentPreImage = 0;
   std::string mode = "";
+  epicsTimeStamp ts;
 
   status = epicsEventWaitWithTimeout(stopEventId_, 2);
 
@@ -268,6 +273,10 @@ void ADMBAnalyser::ADMBAnalyserTask()
       jg->reset_image_index();
       setEAParam("actScans", 0);
       currentIndex = 1;
+      receivedIndex = 0;
+      totPreImages = 0;
+      currentPreImage = 0;
+      setIntegerParam(ADMBAnalyserPreProgress_, 0);
 
       if(!status){
         setStringParam(ADStatusMessage, "Waiting for the acquire command");
@@ -284,6 +293,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
       callParamCallbacks();
       DEBUG(1, "Waiting for acquire");
       status = epicsEventWait(this->startEventId_);
+//      printf("STARTING\n");
+//      epicsTimeGetCurrent(&ts);
+//      epicsTimeShow(&ts, 1);
       // Flush the data channel
       this->flushData();
 
@@ -322,9 +334,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
       setIntegerParam(ADMBAnalyserTotalProgress_, totSteps);
       setIntegerParam(TotSteps, totSteps);
 
+      getIntegerParam(NDArrayCounter, &imageCounter);
     }
     else {   
-      getIntegerParam(NDArrayCounter, &imageCounter);
 
       if (!pauseAcquire && ADMBAnalyserParamsInstatiated_) {
         setStringParam(ADStatusMessage, "Acquiring data...");
@@ -335,44 +347,82 @@ void ADMBAnalyser::ADMBAnalyserTask()
       setEAParam("actScans", actScans);
       setIntegerParam(ActScans, getEAParam("actScans")->getIntValue());
 
-        if ((imageCounter >= (totSteps)) && (numScans != 0)) {
-          setIntegerParam(ADAcquire, 0);
-          stopAcquisition();
-          acquire = 0;          
+        if (mode == "Swept"){
+          if ((receivedIndex >= totSteps) && (numScans != 0)) {
+            setIntegerParam(ADAcquire, 0);
+            acquire = 0;          
+          }
+        } else {
+          if ((imageCounter > (totSteps)) && (numScans != 0)) {
+            setIntegerParam(ADAcquire, 0);
+            acquire = 0;          
+          }
         }
         // else {stopAcq = false;}
         callParamCallbacks();
         
         if (acquire) {
-          status = asynDataWriteRead(currentIndex, &receivedIndex); 
+//          printf("START WAITING FOR IMAGE\n");
+//          epicsTimeGetCurrent(&ts);
+//          epicsTimeShow(&ts, 1);
+
+          // Indexing is different for the different modes
+          // If we are fixed or dither the first frame is index 1
+          // If we are in swept mode the first valid index is 0
+          // In swept mode negative index values are invalid images
+          if (mode == "Swept"){
+            status = asynDataWriteRead(currentIndex-1, &receivedIndex); 
+          } else {
+            status = asynDataWriteRead(currentIndex, &receivedIndex); 
+          }
 
           if (!status){
-            // Only increase the image request index if we has correctly read out the image
-            //previousIndex = currentIndex;
-            //currentIndex = jg->current_image_index();
-            if (receivedIndex != 0){
+            // Indexing is different for the different modes
+            // If we are fixed or dither the first frame is index 1
+            // If we are in swept mode the first valid index is 0
+            // In swept mode negative index values are invalid images
+            if (mode == "Swept"){
+              // Check if we are receiving negative frames
+              if (receivedIndex < 0){
+                if (totPreImages == 0){
+                  totPreImages = -receivedIndex;
+                }
+                currentPreImage = totPreImages + receivedIndex + 1;
+                setIntegerParam(ADMBAnalyserPreProgress_, (currentPreImage * 100 / totPreImages));
+              }
+              receivedIndex++;
+              if (receivedIndex > 0){
+                setIntegerParam(Progress, (receivedIndex * 100 / totSteps));
+                setIntegerParam(NDArrayCounter, receivedIndex);
+              }
               currentIndex = receivedIndex + 1;
             } else {
-              currentIndex++;
-            }
+              // Only increase the image request index if we has correctly read out the image
+              if (receivedIndex != 0){
+                currentIndex = receivedIndex + 1;
+              } else {
+                currentIndex++;
+              }
 
+              if (totSteps > 0) {
+                if (currentIndex >= 0){
+                  setIntegerParam(Progress, (currentIndex * 100 / totSteps));
+                }
+              } else {
+                setIntegerParam(Progress, 0);
+              }
+              if (currentIndex >= 0){
+                imageCounter = currentIndex;
+              }
+              if (imageCounter == 0){
+                setIntegerParam(NDArrayCounter, 0);
+              } else {
+                setIntegerParam(NDArrayCounter, imageCounter-1);
+              }
+            }
             // Increase image counter
-
             getIntegerParam(ADNumImagesCounter, &numImagesCounter);
-            // getIntegerParam(TotSteps, &stepsCounter);
-
-
-            // if (jg->data_array.size() > 0) {
-            //   currentIndex++;// = jg->current_image_index();
-            //   setIntegerParam(NumSteps, (currentIndex % stepsCounter));
-            if (totSteps > 0) {
-              setIntegerParam(Progress, (currentIndex * 100 / totSteps));
-            } else {
-              setIntegerParam(Progress, 0);
-            }
-            imageCounter = currentIndex;
             numImagesCounter++;
-            setIntegerParam(NDArrayCounter, imageCounter);
             setIntegerParam(ADNumImagesCounter, numImagesCounter);
             callParamCallbacks();
             jg->refresh();
@@ -380,27 +430,13 @@ void ADMBAnalyser::ADMBAnalyserTask()
           else {// Failure to retrieve image}
           }
 
-          this->unlock();
-          status = epicsEventWaitWithTimeout(stopEventId_, ADMB_UPDATE_RATE);
-          this->lock();
           getIntegerParam(ADAcquire, &acquire);
           if (!acquire) {stopAcquisition();}
-
-          
         }
       }
-      // this->unlock();
-      // getAll();
       callParamCallbacks();
-      // this->lock();
-
     }
-    // this->unlock();
-
-    
-
   }
-     
 }
 
 void ADMBAnalyser::ADMBAnalyserLiveDataTask()
@@ -937,30 +973,31 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
   status = pasynOctetSyncIO->writeRead(portUser_ ,
      sendString, strlen(sendString),
      replyArray, returnBufferSize,
-     WRITEREAD_TIMEOUT,
+     WRITEREAD_TIMEOUT * 16.0,
      &nwrite, &nread, &eomReason );
     replyArray[nread]='\0';
   epicsTimeGetCurrent(&ts);
 
   DEBUG(5, "Reply: "<<replyArray);
 
-    if (tryWriteReadCommand(*jg, replyArray)) {
-      bool readMessageSuccess = false;
-      for (int i=0;i<RETRYREADCOUNT;i++){       
-
-        status = pasynOctetSyncIO->read(portUser_ ,replyArray, returnBufferSize,
-         WRITEREAD_TIMEOUT, &nread, &eomReason);
-
-        if (!tryWriteReadCommand(*jg, replyArray)) {
-          readMessageSuccess = true;break;}
-        else if (jg->currentReplyIndex() == jg->currentCommandIndex()) { //ie response had correct id, but not read successfully
-        DEBUG(5, "Received reply to message #"<<jg->currentCommandIndex()<<" but failed to read message");
-        break;}
-      }
-      if (!readMessageSuccess) {
-        DEBUG(5, "Failed to read reply for message #"<<jg->currentCommandIndex());
-        return asynError;       
-      }        
+    status = tryWriteReadCommand(*jg, replyArray);
+    if (status) {
+      //bool readMessageSuccess = false;
+      //for (int i=0;i<RETRYREADCOUNT;i++){       
+//
+//        status = pasynOctetSyncIO->read(portUser_ ,replyArray, returnBufferSize,
+//         WRITEREAD_TIMEOUT, &nread, &eomReason);
+//
+//        if (!tryWriteReadCommand(*jg, replyArray)) {
+//          readMessageSuccess = true;break;}
+//        else if (jg->currentReplyIndex() == jg->currentCommandIndex()) { //ie response had correct id, but not read successfully
+//        DEBUG(5, "Received reply to message #"<<jg->currentCommandIndex()<<" but failed to read message");
+//        break;}
+//      }
+//      if (!readMessageSuccess) {
+//        DEBUG(5, "Failed to read reply for message #"<<jg->currentCommandIndex());
+//        return asynError;       
+//      }        
     }
     if (jg->rpnse != OK) {return asynError;}
   }
@@ -978,7 +1015,18 @@ asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[
     return asynError;
   }
   else if (jg.currentReplyIndex() == jg.currentCommandIndex()) {
-    return doJsonCommand(jg);
+    asynStatus status = doJsonCommand(jg);
+    if (!status){
+      // Check for error response
+      std::string err = jg.get_error_string();
+      if (err != ""){
+        setStringParam(ADStatusMessage, jg.get_error_string().c_str());
+        setIntegerParam(ADStatus, ADStatusError);
+        callParamCallbacks();
+        return asynError;
+      }
+    }
+    return status;
   }
   return asynError;
 }
@@ -1044,17 +1092,13 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
   int connected = 0;
   char replyArray[RETURN_BUFFER_DATA] = {0};
 
-  epicsTimeStamp ts;
-  epicsTimeGetCurrent(&ts);
-  double init_ts = (ts.secPastEpoch + ts.nsec / 1e9);
-  double delta_ts = (ts.secPastEpoch + ts.nsec / 1e9);
   int repliedIndex = 0;
   int data_msg_length = 0;
   int header_marker = 0;
   int img_width = 0;
   int img_height = 0;
 
-  DEBUG(4, "Frame capture ["<<requestedIndex<<"] start time : "<<init_ts);
+  //DEBUG(4, "Frame capture ["<<requestedIndex<<"] start time : "<<init_ts);
 
   // Get the connected status
   getIntegerParam(ADMBAnalyserDataConnected_, &connected);
@@ -1066,9 +1110,6 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
 
     // Read the first 20 btyes of the message
     pasynOctetSyncIO->read(portDataUser_ ,replyArray, 20, WRITEREAD_TIMEOUT, &nread, &eomReason);
-    epicsTimeGetCurrent(&ts);
-    delta_ts = (ts.secPastEpoch + ts.nsec / 1e9) - init_ts;
-    DEBUG(4, "Message header read complete after "<<delta_ts<<" seconds, "<<nread<<" bytes read.");
 
     if (nread == 20){
 
@@ -1093,16 +1134,15 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
 
       if (header_marker == 0xF0F0){
         // Now read the rest of the message      
-        pasynOctetSyncIO->read(portDataUser_ ,replyArray, data_msg_length, 5.0*WRITEREAD_TIMEOUT, &nread, &eomReason);
+        pasynOctetSyncIO->read(portDataUser_ ,replyArray, data_msg_length, WRITEREAD_TIMEOUT, &nread, &eomReason);
     
         this->lock();
 
-        epicsTimeGetCurrent(&ts);
-        delta_ts = (ts.secPastEpoch + ts.nsec / 1e9) - init_ts;
-        DEBUG(4, "Message read complete after "<<delta_ts<<" seconds");
-        DEBUG(4, "Data message read "<<nread<<" bytes");
-
-        dataCallback(replyArray, img_width, img_height);
+        // We only need to push the frame if it is valid, we do not want to push swept mode
+        // frames that are not part of the acquisition
+        if (repliedIndex >= 0){
+          dataCallback(replyArray, img_width, img_height);
+        }
       } else {
         DEBUG(0, "Corruption in data messages, incorrect header marker (should be 0xF0F0): "<<header_marker);
         this->flushData();
@@ -1497,6 +1537,12 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     return asynError;
   }
 
+
+  if (varIndex != ADReadStatus){
+    setStringParam(ADStatusMessage, "");
+    setIntegerParam(ADStatus, ADStatusIdle);
+  }
+
   getIntegerParam(ADStatus, &adstatus);
   getIntegerParam(varIndex, &oldValue);
 
@@ -1543,7 +1589,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     if (status) {
       setEAParam(varIndex, oldValue);
       setIntegerParam(varIndex, oldValue);
-      status=asynSuccess;}
+    }
   }
   else if (varIndex == ADReadStatus) {
     status = readStatus();
@@ -1630,7 +1676,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
       setEAParam(alternateVariableID, oldValue);
       setIntegerParam(alternateVariableID, oldValue);
       setIntegerParam(varIndex, oldValue);
-      status=asynSuccess;}
+    }
 
   }
   else {
@@ -1649,6 +1695,8 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
   double oldValue;
   char cmd[EA_MAX_STRING];
 
+  setStringParam(ADStatusMessage, "");
+  setIntegerParam(ADStatus, ADStatusIdle);
   getDoubleParam(varIndex, &oldValue);
 
   if (varIndex == ADAcquireTime){
@@ -1887,12 +1935,22 @@ void ADMBAnalyser::printParams() {
 
 asynStatus ADMBAnalyser::startAcquisition() {
   asynStatus status = asynSuccess;
+  epicsTimeStamp ts;
 
   char cmd[EA_MAX_STRING];
   std::string jsonOut(jg->startAcq(jg->currentCommandIndex()+1));
   sprintf(cmd, jsonOut.c_str() );
   DEBUG(1, "Start Acquisition Command: "<<cmd);
+
+//  printf("SENDING START COMMAND\n");
+//  epicsTimeGetCurrent(&ts);
+//  epicsTimeShow(&ts, 1);
+
   status = asynWriteRead(cmd, EA_MAX_STRING);
+
+//  printf("GOT START COMMAND REPLY\n");
+//  epicsTimeGetCurrent(&ts);
+//  epicsTimeShow(&ts, 1);
 
   return status;
 }

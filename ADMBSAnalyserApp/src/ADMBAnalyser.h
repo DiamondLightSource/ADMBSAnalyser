@@ -31,6 +31,7 @@
 #define ADMBAnalyserLiveDataConnectedString   "ADMBAnalyserLiveData_CONNECTED"
 #define ADMBAnalyserPauseAcqString    "ADMBAnalyser_PAUSE_ACQ"
 #define ADMBAnalyserTotalProgressString   "ADMBAnalyser_TOT_PROG"
+#define ADMBAnalyserPreProgressString   "ADMBAnalyser_PRE_PROG"
 
 
 extern unsigned int debug_level;
@@ -147,6 +148,7 @@ protected:
     int ADMBAnalyserLiveDataConnected_;
     bool ADMBAnalyserParamsInstatiated_;
     int ADMBAnalyserTotalProgress_;
+    int ADMBAnalyserPreProgress_;
 
     int AcqMode;
     #define FIRST_SIM_DETECTOR_PARAM AcqMode
