@@ -367,23 +367,23 @@ record(mbbi, "$(P)$(R)AcqMode_RBV")
 #   field(PINI, "YES")
 # }
 
-record(mbbo, "$(P)$(R)Fitting") 
-{
-  field(DESC, "Fitting")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)Fitting")
-  field(PINI, "YES")
-  field(VAL,  "0")  
-}
+#record(mbbo, "$(P)$(R)Fitting") 
+#{
+#  field(DESC, "Fitting")
+#  field(DTYP, "asynInt32")
+#  field(OUT,  "@asyn($(PORT) 0)Fitting")
+#  field(PINI, "YES")
+#  field(VAL,  "0")  
+#}
 
 # Report back current lens mode
-record(mbbi, "$(P)$(R)Fitting_RBV") 
-{
-  field(DESC, "Fitting Readback")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)Fitting")
-  field(SCAN, "I/O Intr")
-}
+#record(mbbi, "$(P)$(R)Fitting_RBV") 
+#{
+#  field(DESC, "Fitting Readback")
+#  field(DTYP, "asynInt32")
+#  field(INP,  "@asyn($(PORT) 0)Fitting")
+#  field(SCAN, "I/O Intr")
+#}
 
 record(mbbo, "$(P)$(R)LensMode") 
 {
@@ -545,28 +545,12 @@ record(longin, "$(P)$(R)DateNumber_RBV")
   field(SCAN, "I/O Intr")
 }
 
-record(longout, "$(P)$(R)DateNumber") 
-{
-  field(DESC, "DateNumber")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)DateNumber")
-  field(PINI, "YES")
-}
-
 record(longin, "$(P)$(R)LocDet_RBV") 
 {
   field(DESC, "LocDet")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)LocDet")
   field(SCAN, "I/O Intr")
-}
-
-record(longout, "$(P)$(R)LocDet") 
-{
-  field(DESC, "LocDet")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)LocDet")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)NumScans_RBV") 
@@ -591,14 +575,6 @@ record(longin, "$(P)$(R)Spin_RBV")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)Spin")
   field(SCAN, "I/O Intr")
-}
-
-record(longout, "$(P)$(R)Spin") 
-{
-  field(DESC, "Spin")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)Spin")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)TotSteps_RBV") 
