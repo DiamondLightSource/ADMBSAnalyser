@@ -227,7 +227,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
   int totPreImages = 0;
   int currentPreImage = 0;
   std::string mode = "";
-  epicsTimeStamp ts;
+//  epicsTimeStamp ts;
 
   status = epicsEventWaitWithTimeout(stopEventId_, 2);
 
@@ -1977,7 +1977,7 @@ void ADMBAnalyser::printParams() {
 
 asynStatus ADMBAnalyser::startAcquisition() {
   asynStatus status = asynSuccess;
-  epicsTimeStamp ts;
+//  epicsTimeStamp ts;
 
   char cmd[EA_MAX_STRING];
   std::string jsonOut(jg->startAcq(jg->currentCommandIndex()+1));

@@ -8,6 +8,8 @@
 #% macro, P, Device Prefix
 #% macro, R, Device Suffix
 #% macro, PORT, Asyn Port name
+#% macro, ADDR, Asyn address
+#% macro, TIMEOUT, Timeout for Asyn communication
 
 # This associates the template with an edm screen
 # % gui, $(PORT), edmtab, MBAnalyser.edl, P=$(P),R=$(R)
