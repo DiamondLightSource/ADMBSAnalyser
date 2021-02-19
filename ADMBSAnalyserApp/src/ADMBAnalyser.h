@@ -26,13 +26,15 @@
 #define EA_TRIGGER_INT 0
 #define EA_TRIGGER_EXT 1
 
-#define ADMBAnalyserConnectString   "ADMBAnalyser_CONNECT"
-#define ADMBAnalyserConnectedString   "ADMBAnalyser_CONNECTED"
-#define ADMBAnalyserDataConnectedString   "ADMBAnalyserData_CONNECTED"
-#define ADMBAnalyserLiveDataConnectedString   "ADMBAnalyserLiveData_CONNECTED"
-#define ADMBAnalyserPauseAcqString    "ADMBAnalyser_PAUSE_ACQ"
-#define ADMBAnalyserTotalProgressString   "ADMBAnalyser_TOT_PROG"
-#define ADMBAnalyserPreProgressString   "ADMBAnalyser_PRE_PROG"
+#define ADMBAnalyserConnectString           "ADMBAnalyser_CONNECT"
+#define ADMBAnalyserConnectedString         "ADMBAnalyser_CONNECTED"
+#define ADMBAnalyserDataConnectedString     "ADMBAnalyserData_CONNECTED"
+#define ADMBAnalyserLiveDataConnectedString "ADMBAnalyserLiveData_CONNECTED"
+#define ADMBAnalyserPauseAcqString          "ADMBAnalyser_PAUSE_ACQ"
+#define ADMBAnalyserTotalProgressString     "ADMBAnalyser_TOT_PROG"
+#define ADMBAnalyserPreProgressString       "ADMBAnalyser_PRE_PROG"
+#define ADMBAnalyserProgressCounterString   "ADMBAnalyser_PROG_CNTR"
+#define ADMBAnalyserProgressPctString       "ADMBAnalyser_PROG_PCT"
 
 
 extern unsigned int debug_level;
@@ -150,6 +152,8 @@ protected:
     bool ADMBAnalyserParamsInstatiated_;
     int ADMBAnalyserTotalProgress_;
     int ADMBAnalyserPreProgress_;
+    int ADMBAnalyserProgressCounter_;
+    int ADMBAnalyserProgressPct_;
 
     int AcqMode;
     #define FIRST_SIM_DETECTOR_PARAM AcqMode

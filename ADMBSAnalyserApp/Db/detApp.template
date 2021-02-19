@@ -19,76 +19,6 @@ include "ADBase.template"
 
 ########## Disable Redundant areaDetector Fields #########
 
-# record(longout, "$(P)$(R)BinX")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longin, "$(P)$(R)BinX_RBV")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longout, "$(P)$(R)BinY")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longin, "$(P)$(R)BinY_RBV")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longout, "$(P)$(R)MinX")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longin, "$(P)$(R)MinX_RBV")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longin, "$(P)$(R)MaxSizeX_RBV")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longout, "$(P)$(R)MinY")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longin, "$(P)$(R)MinY_RBV")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longin, "$(P)$(R)MaxSizeX_RBV")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longout, "$(P)$(R)SizeX")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longin, "$(P)$(R)SizeX_RBV")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longout, "$(P)$(R)SizeY")
-# {
-#   field(DISA, "1")
-# }
-
-# record(longin, "$(P)$(R)SizeY_RBV")
-# {
-#   field(DISA, "1")
-# }
-
 record(ao, "$(P)$(R)Gain")
 {
   field(DISA, "1")
@@ -122,7 +52,6 @@ record(mbbi, "$(P)$(R)ColorMode_RBV")
 
 record(mbbo, "$(P)$(R)DataType")
 {
-#  field(DISA, "1")
    field(PINI, "YES")
    field(DTYP, "asynInt32")
    field(OUT,  "@asyn($(PORT),$(ADDR=0),$(TIMEOUT=1))DATA_TYPE")
@@ -148,7 +77,6 @@ record(mbbo, "$(P)$(R)DataType")
 
 record(mbbi, "$(P)$(R)DataType_RBV")
 {
-#  field(DISA, "1")
    field(DTYP, "asynInt32")
    field(INP,  "@asyn($(PORT),$(ADDR=0),$(TIMEOUT=1))DATA_TYPE")
    field(ZRST, "Int32")
@@ -232,24 +160,6 @@ record(ao, "$(P)$(R)CentreKE")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
-
-#record(ai, "$(P)$(R)KEIncrement_RBV") 
-#{
-#  field(DESC, "KEIncrement")
-#  field(DTYP, "asynFloat64")
-#  field(INP,  "@asyn($(PORT) 0)KEIncrement")
-#  field(SCAN, "I/O Intr")
-#}
-
-#record(ao, "$(P)$(R)KEIncrement") 
-#{
-#  field(DESC, "KEIncrement")
-#  field(DTYP, "asynFloat64")
-#  field(OUT,  "@asyn($(PORT) 0)KEIncrement")
-#  field(PINI, "YES")
-#  field(PREC, "3")
-#  field(VAL,  "0.0")
-#}
 
 record(ai, "$(P)$(R)StepSize_RBV") 
 {
@@ -337,56 +247,6 @@ record(mbbi, "$(P)$(R)AcqMode_RBV")
   field(SCAN, "I/O Intr")
 }
 
-# record(longin, "$(P)$(R)AcqMode_RBV") 
-# {
-#   field(DESC, "AcqMode")
-#   field(DTYP, "asynInt32")
-#   field(INP,  "@asyn($(PORT) 0)AcqMode")
-#   field(SCAN, "I/O Intr")
-# }
-
-# record(longout, "$(P)$(R)AcqMode") 
-# {
-#   field(DESC, "AcqMode")
-#   field(DTYP, "asynInt32")
-#   field(OUT,  "@asyn($(PORT) 0)AcqMode")
-#   field(PINI, "YES")
-# }
-
-# record(longin, "$(P)$(R)Fitting_RBV") 
-# {
-#   field(DESC, "Fitting")
-#   field(DTYP, "asynInt32")
-#   field(INP,  "@asyn($(PORT) 0)Fitting")
-#   field(SCAN, "I/O Intr")
-# }
-
-# record(longout, "$(P)$(R)Fitting") 
-# {
-#   field(DESC, "Fitting")
-#   field(DTYP, "asynInt32")
-#   field(OUT,  "@asyn($(PORT) 0)Fitting")
-#   field(PINI, "YES")
-# }
-
-#record(mbbo, "$(P)$(R)Fitting") 
-#{
-#  field(DESC, "Fitting")
-#  field(DTYP, "asynInt32")
-#  field(OUT,  "@asyn($(PORT) 0)Fitting")
-#  field(PINI, "YES")
-#  field(VAL,  "0")  
-#}
-
-# Report back current lens mode
-#record(mbbi, "$(P)$(R)Fitting_RBV") 
-#{
-#  field(DESC, "Fitting Readback")
-#  field(DTYP, "asynInt32")
-#  field(INP,  "@asyn($(PORT) 0)Fitting")
-#  field(SCAN, "I/O Intr")
-#}
-
 record(mbbo, "$(P)$(R)LensMode") 
 {
   field(DESC, "LensMode")
@@ -405,21 +265,6 @@ record(mbbi, "$(P)$(R)LensMode_RBV")
   field(SCAN, "I/O Intr")
 }
 
-# record(longin, "$(P)$(R)PassEnergy_RBV") 
-# {
-#   field(DESC, "PassEnergy")
-#   field(DTYP, "asynInt32")
-#   field(INP,  "@asyn($(PORT) 0)PassEnergy")
-#   field(SCAN, "I/O Intr")
-# }
-
-# record(longout, "$(P)$(R)PassEnergy") 
-# {
-#   field(DESC, "PassEnergy")
-#   field(DTYP, "asynInt32")
-#   field(OUT,  "@asyn($(PORT) 0)PassEnergy")
-#   field(PINI, "YES")
-# }
 record(mbbo, "$(P)$(R)PassEnergy") 
 {
   field(DESC, "PassEnergy")
@@ -429,7 +274,6 @@ record(mbbo, "$(P)$(R)PassEnergy")
   field(VAL,  "0")  
 }
 
-# Report back current lens mode
 record(mbbi, "$(P)$(R)PassEnergy_RBV") 
 {
   field(DESC, "PassEnergy Readback")
@@ -503,9 +347,6 @@ record(stringin, "$(P)$(R)RegName_RBV")
   field(INP,  "@asyn($(PORT) 0)RegName")
   field(SCAN, "I/O Intr")
 }
-
-
-
 
 record(longin, "$(P)$(R)ActScans_RBV") 
 {
@@ -1008,4 +849,20 @@ record(longout, "$(P)$(R)Progress")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)Progress")
   field(PINI, "YES")
+}
+
+record(longin, "$(P)$(R)ProgressCounter_RBV")
+{
+  field(DESC, "Progress counter")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PROG_CNTR")
+  field(SCAN, "I/O Intr")
+}
+
+record(longin, "$(P)$(R)ProgressPct_RBV")
+{
+  field(DESC, "Progress counter")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PROG_PCT")
+  field(SCAN, "I/O Intr")
 }

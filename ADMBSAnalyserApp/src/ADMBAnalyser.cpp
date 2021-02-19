@@ -117,7 +117,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     setIntegerParam(NDDataType, 4);
 
 
-  if (status) {
+    if (status) {
         printf("%s: unable to set camera parameters\n", functionName);
         return;
     }
@@ -129,17 +129,17 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserPauseAcqString,          asynParamInt32,    &ADMBAnalyserPauseAcq_);
     createParam(ADMBAnalyserTotalProgressString,     asynParamInt32,    &ADMBAnalyserTotalProgress_);
     createParam(ADMBAnalyserPreProgressString,       asynParamInt32,    &ADMBAnalyserPreProgress_);
-    
-
+    createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,    &ADMBAnalyserProgressCounter_);
+    createParam(ADMBAnalyserProgressPctString,       asynParamInt32,    &ADMBAnalyserProgressPct_);
     setIntegerParam(ADMBAnalyserConnected_,          0);
     setIntegerParam(ADMBAnalyserDataConnected_,      0);
     setIntegerParam(ADMBAnalyserLiveDataConnected_,  0);
     setIntegerParam(ADMBAnalyserPauseAcq_,           0);
     setIntegerParam(ADMBAnalyserTotalProgress_,      0);
     setIntegerParam(ADMBAnalyserPreProgress_,        0);
+    setIntegerParam(ADMBAnalyserProgressCounter_,    0);
+    setIntegerParam(ADMBAnalyserProgressPct_,        0);
     setIntegerParam(NDArrayCallbacks,                1);
-
-    // setStringParam(rawInput, "Hello World!!");
 
     // Create the epicsEvents for signalling to the SPECS Analyser task when acquisition starts
     this->startEventId_ = epicsEventCreate(epicsEventEmpty);
@@ -220,51 +220,25 @@ void ADMBAnalyser::ADMBAnalyserTask()
   epicsTimeGetCurrent(&timeStamp);
   int status = asynSuccess;
   int acquire, pauseAcquire, currentIndex, receivedIndex;
-  int imageCounter, numImagesCounter;
+  int imageCounter = 0;
+  int numImagesCounter = 0;
+  int imageMode, numImages;
   int numSteps = 0;
   int numScans = 0;
   int totSteps = 0;
   int totPreImages = 0;
   int currentPreImage = 0;
   std::string mode = "";
-//  epicsTimeStamp ts;
 
   status = epicsEventWaitWithTimeout(stopEventId_, 2);
-
-
-//  jg = new JsonGenerator();
-//  DEBUG(1, "JsonGenerator instantiated");
-//  printf("IN HERE   03!\n");
-//
-//  jg->UpdateADParamSet();
-//  printf("IN HERE   04!\n");
-//
-//  DEBUG(1, "getting all parameters");
-//  if (!getAll()) {
-//  printf("IN HERE   05!\n");
-//    DEBUG(1, "Created "<<paramMap.size()<<" Electron Analyser parameters.");
-//    ADMBAnalyserParamsInstatiated_ = true;
-//    printParams();
-//    getImageSize();
-//  printf("IN HERE   06!\n");
-//  }
-//  else {
-//    DEBUG(0, "ERROR getting parameters from device");
-//    ADMBAnalyserParamsInstatiated_ = false;
-//  }
-//  validateImageSize();
 
   currentIndex = 0;
   this->lock();
 
   while (1){
-
-
     getIntegerParam(ADAcquire, &acquire);
     getIntegerParam(ADMBAnalyserPauseAcq_, &pauseAcquire);
     // If we are not acquiring or encountered a problem then wait for a semaphore that is given when acquisition is started
-    
-
     if (!acquire){
       // Reset the paused state in case the previous acquisition had been paused
       setIntegerParam(ADMBAnalyserPauseAcq_, 0);
@@ -274,7 +248,6 @@ void ADMBAnalyser::ADMBAnalyserTask()
       receivedIndex = 0;
       totPreImages = 0;
       currentPreImage = 0;
-      setIntegerParam(ADMBAnalyserPreProgress_, 0);
 
       if(!status){
         setStringParam(ADStatusMessage, "Waiting for the acquire command");
@@ -297,8 +270,12 @@ void ADMBAnalyser::ADMBAnalyserTask()
       // Flush the data channel
       this->flushData();
 
+      setIntegerParam(ADMBAnalyserProgressPct_, 0);
+      setIntegerParam(ADMBAnalyserPreProgress_, 0);
+
       DEBUG(1, "Acquisition starting");
       this->lock();
+      getIntegerParam(ADImageMode, &imageMode);
 
       if (!startAcquisition()) {
         setIntegerParam(ADAcquire, 1);
@@ -310,8 +287,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
         setStringParam(ADStatusMessage, "ERROR: Could not start acquisition");
       }
 
-      setIntegerParam(NDArrayCounter, 0);
+//      setIntegerParam(NDArrayCounter, 0);
       setIntegerParam(ADNumImagesCounter, 0);
+      imageCounter = 0;
       callParamCallbacks();
 
       mode = getEAParam("acqMode")->getStringValue();
@@ -332,7 +310,8 @@ void ADMBAnalyser::ADMBAnalyserTask()
       setIntegerParam(ADMBAnalyserTotalProgress_, totSteps);
       setIntegerParam(TotSteps, totSteps);
 
-      getIntegerParam(NDArrayCounter, &imageCounter);
+//      getIntegerParam(NDArrayCounter, &imageCounter);
+      getIntegerParam(ADNumImages, &numImages);
     }
     else {   
 
@@ -347,13 +326,41 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
         if (mode == "Swept"){
           if ((receivedIndex >= totSteps) && (numScans != 0)) {
-            setIntegerParam(ADAcquire, 0);
-            acquire = 0;          
+            getIntegerParam(ADNumImagesCounter, &numImagesCounter);
+            numImagesCounter++;
+            setIntegerParam(ADNumImagesCounter, numImagesCounter);
+            // See if acquisition is done
+            if ((imageMode == ADImageSingle) ||
+              ((imageMode == ADImageMultiple) &&
+              (numImagesCounter >= numImages))) {
+              setIntegerParam(ADAcquire, 0);
+              acquire = 0;
+            } else {
+              // Inform the labview software to start acquiring again
+              currentIndex = 1;
+              receivedIndex = 0;
+              currentPreImage = 0;
+              startAcquisition();
+            }
           }
         } else {
           if ((imageCounter > (totSteps)) && (numScans != 0)) {
-            setIntegerParam(ADAcquire, 0);
-            acquire = 0;          
+            getIntegerParam(ADNumImagesCounter, &numImagesCounter);
+            numImagesCounter++;
+            setIntegerParam(ADNumImagesCounter, numImagesCounter);
+            // See if acquisition is done
+            if ((imageMode == ADImageSingle) ||
+              ((imageMode == ADImageMultiple) &&
+              (numImagesCounter >= numImages))) {
+              setIntegerParam(ADAcquire, 0);
+              acquire = 0;
+            } else {
+              // Inform the labview software to start acquiring again
+              currentIndex = 1;
+              receivedIndex = 0;
+              currentPreImage = 0;
+              startAcquisition();
+            }
           }
         }
         // else {stopAcq = false;}
@@ -390,8 +397,8 @@ void ADMBAnalyser::ADMBAnalyserTask()
               }
               receivedIndex++;
               if (receivedIndex > 0){
-                setIntegerParam(Progress, (receivedIndex * 100 / totSteps));
-                setIntegerParam(NDArrayCounter, receivedIndex);
+                setIntegerParam(ADMBAnalyserProgressPct_, (receivedIndex * 100 / totSteps));
+                setIntegerParam(ADMBAnalyserProgressCounter_, receivedIndex);
               }
               currentIndex = receivedIndex + 1;
             } else {
@@ -404,24 +411,21 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
               if (totSteps > 0) {
                 if (currentIndex >= 0){
-                  setIntegerParam(Progress, (currentIndex * 100 / totSteps));
+                  setIntegerParam(ADMBAnalyserProgressPct_, (currentIndex * 100 / totSteps));
                 }
               } else {
-                setIntegerParam(Progress, 0);
+                setIntegerParam(ADMBAnalyserProgressPct_, 0);
               }
               if (currentIndex >= 0){
                 imageCounter = currentIndex;
               }
               if (imageCounter == 0){
-                setIntegerParam(NDArrayCounter, 0);
+                setIntegerParam(ADMBAnalyserProgressCounter_, 0);
               } else {
-                setIntegerParam(NDArrayCounter, imageCounter-1);
+                setIntegerParam(ADMBAnalyserProgressCounter_, imageCounter-1);
               }
             }
             // Increase image counter
-            getIntegerParam(ADNumImagesCounter, &numImagesCounter);
-            numImagesCounter++;
-            setIntegerParam(ADNumImagesCounter, numImagesCounter);
             callParamCallbacks();
             jg->refresh();
           }
@@ -1128,6 +1132,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
   char replyArray[RETURN_BUFFER_DATA] = {0};
 
   int repliedIndex = 0;
+  int ndArrayCounter = 0;
   int data_msg_length = 0;
   int header_marker = 0;
   int img_width = 0;
@@ -1155,7 +1160,9 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
       repliedIndex = ntohl(*iptr);
       DEBUG(4, "Index : " << repliedIndex);
       if (requestedIndex != repliedIndex){
-        DEBUG(0, "WARNING: Expected frame index : " << requestedIndex << " but received index : " << repliedIndex);
+        if (repliedIndex >= 0){
+          DEBUG(0, "WARNING: Expected frame index : " << requestedIndex << " but received index : " << repliedIndex);
+        }
       }
       iptr++;
       img_width = ntohl(*iptr);
@@ -1177,6 +1184,10 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
         // frames that are not part of the acquisition
         if (repliedIndex >= 0){
           dataCallback(replyArray, img_width, img_height);
+          // Record here that we have pushed out a frame
+          getIntegerParam(NDArrayCounter, &ndArrayCounter);
+          ndArrayCounter++;
+          setIntegerParam(NDArrayCounter, ndArrayCounter);
         }
       } else {
         DEBUG(0, "Corruption in data messages, incorrect header marker (should be 0xF0F0): "<<header_marker);
