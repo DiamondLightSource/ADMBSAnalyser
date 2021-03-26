@@ -203,6 +203,18 @@ protected:
     int SoftBinX;
     int SoftBinY;
 
+    int EscaleMult;
+    int EscaleMax;
+    int EscaleMin;
+    int YScaleMult;
+    int YScaleMax;
+    int YScaleMin;
+    int YScaleName;
+    int XScaleMult;
+    int XScaleMax;
+    int XScaleMin;
+    int XScaleName;
+
     int RegNum;
 
     int Xtab;

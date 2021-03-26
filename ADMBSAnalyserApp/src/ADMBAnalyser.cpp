@@ -1504,6 +1504,30 @@ void ADMBAnalyser::createEAParams() {
     EAVariable *v_SoftBinY = new EAInt("softBinY", 0, 0, 1000);
     createEAParam(SoftBinY, *v_SoftBinY);
 
+    EAVariable *v_EscaleMult = new EADouble("EScaleMult", 0.0, -10000.0, 10000.0);
+    createEAParam(EscaleMult, *v_EscaleMult);
+    EAVariable *v_EscaleMax = new EADouble("EScaleMax", 0.0, -10000.0, 10000.0);
+    createEAParam(EscaleMax, *v_EscaleMax);
+    EAVariable *v_EscaleMin = new EADouble("EScaleMin", 0.0, -10000.0, 10000.0);
+    createEAParam(EscaleMin, *v_EscaleMin);
+    EAVariable *v_YScaleMult = new EADouble("YScaleMult", 0.0, -10000.0, 10000.0);
+    createEAParam(YScaleMult, *v_YScaleMult);
+    EAVariable *v_YScaleMax = new EADouble("YScaleMax", 0.0, -10000.0, 10000.0);
+    createEAParam(YScaleMax, *v_YScaleMax);
+    EAVariable *v_YScaleMin = new EADouble("YScaleMin", 0.0, -10000.0, 10000.0);
+    createEAParam(YScaleMin, *v_YScaleMin);
+    EAVariable *v_YScaleName = new EAString("YScaleName", "");
+    createEAParam(YScaleName, *v_YScaleName);
+    EAVariable *v_XScaleMult = new EADouble("XScaleMult", 0.0, -10000.0, 10000.0);
+    createEAParam(XScaleMult, *v_XScaleMult);
+    EAVariable *v_XScaleMax = new EADouble("XScaleMax", 0.0, -10000.0, 10000.0);
+    createEAParam(XScaleMax, *v_XScaleMax);
+    EAVariable *v_XScaleMin = new EADouble("XScaleMin", 0.0, -10000.0, 10000.0);
+    createEAParam(XScaleMin, *v_XScaleMin);
+    EAVariable *v_XScaleName = new EAString("XScaleName", "");
+    createEAParam(XScaleName, *v_XScaleName);
+
+
     EAVariable *v_Xtab = new EAInt("xtab", 0, 0, 1);
     createEAParam(Xtab, *v_Xtab);
 

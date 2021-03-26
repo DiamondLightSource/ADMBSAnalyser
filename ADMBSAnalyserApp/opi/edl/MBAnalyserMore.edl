@@ -3,9 +3,9 @@ beginScreenProperties
 major 4
 minor 0
 release 1
-x 492
-y 312
-w 710
+x 652
+y 403
+w 670
 h 280
 font "arial-bold-r-12.0"
 ctlFont "arial-bold-r-12.0"
@@ -32,7 +32,7 @@ minor 0
 release 0
 x 0
 y 0
-w 500
+w 670
 h 30
 lineColor index 48
 fill
@@ -64,7 +64,7 @@ beginObjectProperties
 major 4
 minor 1
 release 0
-x 640
+x 605
 y 245
 w 60
 h 25
@@ -85,7 +85,7 @@ minor 0
 release 0
 x 10
 y 50
-w 690
+w 655
 h 190
 lineColor index 14
 fill
@@ -117,37 +117,18 @@ beginObjectProperties
 major 10
 minor 0
 release 0
-x 265
+x 195
 y 65
-w 80
+w 135
 h 20
-controlPv "$(P)$(R)DithSteps_RBV"
-precision 3
+controlPv "$(P)$(R)EScaleMult_RBV"
+precision 5
 fgColor index 16
 fgAlarm
 bgColor index 10
 fill
 font "arial-bold-r-12.0"
 fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 185
-y 65
-w 80
-h 20
-controlPv "$(P)$(R)DithSteps"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
 endObjectProperties
 
 # (Static Text)
@@ -165,7 +146,7 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "Dith Steps"
+  "Energy Scale Mult"
 }
 endObjectProperties
 
@@ -175,37 +156,18 @@ beginObjectProperties
 major 10
 minor 0
 release 0
-x 265
+x 195
 y 90
-w 80
+w 135
 h 20
-controlPv "$(P)$(R)Frames_RBV"
-precision 3
+controlPv "$(P)$(R)EScaleMin_RBV"
+precision 5
 fgColor index 16
 fgAlarm
 bgColor index 10
 fill
 font "arial-bold-r-12.0"
 fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 185
-y 90
-w 80
-h 20
-controlPv "$(P)$(R)Frames"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
 endObjectProperties
 
 # (Static Text)
@@ -223,7 +185,7 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "Frames"
+  "Energy Scale Min"
 }
 endObjectProperties
 
@@ -233,13 +195,13 @@ beginObjectProperties
 major 10
 minor 0
 release 0
-x 265
+x 195
 y 115
-w 80
+w 135
 h 20
-controlPv "$(P)$(R)KEIncrement_RBV"
+controlPv "$(P)$(R)EScaleMax_RBV"
 displayMode "decimal"
-precision 3
+precision 5
 fgColor index 16
 fgAlarm
 bgColor index 10
@@ -248,57 +210,78 @@ font "arial-bold-r-12.0"
 fontAlign "center"
 endObjectProperties
 
-# (Textentry)
-object TextentryClass
+# (Static Text)
+object activeXTextClass
+beginObjectProperties
+major 4
+minor 1
+release 1
+x 30
+y 115
+w 150
+h 20
+font "arial-bold-r-12.0"
+fgColor index 14
+bgColor index 3
+useDisplayBg
+value {
+  "Energy Scale Max"
+}
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
 beginObjectProperties
 major 10
 minor 0
 release 0
-x 185
-y 115
-w 80
+x 195
+y 140
+w 135
 h 20
-controlPv "$(P)$(R)KEIncrement"
+controlPv "$(P)$(R)XScaleMult_RBV"
+precision 5
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 195
+y 165
+w 135
+h 20
+controlPv "$(P)$(R)XScaleMin_RBV"
+precision 5
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 195
+y 190
+w 135
+h 20
+controlPv "$(P)$(R)XScaleMax_RBV"
 displayMode "decimal"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
-endObjectProperties
-
-# (Static Text)
-object activeXTextClass
-beginObjectProperties
-major 4
-minor 1
-release 1
-x 30
-y 115
-w 150
-h 20
-font "arial-bold-r-12.0"
-fgColor index 14
-bgColor index 3
-useDisplayBg
-value {
-  "Kinetic Energy Increment (eV)"
-}
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 265
-y 140
-w 80
-h 20
-controlPv "$(P)$(R)PassEnergy_RBV"
-precision 3
+precision 5
 fgColor index 16
 fgAlarm
 bgColor index 10
@@ -307,23 +290,24 @@ font "arial-bold-r-12.0"
 fontAlign "center"
 endObjectProperties
 
-# (Textentry)
-object TextentryClass
+# (Textupdate)
+object TextupdateClass
 beginObjectProperties
 major 10
 minor 0
 release 0
-x 185
-y 140
-w 80
+x 195
+y 215
+w 135
 h 20
-controlPv "$(P)$(R)PassEnergy"
-precision 3
-fgColor index 25
+controlPv "$(P)$(R)XScaleName_RBV"
+displayMode "decimal"
+fgColor index 16
 fgAlarm
-bgColor index 3
+bgColor index 10
 fill
 font "arial-bold-r-12.0"
+fontAlign "center"
 endObjectProperties
 
 # (Static Text)
@@ -341,47 +325,8 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "Pass Energy"
+  "X Scale Mult"
 }
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 265
-y 165
-w 80
-h 20
-controlPv "$(P)$(R)NumSteps_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 185
-y 165
-w 80
-h 20
-controlPv "$(P)$(R)NumSteps"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
 endObjectProperties
 
 # (Static Text)
@@ -399,47 +344,8 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "No. Steps"
+  "X Scale Min"
 }
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 265
-y 190
-w 80
-h 20
-controlPv "$(P)$(R)Presentation_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 185
-y 190
-w 80
-h 20
-controlPv "$(P)$(R)Presentation"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
 endObjectProperties
 
 # (Static Text)
@@ -457,47 +363,8 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "Presentation Mode"
+  "X Scale Max"
 }
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 265
-y 215
-w 80
-h 20
-controlPv "$(P)$(R)ActScans_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 185
-y 215
-w 80
-h 20
-controlPv "$(P)$(R)ActScans"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
 endObjectProperties
 
 # (Static Text)
@@ -515,7 +382,7 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "ActScans"
+  "X Scale Name"
 }
 endObjectProperties
 
@@ -525,12 +392,12 @@ beginObjectProperties
 major 10
 minor 0
 release 0
-x 605
+x 515
 y 65
-w 80
+w 135
 h 20
-controlPv "$(P)$(R)Dbl10_RBV"
-precision 3
+controlPv "$(P)$(R)YScaleMult_RBV"
+precision 5
 fgColor index 16
 fgAlarm
 bgColor index 10
@@ -539,24 +406,65 @@ font "arial-bold-r-12.0"
 fontAlign "center"
 endObjectProperties
 
-# (Textentry)
-object TextentryClass
+# (Textupdate)
+object TextupdateClass
 beginObjectProperties
 major 10
 minor 0
 release 0
-x 525
-y 65
-w 80
+x 515
+y 90
+w 135
 h 20
-controlPv "$(P)$(R)Dbl10"
-displayMode "decimal"
-precision 3
-fgColor index 25
+controlPv "$(P)$(R)YScaleMin_RBV"
+precision 5
+fgColor index 16
 fgAlarm
-bgColor index 3
+bgColor index 10
 fill
 font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 515
+y 115
+w 135
+h 20
+controlPv "$(P)$(R)YScaleMax_RBV"
+displayMode "decimal"
+precision 5
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 515
+y 140
+w 135
+h 20
+controlPv "$(P)$(R)YScaleName_RBV"
+displayMode "decimal"
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
 endObjectProperties
 
 # (Static Text)
@@ -565,7 +473,7 @@ beginObjectProperties
 major 4
 minor 1
 release 1
-x 370
+x 350
 y 65
 w 150
 h 20
@@ -574,48 +482,8 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "Dbl10"
+  "Y Scale Mult"
 }
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 605
-y 115
-w 80
-h 20
-controlPv "$(P)$(R)DeflX_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 525
-y 115
-w 80
-h 20
-controlPv "$(P)$(R)DeflX"
-displayMode "decimal"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
 endObjectProperties
 
 # (Static Text)
@@ -624,124 +492,7 @@ beginObjectProperties
 major 4
 minor 1
 release 1
-x 370
-y 115
-w 150
-h 20
-font "arial-bold-r-12.0"
-fgColor index 14
-bgColor index 3
-useDisplayBg
-value {
-  "Defl X"
-}
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 605
-y 140
-w 80
-h 20
-controlPv "$(P)$(R)DeflY_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 525
-y 140
-w 80
-h 20
-controlPv "$(P)$(R)DeflY"
-displayMode "decimal"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
-endObjectProperties
-
-# (Static Text)
-object activeXTextClass
-beginObjectProperties
-major 4
-minor 1
-release 1
-x 370
-y 140
-w 150
-h 20
-font "arial-bold-r-12.0"
-fgColor index 14
-bgColor index 3
-useDisplayBg
-value {
-  "Defl Y"
-}
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 605
-y 90
-w 80
-h 20
-controlPv "$(P)$(R)LocDet_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 525
-y 90
-w 80
-h 20
-controlPv "$(P)$(R)LocDet"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
-endObjectProperties
-
-# (Static Text)
-object activeXTextClass
-beginObjectProperties
-major 4
-minor 1
-release 1
-x 370
+x 350
 y 90
 w 150
 h 20
@@ -750,48 +501,8 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "LocDet"
+  "Y Scale Min"
 }
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 605
-y 165
-w 80
-h 20
-controlPv "$(P)$(R)Spin_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 525
-y 165
-w 80
-h 20
-controlPv "$(P)$(R)Spin"
-displayMode "decimal"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
 endObjectProperties
 
 # (Static Text)
@@ -800,8 +511,8 @@ beginObjectProperties
 major 4
 minor 1
 release 1
-x 370
-y 165
+x 350
+y 115
 w 150
 h 20
 font "arial-bold-r-12.0"
@@ -809,48 +520,8 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "Spin"
+  "Y Scale Max"
 }
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 605
-y 190
-w 80
-h 20
-controlPv "$(P)$(R)SpinOffs_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 525
-y 190
-w 80
-h 20
-controlPv "$(P)$(R)SpinOffs"
-displayMode "decimal"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
 endObjectProperties
 
 # (Static Text)
@@ -859,8 +530,8 @@ beginObjectProperties
 major 4
 minor 1
 release 1
-x 370
-y 190
+x 350
+y 140
 w 150
 h 20
 font "arial-bold-r-12.0"
@@ -868,66 +539,7 @@ fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "Spin Offset"
-}
-endObjectProperties
-
-# (Textupdate)
-object TextupdateClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 605
-y 215
-w 80
-h 20
-controlPv "$(P)$(R)StartTime_RBV"
-precision 3
-fgColor index 16
-fgAlarm
-bgColor index 10
-fill
-font "arial-bold-r-12.0"
-fontAlign "center"
-endObjectProperties
-
-# (Textentry)
-object TextentryClass
-beginObjectProperties
-major 10
-minor 0
-release 0
-x 525
-y 215
-w 80
-h 20
-controlPv "$(P)$(R)StartTime"
-displayMode "decimal"
-precision 3
-fgColor index 25
-fgAlarm
-bgColor index 3
-fill
-font "arial-bold-r-12.0"
-endObjectProperties
-
-# (Static Text)
-object activeXTextClass
-beginObjectProperties
-major 4
-minor 1
-release 1
-x 370
-y 215
-w 150
-h 20
-font "arial-bold-r-12.0"
-fgColor index 14
-bgColor index 3
-useDisplayBg
-value {
-  "Start Time"
+  "Y Scale Name"
 }
 endObjectProperties
 
