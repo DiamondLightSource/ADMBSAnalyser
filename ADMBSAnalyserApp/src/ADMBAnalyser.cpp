@@ -36,7 +36,7 @@ unsigned int debug_level;
 static const char *driverName = "ADMBAnalyser";
 
 #define MIN_DELAY 1e-5
-#define WRITEREAD_TIMEOUT 0.5
+#define WRITEREAD_TIMEOUT 1.5
 #define CONNECTION_WAIT 0.0 // seconds to wait after connection before sending first message
 #define RETRYREADCOUNT 5
 #define HEARTBEATTIMER 1e6
@@ -154,12 +154,14 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
       DEBUG(0, "epicsEventCreate failure for stop event");
       status = asynError;
     }
+
+    this->liveMutex_ = epicsMutexCreate();
     
     status |= makeConnection();
     /* Create the thread that updates the images */
     status = (epicsThreadCreate("ADMBAnalyserTask",
                                 epicsThreadPriorityMedium,
-                                RETURN_BUFFER_DATA*2,
+                                RETURN_BUFFER_DATA*3,
                                 //epicsThreadGetStackSize(epicsThreadStackBig)*5,
                                 (EPICSTHREADFUNC)ADMBAnalyserTaskC,
                                 this) == NULL);
@@ -171,7 +173,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
 
    status = (epicsThreadCreate("ADMBAnalyserLiveDataTask",
                                 epicsThreadPriorityMedium,
-                                RETURN_BUFFER_DATA*2,
+                                RETURN_BUFFER_DATA*3,
                                 //epicsThreadGetStackSize(epicsThreadStackBig)*5,
                                 (EPICSTHREADFUNC)ADMBAnalyserLiveDataTaskC,
                                 this) == NULL);
@@ -230,7 +232,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
   int currentPreImage = 0;
   std::string mode = "";
 
-  status = epicsEventWaitWithTimeout(stopEventId_, 2);
+  while (firstConnect_){
+    status = epicsEventWaitWithTimeout(stopEventId_, 1);
+  }
 
   currentIndex = 0;
   this->lock();
@@ -429,7 +433,13 @@ void ADMBAnalyser::ADMBAnalyserTask()
             callParamCallbacks();
             jg->refresh();
           }
-          else {// Failure to retrieve image}
+          else {
+            // Failure to retrieve image
+            // Break out of the acquisition
+            setIntegerParam(ADAcquire, 0);
+            acquire = 0;
+            printf("Failed to retrieve the image, breaking out of acquisition\n");
+            debug_level = 5;
           }
 
           getIntegerParam(ADAcquire, &acquire);
@@ -443,16 +453,22 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
 void ADMBAnalyser::ADMBAnalyserLiveDataTask()
 {
+  int status = asynSuccess;
+  int connected = 0;
   DEBUG(1, "ADMBAnalyserLiveDataTask");
   while(1) {
-    int status = asynSuccess;
-    status = asynLiveDataRead();
-    if (!status){
-      DEBUG(2, "Live image read success");
-    }
-    else {
-      DEBUG(2, "Live Data read fail");
-      epicsThreadSleep(1.0);
+    getIntegerParam(ADMBAnalyserConnected_, &connected);
+    if (connected){
+      status = asynLiveDataRead();
+      if (!status){
+        DEBUG(2, "Live image read success");
+      }
+      else {
+        DEBUG(2, "Live Data read fail");
+        epicsThreadSleep(0.1);
+      }
+    } else {
+      epicsThreadSleep(0.1);
     }
   }
 }
@@ -841,6 +857,8 @@ asynStatus ADMBAnalyser::makeConnection()
 
       jg->UpdateADParamSet();
       DEBUG(0, "JsonGenerator updateADParamSet called");
+
+      stopAcquisition();
       firstConnect_ = false;
     }
     if (!ADMBAnalyserParamsInstatiated_){
@@ -871,7 +889,8 @@ asynStatus ADMBAnalyser::makeConnection()
 
 asynStatus ADMBAnalyser::connect()
 {
-  asynStatus status = asynSuccess;
+//  asynStatus status = asynSuccess;
+  int status = 0;
   // const char *functionName = "ADMBAnalyser::connect";
 
   // Connect our Asyn user to the low level port that is a parameter to this constructor
@@ -881,8 +900,12 @@ asynStatus ADMBAnalyser::connect()
   // hasn't closed the connection due to inactivity
   asynUser *tmp;
   status = pasynCommonSyncIO->connect(driverPort_, 0, &tmp, NULL);
-  pasynCommonSyncIO->disconnectDevice(tmp);
-  pasynCommonSyncIO->connectDevice(tmp);
+  pasynManager->waitConnect(tmp, 0.5);
+  pasynManager->waitConnect(portUser_, 0.5);
+  tmp->timeout = 0.5;
+  portUser_->timeout = 0.5;
+  status |= pasynCommonSyncIO->disconnectDevice(tmp);
+  status |= pasynCommonSyncIO->connectDevice(tmp);
   // If we don't wait for a short while here then the LabVIEW application does
   // not see the first message
   sleep(1);
@@ -891,40 +914,58 @@ asynStatus ADMBAnalyser::connect()
     DEBUG(0, "Connection Failure");
     setIntegerParam(ADMBAnalyserConnected_,     0);
   } else {
-    DEBUG(1, "Connection Success, using port "<<driverPort_);
+    DEBUG(0, "Connection Success, using port "<<driverPort_);
     setIntegerParam(ADMBAnalyserConnected_,     1);
   } 
-  return status;
+  return (asynStatus)status;
 }
 
 asynStatus ADMBAnalyser::connectData()
 {
-  asynStatus status = asynSuccess;
+  int status = asynSuccess;
   status = pasynOctetSyncIO->connect(driverDataPort_, 0, &portDataUser_, NULL);
   //status = asynPortConnect(driverDataPort_, 1, &portDataUser_, "", "");
+  if (!firstConnect_){
+    pasynCommonSyncIO->disconnectDevice(portDataUser_);
+    pasynCommonSyncIO->connectDevice(portDataUser_);
+  }
   if (status != asynSuccess){
     DEBUG(0, "Data Connection Failure");
     setIntegerParam(ADMBAnalyserDataConnected_,     0);
   } else {
-    DEBUG(1, "Data Connection Success, using port "<<driverDataPort_);
+    DEBUG(0, "Data Connection Success, using port "<<driverDataPort_);
     setIntegerParam(ADMBAnalyserDataConnected_,     1);
   }
-  return status;
+  return (asynStatus)status;
 }
 
 asynStatus ADMBAnalyser::connectLiveData()
 {
-  asynStatus status = asynSuccess;
+  int status = asynSuccess;
+
+epicsMutexMustLock(liveMutex_);
+
   status = pasynOctetSyncIO->connect(driverLiveDataPort_, 0, &portLiveDataUser_, NULL);
   //status = asynPortConnect(driverDataPort_, 1, &portDataUser_, "", "");
+  if (!firstConnect_){
+    pasynCommonSyncIO->disconnectDevice(portLiveDataUser_);
+    pasynCommonSyncIO->connectDevice(portLiveDataUser_);
+  }
+//  }
+
+
+epicsMutexUnlock(liveMutex_);
+
   if (status != asynSuccess){
     DEBUG(0, "Live Data Connection Failure");
     setIntegerParam(ADMBAnalyserLiveDataConnected_,     0);
   } else {
-    DEBUG(1, "Live Data Connection Success, using port "<<driverLiveDataPort_);
+    DEBUG(0, "Live Data Connection Success, using port "<<driverLiveDataPort_);
     setIntegerParam(ADMBAnalyserLiveDataConnected_,     1);
   }
-  return status;
+
+
+  return (asynStatus)status;
 }
 
 asynStatus ADMBAnalyser::disconnect()
@@ -932,22 +973,31 @@ asynStatus ADMBAnalyser::disconnect()
   asynStatus status = asynSuccess;
   // const char *functionName = "ADMBAnalyser::disconnect";
   int connected = 0;
-
   getIntegerParam(ADMBAnalyserConnected_, &connected);
   // We can only force a disconnect if we are connected
   if (connected == 1){
     // Connect our Asyn user to the low level port that is a parameter to this constructor
     status = asynPortDisconnect(portUser_);
+    if (status != asynSuccess){
+      DEBUG(0, "Failed to disconnect to low level asynOctetSyncIO port" << driverPort_);
+    }
     status = asynPortDisconnect(portDataUser_);
+    if (status != asynSuccess){
+      DEBUG(0, "Failed to disconnect to low level asynOctetSyncIO port" << driverDataPort_);
+    }
+
+    epicsMutexMustLock(liveMutex_);
+    pasynCommonSyncIO->disconnectDevice(portLiveDataUser_);
     status = asynPortDisconnect(portLiveDataUser_);
+    epicsMutexUnlock(liveMutex_);
+    if (status != asynSuccess){
+      DEBUG(0, "Failed to disconnect to low level asynOctetSyncIO port" << driverLiveDataPort_);
+    }
     setIntegerParam(ADMBAnalyserConnected_,         0);
     setIntegerParam(ADMBAnalyserDataConnected_,     0);
     setIntegerParam(ADMBAnalyserLiveDataConnected_, 0);
     setIntegerParam(ADStatus, ADStatusError);
     setStringParam(ADStatusMessage, "Disconnected from the LabVIEW application");
-    if (status != asynSuccess){
-      DEBUG(0, "Failed to disconnect to low level asynOctetSyncIO port" << driverPort_);
-    }
   }
   callParamCallbacks();
   return status;
@@ -993,18 +1043,12 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
   size_t nread = 0;
   int connected = 0;
   char sendString[EA_MAX_STRING];
-  // char replyArray[RETURN_BUFFER];
-  // int testInt = RETURN_BUFFER; //1000000; //210000; can't go > ~ 1000000 ????
-  // int tempReturnBuffer = 8192;//  16384;
   char replyArray[returnBufferSize];
 
   // Get the connected status
   getIntegerParam(ADMBAnalyserConnected_, &connected);
-  // callParamCallbacks(); 
-  // Only proceed if we are connected
-//  if (connected == 1){
-    sprintf(sendString, "%s", command);
-    pasynOctetSyncIO->flush(portUser_); 
+  sprintf(sendString, "%s", command);
+  pasynOctetSyncIO->flush(portUser_); 
 
   DEBUG(5, "Writing: "<<sendString);
   epicsTimeStamp ts;
@@ -1019,27 +1063,10 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 
   DEBUG(5, "Reply: "<<replyArray);
 
-    status = tryWriteReadCommand(*jg, replyArray);
-    if (status) {
-      //bool readMessageSuccess = false;
-      //for (int i=0;i<RETRYREADCOUNT;i++){       
-//
-//        status = pasynOctetSyncIO->read(portUser_ ,replyArray, returnBufferSize,
-//         WRITEREAD_TIMEOUT, &nread, &eomReason);
-//
-//        if (!tryWriteReadCommand(*jg, replyArray)) {
-//          readMessageSuccess = true;break;}
-//        else if (jg->currentReplyIndex() == jg->currentCommandIndex()) { //ie response had correct id, but not read successfully
-//        DEBUG(5, "Received reply to message #"<<jg->currentCommandIndex()<<" but failed to read message");
-//        break;}
-//      }
-//      if (!readMessageSuccess) {
-//        DEBUG(5, "Failed to read reply for message #"<<jg->currentCommandIndex());
-//        return asynError;       
-//      }        
-    }
-    if (jg->rpnse != OK) {return asynError;}
-//  }
+  status = tryWriteReadCommand(*jg, replyArray);
+  if (jg->rpnse != OK){
+    return asynError;
+  }
   return status;
 }
 
@@ -1236,9 +1263,11 @@ asynStatus ADMBAnalyser::asynLiveDataRead() {
     DEBUG(3, "Live Frame capture start time : "<<init_ts);
 
     // Read the first 20 btyes of the message
+epicsMutexMustLock(liveMutex_);
     pasynOctetSyncIO->read(portLiveDataUser_ ,replyArray, 20, WRITEREAD_TIMEOUT, &nread, &eomReason);
+epicsMutexUnlock(liveMutex_);
     delta_ts = (ts.secPastEpoch + ts.nsec / 1e9) - init_ts;
-    DEBUG(4, "Live Data message header read complete after "<<delta_ts<<" seconds");
+    DEBUG(2, "Live Data message header read complete after "<<delta_ts*1000.0<<" ms");
 
     if (nread == 20){
       //Assuming same as data read, but no image index (?)
@@ -1260,7 +1289,9 @@ asynStatus ADMBAnalyser::asynLiveDataRead() {
 
       if (header_marker == 0xF0F0){
         // Now read the rest of the message      
+epicsMutexMustLock(liveMutex_);
         pasynOctetSyncIO->read(portLiveDataUser_ ,replyArray, data_msg_length, 5.0*WRITEREAD_TIMEOUT, &nread, &eomReason);
+epicsMutexUnlock(liveMutex_);
     
         epicsTimeGetCurrent(&ts);
         delta_ts = (ts.secPastEpoch + ts.nsec / 1e9) - init_ts;
@@ -1283,7 +1314,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead() {
       status = asynError;
     }
   } else {
-    DEBUG(3, "No frame available");
+    DEBUG(0, "No frame available");
     status = asynError;
   }
 
@@ -1596,6 +1627,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   char cmd[EA_MAX_STRING];
   int adstatus;
   int isAquiring;
+  int connected;
 
   if (!ADMBAnalyserParamsInstatiated_) {
     if (varIndex == ADMBAnalyserConnect_) {
@@ -1614,10 +1646,20 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     return asynError;
   }
 
+  getIntegerParam(ADMBAnalyserConnected_, &connected);
+  if (!connected){
+    if (varIndex != ADMBAnalyserConnect_){
+      setStringParam(ADStatusMessage, "Disconnected from the LabVIEW application");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    } else {
+printf("ADMBAnalyserConnect: %d\n", value);
+}
+  }
 
   if (varIndex != ADReadStatus){
-    setStringParam(ADStatusMessage, "");
-    setIntegerParam(ADStatus, ADStatusIdle);
+      setStringParam(ADStatusMessage, "");
+      setIntegerParam(ADStatus, ADStatusIdle);
   }
 
   getIntegerParam(ADStatus, &adstatus);
@@ -1675,7 +1717,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     setIntegerParam(varIndex, value);
   }
   else if (varIndex == ADMBAnalyserConnect_) {
-    DEBUG(1, "Attempting a reconnection...");
+    DEBUG(0, "Attempting a reconnection to the LabVIEW application...");
     status = makeConnection();
   }
   else if (varIndex == ADAcquire) {

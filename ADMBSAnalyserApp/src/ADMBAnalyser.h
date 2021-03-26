@@ -2,6 +2,7 @@
 #define TEST_DETECTOR_H
 
 #include <epicsEvent.h>
+#include <epicsMutex.h>
 #include "ADDriver.h"
 
 #include <map>
@@ -109,6 +110,7 @@ private:
     // char                            driverPortSpec2_[EA_MAX_STRING];
     epicsEventId                    startEventId_;
     epicsEventId                    stopEventId_;
+    epicsMutexId                    liveMutex_;
     bool                            firstConnect_;
     JsonGenerator                   *jg;
 
