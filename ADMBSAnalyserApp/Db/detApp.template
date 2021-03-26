@@ -866,3 +866,101 @@ record(longin, "$(P)$(R)ProgressPct_RBV")
   field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PROG_PCT")
   field(SCAN, "I/O Intr")
 }
+
+record(ai, "$(P)$(R)EScaleMult_RBV")
+{
+  field(DESC, "EScaleMult")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)EScaleMult")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(ai, "$(P)$(R)EScaleMax_RBV")
+{
+  field(DESC, "EScaleMax")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)EScaleMax")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(ai, "$(P)$(R)EScaleMin_RBV")
+{
+  field(DESC, "EScaleMin")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)EScaleMin")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(ai, "$(P)$(R)YScaleMult_RBV")
+{
+  field(DESC, "YScaleMult")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)YScaleMult")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(ai, "$(P)$(R)YScaleMax_RBV")
+{
+  field(DESC, "YScaleMax")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)YScaleMax")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(ai, "$(P)$(R)YScaleMin_RBV")
+{
+  field(DESC, "YScaleMin")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)YScaleMin")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(stringin, "$(P)$(R)YScaleName_RBV")
+{
+  field(DESC, "YScaleName")
+  field(DTYP, "asynOctetRead")
+  field(INP,  "@asyn($(PORT) 0)YScaleName")
+  field(SCAN, "I/O Intr")
+}
+
+record(ai, "$(P)$(R)XScaleMult_RBV")
+{
+  field(DESC, "XScaleMult")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)XScaleMult")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(ai, "$(P)$(R)XScaleMax_RBV")
+{
+  field(DESC, "XScaleMax")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)XScaleMax")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(ai, "$(P)$(R)XScaleMin_RBV")
+{
+  field(DESC, "XScaleMin")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)XScaleMin")
+  field(SCAN, "I/O Intr")
+  field(PREC, "4")
+}
+
+record(stringin, "$(P)$(R)XScaleName_RBV")
+{
+  field(DESC, "XScaleName")
+  field(DTYP, "asynOctetRead")
+  field(INP,  "@asyn($(PORT) 0)XScaleName")
+  field(SCAN, "I/O Intr")
+}
+
