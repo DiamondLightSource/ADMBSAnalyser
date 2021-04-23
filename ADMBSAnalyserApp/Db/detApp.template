@@ -39,6 +39,15 @@ record(bo, "$(P)$(R)ReverseY")
   field(DISA, "1")
 }
 
+record(ai, "$(P)$(R)AcquirePeriod_RBV")
+{
+  field(DISA, "1")
+}
+
+record(ao, "$(P)$(R)AcquirePeriod")
+{
+  field(DISA, "1")
+}
 
 record(mbbo, "$(P)$(R)ColorMode") 
 {
