@@ -876,6 +876,16 @@ record(longin, "$(P)$(R)ProgressPct_RBV")
   field(SCAN, "I/O Intr")
 }
 
+record(waveform, "$(P)$(R)EScale_RBV")
+{
+  field(DESC, "Energy Scale")
+  field(DTYP, "asynFloat64ArrayIn")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_EScale")
+  field(SCAN, "I/O Intr")
+  field(FTVL, "DOUBLE")
+  field(NELM, "100000")
+}
+
 record(ai, "$(P)$(R)EScaleMult_RBV")
 {
   field(DESC, "EScaleMult")
@@ -901,6 +911,16 @@ record(ai, "$(P)$(R)EScaleMin_RBV")
   field(INP,  "@asyn($(PORT) 0)EScaleMin")
   field(SCAN, "I/O Intr")
   field(PREC, "4")
+}
+
+record(waveform, "$(P)$(R)LensScale_RBV")
+{
+  field(DESC, "Energy Scale")
+  field(DTYP, "asynFloat64ArrayIn")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_LScale")
+  field(SCAN, "I/O Intr")
+  field(FTVL, "DOUBLE")
+  field(NELM, "2000")
 }
 
 record(ai, "$(P)$(R)YScaleMult_RBV")
@@ -973,3 +993,16 @@ record(stringin, "$(P)$(R)XScaleName_RBV")
   field(SCAN, "I/O Intr")
 }
 
+record(longin, "$(P)$(R)CurrentStepNumber_RBV") 
+{
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_StepNumber")
+  field(SCAN, "I/O Intr")
+}
+
+record(longin, "$(P)$(R)CurrentScanNumber_RBV") 
+{
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ScanNumber")
+  field(SCAN, "I/O Intr")
+}

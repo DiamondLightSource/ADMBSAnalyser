@@ -37,6 +37,11 @@
 #define ADMBAnalyserProgressCounterString   "ADMBAnalyser_PROG_CNTR"
 #define ADMBAnalyserProgressPctString       "ADMBAnalyser_PROG_PCT"
 
+#define ADMBAnalyserEnergyScaleString       "ADMBAnalyser_EScale"
+#define ADMBAnalyserLensScaleString         "ADMBAnalyser_LScale"
+
+#define ADMBAnalyserStepNumberString        "ADMBAnalyser_StepNumber"
+#define ADMBAnalyserScanNumberString        "ADMBAnalyser_ScanNumber"
 
 extern unsigned int debug_level;
 
@@ -140,6 +145,9 @@ private:
     asynStatus                      validateImageSize();
     asynStatus                      updateADParams();
 
+    double                          *energy_scale;
+    double                          *lens_scale;
+    
     void                            debugMsg(std::string msg, int priority);
     int                             debug_priority;
     // void            setupParameters();
@@ -156,6 +164,11 @@ protected:
     int ADMBAnalyserPreProgress_;
     int ADMBAnalyserProgressCounter_;
     int ADMBAnalyserProgressPct_;
+
+    int ADMBAnalyserEScale_;
+    int ADMBAnalyserLScale_;
+    int ADMBAnalyserStepNumber_;
+    int ADMBAnalyserScanNumber_;
 
     int AcqMode;
     #define FIRST_SIM_DETECTOR_PARAM AcqMode

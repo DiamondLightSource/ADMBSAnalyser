@@ -41,7 +41,8 @@ static const char *driverName = "ADMBAnalyser";
 #define RETRYREADCOUNT 5
 #define HEARTBEATTIMER 1e6
 
-
+#define MAX_ENERGY_SCALE 100000
+#define MAX_LENS_SCALE 2000
 
 static void ADMBAnalyserTaskC(void *drvPvt)
 {
@@ -58,8 +59,8 @@ static void ADMBAnalyserLiveDataTaskC(void *drvPvt)
 ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort, NDDataType_t dataType,
                          int maxBuffers, size_t maxMemory, int priority, int stackSize)
   : ADDriver(portName, 3, 100, maxBuffers, maxMemory,
-               asynEnumMask,
-                asynEnumMask, /* No interfaces beyond those set in ADDriver.cpp */
+               asynEnumMask | asynFloat64ArrayMask,
+                asynEnumMask | asynFloat64ArrayMask, /* No interfaces beyond those set in ADDriver.cpp */
                0, 1, /* ASYN_CANBLOCK=0, ASYN_MULTIDEVICE=0, autoConnect=1 */
                priority, stackSize)
 {
@@ -83,6 +84,9 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     strcpy(driverPort_, driverPort);
     strcpy(driverDataPort_, driverDataPort);
     strcpy(driverLiveDataPort_, driverLiveDataPort);
+    
+    this->energy_scale = (double *)calloc(MAX_ENERGY_SCALE, sizeof(epicsFloat64));
+    this->lens_scale = (double *)calloc(MAX_LENS_SCALE, sizeof(epicsFloat64));
 
     char versionString[20];
     const char *functionName = "ADMBAnalyser";
@@ -140,6 +144,13 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     setIntegerParam(ADMBAnalyserProgressCounter_,    0);
     setIntegerParam(ADMBAnalyserProgressPct_,        0);
     setIntegerParam(NDArrayCallbacks,                1);
+
+    createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
+    createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
+    createParam(ADMBAnalyserStepNumberString,        asynParamInt32,         &ADMBAnalyserStepNumber_);
+    createParam(ADMBAnalyserScanNumberString,        asynParamInt32,         &ADMBAnalyserScanNumber_);
+    setIntegerParam(ADMBAnalyserStepNumber_,         0);
+    setIntegerParam(ADMBAnalyserScanNumber_,         0);
 
     // Create the epicsEvents for signalling to the SPECS Analyser task when acquisition starts
     this->startEventId_ = epicsEventCreate(epicsEventEmpty);
@@ -230,6 +241,8 @@ void ADMBAnalyser::ADMBAnalyserTask()
   int totSteps = 0;
   int totPreImages = 0;
   int currentPreImage = 0;
+  int currentScanNumber = 0;
+  int currentScanStepNumber = 0;
   std::string mode = "";
 
   while (firstConnect_){
@@ -276,6 +289,8 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
       setIntegerParam(ADMBAnalyserProgressPct_, 0);
       setIntegerParam(ADMBAnalyserPreProgress_, 0);
+      setIntegerParam(ADMBAnalyserStepNumber_, 0);
+      setIntegerParam(ADMBAnalyserScanNumber_, 0);
 
       DEBUG(1, "Acquisition starting");
       this->lock();
@@ -313,6 +328,27 @@ void ADMBAnalyser::ADMBAnalyserTask()
       //setEAParam("totSteps", totSteps);
       setIntegerParam(ADMBAnalyserTotalProgress_, totSteps);
       setIntegerParam(TotSteps, totSteps);
+
+      memset(this->energy_scale, 0, MAX_ENERGY_SCALE);
+      double escalemin = getEAParam("EScaleMin")->getDoubleValue();
+      double escalemult = getEAParam("EScaleMult")->getDoubleValue();
+      double *dptr = this->energy_scale;
+      for (int index = 0; index < numSteps; index++){
+        *dptr = escalemin + ((double)index * escalemult);
+        dptr++;
+      }
+      doCallbacksFloat64Array(this->energy_scale, numSteps, ADMBAnalyserEScale_, 0);
+
+      memset(this->lens_scale, 0, MAX_LENS_SCALE);
+      double lscalemin = getEAParam("XScaleMin")->getDoubleValue();
+      double lscalemult = getEAParam("XScaleMult")->getDoubleValue();
+      int numSlices = getEAParam("numSlice")->getIntValue();
+      dptr = this->lens_scale;
+      for (int index = 0; index < numSlices; index++){
+        *dptr = lscalemin + ((double)index * lscalemult);
+        dptr++;
+      }
+      doCallbacksFloat64Array(this->lens_scale, numSlices, ADMBAnalyserLScale_, 0);
 
 //      getIntegerParam(NDArrayCounter, &imageCounter);
       getIntegerParam(ADNumImages, &numImages);
@@ -401,6 +437,16 @@ void ADMBAnalyser::ADMBAnalyserTask()
               }
               receivedIndex++;
               if (receivedIndex > 0){
+                currentScanNumber = 1;
+                currentScanStepNumber = receivedIndex;
+                while (currentScanStepNumber > numSteps){
+                  currentScanStepNumber -= numSteps;
+                  currentScanNumber += 1;
+                }
+                setIntegerParam(ADMBAnalyserStepNumber_, currentScanStepNumber);
+                setIntegerParam(ADMBAnalyserScanNumber_, currentScanNumber);
+
+//                printf("SWEPT Scan [%d] Step [%d]\n", currentScanNumber, currentScanStepNumber);
                 setIntegerParam(ADMBAnalyserProgressPct_, (receivedIndex * 100 / totSteps));
                 setIntegerParam(ADMBAnalyserProgressCounter_, receivedIndex);
               }
@@ -425,8 +471,14 @@ void ADMBAnalyser::ADMBAnalyserTask()
               }
               if (imageCounter == 0){
                 setIntegerParam(ADMBAnalyserProgressCounter_, 0);
+                setIntegerParam(ADMBAnalyserStepNumber_, 1);
+                setIntegerParam(ADMBAnalyserScanNumber_, imageCounter);
+//                printf("FIXED Image counter: %d\n", imageCounter);
               } else {
                 setIntegerParam(ADMBAnalyserProgressCounter_, imageCounter-1);
+//                printf("FIXED Image counter: %d\n", imageCounter-1);
+                setIntegerParam(ADMBAnalyserStepNumber_, 1);
+                setIntegerParam(ADMBAnalyserScanNumber_, imageCounter-1);
               }
             }
             // Increase image counter
@@ -739,6 +791,14 @@ asynStatus ADMBAnalyser::getImageSize()
   int yBin   = getEAParam("softBinY")->getIntValue(); 
   int xWidth = xEnd - xStart + 1;
   int yWidth = yEnd - yStart + 1;
+  DEBUG(4, "Read startX: " << xStart);
+  DEBUG(4, "Read endX: " << xEnd);
+  DEBUG(4, "Read startY: " << yStart);
+  DEBUG(4, "Read endY: " << xEnd);
+  DEBUG(4, "Read softBinX: " << xBin);
+  DEBUG(4, "Read softBinY: " << yBin);
+  DEBUG(4, "Read xWidth: " << xWidth);
+  DEBUG(4, "Read yWidth: " << yWidth);
 
   if (xBin == 0) {xBin = 1;}
   if (yBin == 0) {yBin = 1;}
@@ -1187,7 +1247,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
       repliedIndex = ntohl(*iptr);
       DEBUG(4, "Index : " << repliedIndex);
       if (requestedIndex != repliedIndex){
-        if (repliedIndex >= 0){
+        if (repliedIndex >= 0 && requestedIndex > 0){
           DEBUG(0, "WARNING: Expected frame index : " << requestedIndex << " but received index : " << repliedIndex);
         }
       }
