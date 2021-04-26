@@ -491,7 +491,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
             setIntegerParam(ADAcquire, 0);
             acquire = 0;
             printf("Failed to retrieve the image, breaking out of acquisition\n");
-            debug_level = 5;
+            //debug_level = 5;
           }
 
           getIntegerParam(ADAcquire, &acquire);
@@ -1224,6 +1224,8 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
   int header_marker = 0;
   int img_width = 0;
   int img_height = 0;
+  double timeout = 0.0;
+  double acq_time = 0.0;
 
   //DEBUG(4, "Frame capture ["<<requestedIndex<<"] start time : "<<init_ts);
 
@@ -1234,9 +1236,12 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
   if (connected == 1){
 
     this->unlock();
-
+    getDoubleParam(ADAcquireTime, &acq_time);
+    // Allow for a read timeout of several times the frame exposure to account for an
+    // acquisition starting.  Also set the minimum to around 1.5s.
+    timeout = WRITEREAD_TIMEOUT + (3.0 * acq_time);
     // Read the first 20 btyes of the message
-    pasynOctetSyncIO->read(portDataUser_ ,replyArray, 20, WRITEREAD_TIMEOUT, &nread, &eomReason);
+    pasynOctetSyncIO->read(portDataUser_ ,replyArray, 20, timeout, &nread, &eomReason);
 
     if (nread == 20){
 
@@ -1743,18 +1748,31 @@ printf("ADMBAnalyserConnect: %d\n", value);
     double step_size = (end_ke - start_ke) / (double)value;
 
     setEAParam(StepSize, step_size);
-    setEAParam(StartKE, start_ke);
-    setEAParam(EndKE, end_ke);
 
     std::vector<EAVariable*> v;
     v.push_back(getEAParam(StepSize));
-    v.push_back(getEAParam(StartKE));
-    v.push_back(getEAParam(EndKE));
     std::string jsonOut(jg->put(v));
 
     sprintf(cmd, jsonOut.c_str() );
     status = asynWriteRead(cmd, EA_MAX_STRING);
+    epicsThreadSleep(1.0);
 
+    setEAParam(StartKE, start_ke);
+    v.clear();
+    v.push_back(getEAParam(StartKE));
+    std::string jsonOut2(jg->put(v));
+
+    sprintf(cmd, jsonOut2.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+    epicsThreadSleep(1.0);
+
+    setEAParam(EndKE, end_ke);
+    v.clear();
+    v.push_back(getEAParam(EndKE));
+    std::string jsonOut3(jg->put(v));
+
+    sprintf(cmd, jsonOut3.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
   } else if (!setEAParam(varIndex, value)) {
     setIntegerParam(varIndex, value);
     if (ADMBAnalyserParamsInstatiated_) {
@@ -1822,9 +1840,31 @@ printf("ADMBAnalyserConnect: %d\n", value);
     alternateVariableValue = value;
   }
   else if (varIndex == ADMinX) {
-    mappedToAlternateVariable = true;
+//    mappedToAlternateVariable = true;
+    int size = 0;
+    getIntegerParam(ADSizeX, &size);
+
     alternateVariableID = getParamIndex("startX");
     alternateVariableValue = value;
+    setIntegerParam(varIndex, value);
+    setIntegerParam(alternateVariableID, alternateVariableValue);
+    setEAParam(alternateVariableID, alternateVariableValue);
+    std::vector<EAVariable*> v;
+    v.push_back(getEAParam(alternateVariableID));
+    std::string jsonOut(jg->put(v));
+    sprintf(cmd, jsonOut.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+
+    alternateVariableID = getParamIndex("endX");
+    alternateVariableValue = getEAParam("startX")->getIntValue() + size - 1;
+    setIntegerParam(alternateVariableID, alternateVariableValue);
+    setEAParam(alternateVariableID, alternateVariableValue);
+    std::vector<EAVariable*> ve;
+    ve.push_back(getEAParam(alternateVariableID));
+    std::string jsonOut2(jg->put(ve));
+    sprintf(cmd, jsonOut2.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+
   }
   else if (varIndex == ADMinY) {
     mappedToAlternateVariable = true;
@@ -1900,16 +1940,30 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     getDoubleParam(EndKE, &end_ke);
 
     setEAParam(varIndex, value);
-    setEAParam(StartKE, start_ke);
-    setEAParam(EndKE, end_ke);
 
     std::vector<EAVariable*> v;
     v.push_back(getEAParam(varIndex));
-    v.push_back(getEAParam(StartKE));
-    v.push_back(getEAParam(EndKE));
     std::string jsonOut(jg->put(v));
 
     sprintf(cmd, jsonOut.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+    epicsThreadSleep(1.0);
+
+    setEAParam(StartKE, start_ke);
+    v.clear();
+    v.push_back(getEAParam(StartKE));
+    std::string jsonOut2(jg->put(v));
+
+    sprintf(cmd, jsonOut2.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+    epicsThreadSleep(1.0);
+
+    setEAParam(EndKE, end_ke);
+    v.clear();
+    v.push_back(getEAParam(EndKE));
+    std::string jsonOut3(jg->put(v));
+
+    sprintf(cmd, jsonOut3.c_str() );
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
   } else if (!setEAParam(varIndex, value)) {
