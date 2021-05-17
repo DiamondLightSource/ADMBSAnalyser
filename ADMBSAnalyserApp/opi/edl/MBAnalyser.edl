@@ -3,8 +3,8 @@ beginScreenProperties
 major 4
 minor 0
 release 1
-x 148
-y 170
+x 24
+y 202
 w 390
 h 820
 font "arial-bold-r-12.0"
@@ -415,9 +415,9 @@ beginObjectProperties
 major 4
 minor 0
 release 0
-x 230
+x 125
 y 490
-w 80
+w 55
 h 20
 
 beginGroup
@@ -428,9 +428,9 @@ beginObjectProperties
 major 10
 minor 0
 release 0
-x 230
+x 125
 y 490
-w 80
+w 55
 h 20
 controlPv "$(P)$(R)TimeRemaining_RBV"
 fgColor index 16
@@ -534,9 +534,9 @@ beginObjectProperties
 major 4
 minor 1
 release 1
-x 200
+x 90
 y 490
-w 115
+w 35
 h 20
 font "arial-bold-r-12.0"
 fgColor index 14
@@ -891,49 +891,6 @@ fill
 font "arial-bold-r-12.0"
 endObjectProperties
 
-# (Group)
-object activeGroupClass
-beginObjectProperties
-major 4
-minor 0
-release 0
-x 110
-y 490
-w 75
-h 20
-
-beginGroup
-
-# (Message Button)
-object activeMessageButtonClass
-beginObjectProperties
-major 4
-minor 1
-release 0
-x 110
-y 490
-w 75
-h 20
-fgColor index 20
-onColor index 3
-offColor index 3
-topShadowColor index 1
-botShadowColor index 11
-controlPv "$(P)$(R)CONNECT"
-pressValue "1"
-onLabel "Reconnnect"
-offLabel "Reconnect"
-3d
-font "arial-bold-r-12.0"
-endObjectProperties
-
-endGroup
-
-visPv "$(P)$(R)CONNECTED_RBV"
-visMin "0"
-visMax "1"
-endObjectProperties
-
 # (Textupdate)
 object TextupdateClass
 beginObjectProperties
@@ -942,7 +899,7 @@ minor 0
 release 0
 x 10
 y 490
-w 95
+w 70
 h 20
 controlPv "$(P)$(R)CONNECTED_RBV"
 fgColor index 16
@@ -1348,9 +1305,9 @@ beginObjectProperties
 major 4
 minor 4
 release 0
-x 315
+x 335
 y 490
-w 65
+w 45
 h 20
 fgColor index 43
 bgColor index 3
@@ -1362,6 +1319,87 @@ numPvs 4
 numDsps 1
 displayFileName {
   0 "MBAnalyserMore"
+}
+endObjectProperties
+
+# (Group)
+object activeGroupClass
+beginObjectProperties
+major 4
+minor 0
+release 0
+x 10
+y 490
+w 70
+h 20
+
+beginGroup
+
+# (Message Button)
+object activeMessageButtonClass
+beginObjectProperties
+major 4
+minor 1
+release 0
+x 10
+y 490
+w 70
+h 20
+fgColor index 20
+onColor index 3
+offColor index 3
+topShadowColor index 1
+botShadowColor index 11
+controlPv "$(P)$(R)CONNECT"
+pressValue "1"
+onLabel "Connnect"
+offLabel "Connect"
+3d
+font "arial-bold-r-12.0"
+endObjectProperties
+
+endGroup
+
+visPv "$(P)$(R)CONNECTED_RBV"
+visMin "0"
+visMax "1"
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 220
+y 490
+w 105
+h 20
+controlPv "$(P)$(R)PsuMode_RBV"
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Static Text)
+object activeXTextClass
+beginObjectProperties
+major 4
+minor 1
+release 1
+x 190
+y 490
+w 35
+h 20
+font "arial-bold-r-12.0"
+fgColor index 14
+bgColor index 3
+useDisplayBg
+value {
+  "PSU"
 }
 endObjectProperties
 

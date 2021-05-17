@@ -993,6 +993,14 @@ record(stringin, "$(P)$(R)XScaleName_RBV")
   field(SCAN, "I/O Intr")
 }
 
+record(stringin, "$(P)$(R)PsuMode_RBV")
+{
+  field(DESC, "PsuMode")
+  field(DTYP, "asynOctetRead")
+  field(INP,  "@asyn($(PORT) 0)PsuMode")
+  field(SCAN, "I/O Intr")
+}
+
 record(longin, "$(P)$(R)CurrentStepNumber_RBV") 
 {
   field(DTYP, "asynInt32")
