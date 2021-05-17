@@ -655,7 +655,8 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height)
     //Flip image
     char *imageBuffer = new char[width*height*dataSize];
     for (int i = 0; i < height; i++) {
-      std::copy ( &pDataIn[i*width*dataSize], &pDataIn[((i+1)*width-1)*dataSize], &imageBuffer[((width*height)-(width*(i+1)))*dataSize] );
+      //printf("Copy from %d to %d into %d\n", (i*width*dataSize), (((i+1)*width*dataSize)-1), (((width*height)-(width*(i+1)))*dataSize));
+      std::copy ( &pDataIn[i*width*dataSize], &pDataIn[((i+1)*width*dataSize)], &imageBuffer[((width*height)-(width*(i+1)))*dataSize] );
     }
 
     memcpy(pImage->pData, imageBuffer, dims[0]*dims[1]*dataSize);
