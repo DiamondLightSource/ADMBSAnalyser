@@ -1238,6 +1238,17 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
 
     this->unlock();
     getDoubleParam(ADAcquireTime, &acq_time);
+    std::string mode = getEAParam("acqMode")->getStringValue();
+
+    if (mode == "Dither"){
+      // Min acq time of 0.5s
+      if (acq_time < 0.5){
+        acq_time = 0.5;
+      }
+      int dith_steps = getEAParam("dithSteps")->getIntValue();
+      acq_time = acq_time * double(dith_steps);
+      DEBUG(1, "Dither acq time : " << acq_time);
+    }
     // Allow for a read timeout of several times the frame exposure to account for an
     // acquisition starting.  Also set the minimum to around 1.5s.
     timeout = WRITEREAD_TIMEOUT + (3.0 * acq_time);
