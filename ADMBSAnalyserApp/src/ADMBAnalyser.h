@@ -230,6 +230,8 @@ protected:
     int XScaleMin;
     int XScaleName;
 
+    int PsuMode;
+    
     int RegNum;
 
     int Xtab;

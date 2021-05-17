@@ -1624,6 +1624,8 @@ void ADMBAnalyser::createEAParams() {
     EAVariable *v_XScaleName = new EAString("XScaleName", "");
     createEAParam(XScaleName, *v_XScaleName);
 
+    EAVariable *v_PsuMode = new EAString("PsuMode", "");
+    createEAParam(PsuMode, *v_PsuMode);
 
     EAVariable *v_Xtab = new EAInt("xtab", 0, 0, 1);
     createEAParam(Xtab, *v_Xtab);
