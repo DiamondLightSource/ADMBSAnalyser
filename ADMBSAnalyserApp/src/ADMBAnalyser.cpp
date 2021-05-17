@@ -1785,6 +1785,15 @@ printf("ADMBAnalyserConnect: %d\n", value);
 
       sprintf(cmd, jsonOut.c_str() );
       status = asynWriteRead(cmd, EA_MAX_STRING);
+
+      if (varIndex == LensMode){
+        printf("Reading back status after lens mode\n");
+        status = readStatus();
+        double lscalemin = getEAParam("XScaleMin")->getDoubleValue();
+        double lscalemult = getEAParam("XScaleMult")->getDoubleValue();
+        printf("Lens mode scale min: %lf\n", lscalemin);
+        printf("Lens mode scale mult: %lf\n", lscalemult);
+      }
     }
     if (status) {
       setEAParam(varIndex, oldValue);
