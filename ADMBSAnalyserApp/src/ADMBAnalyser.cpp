@@ -2239,6 +2239,18 @@ asynStatus ADMBAnalyser::stopAcquisition() {
   return status;
 }
 
+asynStatus ADMBAnalyser::detectorOff() {
+  asynStatus status = asynSuccess;
+
+  char cmd[EA_MAX_STRING];
+  std::string jsonOut(jg->detectorOff(jg->currentCommandIndex()+1));
+  sprintf(cmd, jsonOut.c_str() );
+  DEBUG(1, "DetectorOff Command: "<<cmd);
+
+  status = asynWriteRead(cmd, EA_MAX_STRING);
+  return status;
+}
+
 
 asynStatus ADMBAnalyser::validateImageSize() {
   int startX = getEAParam("startX")->getIntValue();

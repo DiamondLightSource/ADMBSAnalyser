@@ -140,6 +140,7 @@ private:
     asynStatus                      getSpectra();
     asynStatus                      startAcquisition();
     asynStatus                      stopAcquisition();
+    asynStatus                      detectorOff();
     asynStatus                      getImageSize();
 
     asynStatus                      validateImageSize();

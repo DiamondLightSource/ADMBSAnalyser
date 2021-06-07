@@ -170,6 +170,7 @@ if ((*document).HasMember("msgLength")) {
                 std::string act_value_string = cmd_value.GetString();
                 if (act_value_string == "START") {act = START;return 0;}
                 else if (act_value_string == "STOP") {act = END;return 0;}
+                else if (act_value_string == "DET_OFF") {act = DET_OFF;return 0;}
                 else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
             }
 
@@ -939,6 +940,22 @@ std::string JsonGenerator::stopAcq(int index) {
     writer.Int(index);
     writer.Key("values");
     writer.String("STOP");
+    writer.EndObject();
+    rpnse = BAD;
+    return s.GetString();
+}
+
+std::string JsonGenerator::detectorOff(int index) {
+    command_index++;
+    rapidjson::StringBuffer s;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
+    writer.StartObject();
+    writer.Key("cmd");
+    writer.String("ACTION");
+    writer.Key("id");
+    writer.Int(index);
+    writer.Key("values");
+    writer.String("DET_OFF");
     writer.EndObject();
     rpnse = BAD;
     return s.GetString();
