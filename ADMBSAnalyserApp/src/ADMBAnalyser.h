@@ -43,6 +43,10 @@
 #define ADMBAnalyserStepNumberString        "ADMBAnalyser_StepNumber"
 #define ADMBAnalyserScanNumberString        "ADMBAnalyser_ScanNumber"
 
+#define ADMBAnalyserMonitorOnString         "ADMBAnalyser_MONITOR_ON"
+#define ADMBAnalyserMonitorOffString        "ADMBAnalyser_MONITOR_OFF"
+#define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
+
 extern unsigned int debug_level;
 
 void set_debug_level(unsigned int level){
@@ -140,6 +144,8 @@ private:
     asynStatus                      getSpectra();
     asynStatus                      startAcquisition();
     asynStatus                      stopAcquisition();
+    asynStatus                      monitorOn();
+    asynStatus                      monitorOff();
     asynStatus                      detectorOff();
     asynStatus                      getImageSize();
 
@@ -165,6 +171,10 @@ protected:
     int ADMBAnalyserPreProgress_;
     int ADMBAnalyserProgressCounter_;
     int ADMBAnalyserProgressPct_;
+
+    int ADMBAnalyserMonitorOn_;
+    int ADMBAnalyserMonitorOff_;
+    int ADMBAnalyserDetectorOff_;
 
     int ADMBAnalyserEScale_;
     int ADMBAnalyserLScale_;

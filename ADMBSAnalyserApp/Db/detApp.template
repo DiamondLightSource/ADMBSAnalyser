@@ -1014,3 +1014,27 @@ record(longin, "$(P)$(R)CurrentScanNumber_RBV")
   field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ScanNumber")
   field(SCAN, "I/O Intr")
 }
+
+# Send the detector off command
+record(bo, "$(P)$(R)DetectorOff")
+{
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_DETECTOR_OFF")
+  field(VAL,  "0")
+}
+
+# Send the monitor on command
+record(bo, "$(P)$(R)MonitorOn")
+{
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_MONITOR_ON")
+  field(VAL,  "0")
+}
+
+# Send the monitor off command
+record(bo, "$(P)$(R)MonitorOff")
+{
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_MONITOR_OFF")
+  field(VAL,  "0")
+}

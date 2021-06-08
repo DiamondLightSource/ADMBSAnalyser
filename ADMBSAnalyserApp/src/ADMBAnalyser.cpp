@@ -134,7 +134,9 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserTotalProgressString,     asynParamInt32,    &ADMBAnalyserTotalProgress_);
     createParam(ADMBAnalyserPreProgressString,       asynParamInt32,    &ADMBAnalyserPreProgress_);
     createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,    &ADMBAnalyserProgressCounter_);
-    createParam(ADMBAnalyserProgressPctString,       asynParamInt32,    &ADMBAnalyserProgressPct_);
+    createParam(ADMBAnalyserMonitorOnString,         asynParamInt32,    &ADMBAnalyserMonitorOn_);
+    createParam(ADMBAnalyserMonitorOffString,        asynParamInt32,    &ADMBAnalyserMonitorOff_);
+    createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,    &ADMBAnalyserDetectorOff_);
     setIntegerParam(ADMBAnalyserConnected_,          0);
     setIntegerParam(ADMBAnalyserDataConnected_,      0);
     setIntegerParam(ADMBAnalyserLiveDataConnected_,  0);
@@ -144,6 +146,9 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     setIntegerParam(ADMBAnalyserProgressCounter_,    0);
     setIntegerParam(ADMBAnalyserProgressPct_,        0);
     setIntegerParam(NDArrayCallbacks,                1);
+    setIntegerParam(ADMBAnalyserMonitorOn_,          0);
+    setIntegerParam(ADMBAnalyserMonitorOff_,         0);
+    setIntegerParam(ADMBAnalyserDetectorOff_,        0);
 
     createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
     createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
@@ -1817,6 +1822,17 @@ printf("ADMBAnalyserConnect: %d\n", value);
     DEBUG(0, "Attempting a reconnection to the LabVIEW application...");
     status = makeConnection();
   }
+  else if (varIndex == ADMBAnalyserMonitorOn_) {
+    DEBUG(0, "Turning on live view image stream");
+    status = monitorOn();
+  }
+  else if (varIndex == ADMBAnalyserMonitorOff_) {
+    DEBUG(0, "Turning off live view image stream");
+    status = monitorOff();
+  }
+  else if (varIndex == ADMBAnalyserDetectorOff_) {
+    status = detectorOff();
+  }
   else if (varIndex == ADAcquire) {
     if (value && (adstatus == ADStatusIdle || adstatus == ADStatusError || adstatus == ADStatusAborted)){
       // First flush out any data
@@ -2236,6 +2252,30 @@ asynStatus ADMBAnalyser::stopAcquisition() {
   callParamCallbacks();
   status = asynWriteRead(cmd, EA_MAX_STRING);
   DEBUG(1, "Stop command sent to hardware");
+  return status;
+}
+
+asynStatus ADMBAnalyser::monitorOn() {
+  asynStatus status = asynSuccess;
+
+  char cmd[EA_MAX_STRING];
+  std::string jsonOut(jg->monitorOn(jg->currentCommandIndex()+1));
+  sprintf(cmd, jsonOut.c_str() );
+  DEBUG(1, "MonitorOn Command: "<<cmd);
+
+  status = asynWriteRead(cmd, EA_MAX_STRING);
+  return status;
+}
+
+asynStatus ADMBAnalyser::monitorOff() {
+  asynStatus status = asynSuccess;
+
+  char cmd[EA_MAX_STRING];
+  std::string jsonOut(jg->monitorOff(jg->currentCommandIndex()+1));
+  sprintf(cmd, jsonOut.c_str() );
+  DEBUG(1, "MonitorOff Command: "<<cmd);
+
+  status = asynWriteRead(cmd, EA_MAX_STRING);
   return status;
 }
 
