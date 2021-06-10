@@ -134,6 +134,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserTotalProgressString,     asynParamInt32,    &ADMBAnalyserTotalProgress_);
     createParam(ADMBAnalyserPreProgressString,       asynParamInt32,    &ADMBAnalyserPreProgress_);
     createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,    &ADMBAnalyserProgressCounter_);
+    createParam(ADMBAnalyserProgressPctString,       asynParamInt32,    &ADMBAnalyserProgressPct_);
     createParam(ADMBAnalyserMonitorOnString,         asynParamInt32,    &ADMBAnalyserMonitorOn_);
     createParam(ADMBAnalyserMonitorOffString,        asynParamInt32,    &ADMBAnalyserMonitorOff_);
     createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,    &ADMBAnalyserDetectorOff_);
@@ -281,6 +282,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
       }
       setIntegerParam(ADNumExposuresCounter, 0);
       setIntegerParam(ADNumImagesCounter, 0);
+      monitorOn();
 
       this->unlock();
       callParamCallbacks();
@@ -925,6 +927,7 @@ asynStatus ADMBAnalyser::makeConnection()
       DEBUG(0, "JsonGenerator updateADParamSet called");
 
       stopAcquisition();
+      monitorOn();
       firstConnect_ = false;
     }
     if (!ADMBAnalyserParamsInstatiated_){
