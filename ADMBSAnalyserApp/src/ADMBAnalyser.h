@@ -42,6 +42,7 @@
 
 #define ADMBAnalyserStepNumberString        "ADMBAnalyser_StepNumber"
 #define ADMBAnalyserScanNumberString        "ADMBAnalyser_ScanNumber"
+#define ADMBAnalyserCompletedScansString    "ADMBAnalyser_CompletedScans"
 
 #define ADMBAnalyserMonitorOnString         "ADMBAnalyser_MONITOR_ON"
 #define ADMBAnalyserMonitorOffString        "ADMBAnalyser_MONITOR_OFF"
@@ -55,7 +56,10 @@ void set_debug_level(unsigned int level){
 
 #define DEBUG(level, message) { \
   if (debug_level >= level) { \
-    std::cout << message << std::endl; }}
+    char buff[32];\
+    epicsTime ts = epicsTime::getCurrent();\
+    ts.strftime(buff, 32, "%Y-%m-%d %H:%M:%S.%06f");\
+    std::cout << buff << " " << message << std::endl; }}
 
 
 class epicsShareClass ADMBAnalyser : public ADDriver {
@@ -136,8 +140,8 @@ private:
 
     std::string                     makePutRandoms();
     std::string                     makeGetRandoms();
-    asynStatus                      dataCallback(const std::vector<int> pData);
-    asynStatus                      dataCallback(char *pData, int width, int height); //byteStream
+//    asynStatus                      dataCallback(const std::vector<int> pData);
+    asynStatus                      dataCallback(char *pData, int width, int height, int index); //byteStream
     asynStatus                      liveDataCallback(char *pData, int width, int height); //byteStream
     asynStatus                      specCallback(EASpectrum spec);
     asynStatus                      updateParameters();
@@ -180,6 +184,7 @@ protected:
     int ADMBAnalyserLScale_;
     int ADMBAnalyserStepNumber_;
     int ADMBAnalyserScanNumber_;
+    int ADMBAnalyserCompletedScans_;
 
     int AcqMode;
     #define FIRST_SIM_DETECTOR_PARAM AcqMode

@@ -3,8 +3,8 @@ beginScreenProperties
 major 4
 minor 0
 release 1
-x 10
-y 191
+x 679
+y 151
 w 390
 h 820
 font "arial-bold-r-12.0"
@@ -229,7 +229,7 @@ minor 1
 release 1
 x 85
 y 800
-w 215
+w 205
 h 10
 indicatorColor index 16
 indicatorAlarm
@@ -286,7 +286,7 @@ beginObjectProperties
 major 10
 minor 0
 release 0
-x 310
+x 295
 y 790
 w 70
 h 25
@@ -1209,7 +1209,7 @@ minor 1
 release 1
 x 85
 y 785
-w 215
+w 205
 h 10
 indicatorColor index 20
 indicatorAlarm
@@ -1281,5 +1281,44 @@ useDisplayBg
 value {
   "PSU"
 }
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 340
+y 770
+w 45
+h 20
+controlPv "$(P)$(R)CompletedScans_RBV"
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Static Text)
+object activeXTextClass
+beginObjectProperties
+major 4
+minor 1
+release 1
+x 295
+y 775
+w 38
+h 13
+font "arial-bold-r-12.0"
+fgColor index 14
+bgColor index 3
+useDisplayBg
+value {
+  "Scans"
+}
+autoSize
 endObjectProperties
 

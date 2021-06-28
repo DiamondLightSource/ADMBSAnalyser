@@ -49,6 +49,12 @@ record(ao, "$(P)$(R)AcquirePeriod")
   field(DISA, "1")
 }
 
+record(ao, "$(P)$(R)AcquireTime")
+{
+  field(DRVL, "0.1")
+  field(DRVH, "10000.0")
+}
+
 record(mbbo, "$(P)$(R)ColorMode") 
 {
   field(DISA, "1") 
@@ -218,6 +224,8 @@ record(longout, "$(P)$(R)DithSteps")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)DithSteps")
   field(PINI, "YES")
+  field(DRVL, "1")
+  field(DRVH, "1000")
 }
 
 record(longin, "$(P)$(R)Frames_RBV") 
@@ -234,6 +242,7 @@ record(longout, "$(P)$(R)Frames")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)Frames")
   field(PINI, "YES")
+  field(VAL,  "100")
 }
 
 
@@ -1012,6 +1021,13 @@ record(longin, "$(P)$(R)CurrentScanNumber_RBV")
 {
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ScanNumber")
+  field(SCAN, "I/O Intr")
+}
+
+record(longin, "$(P)$(R)CompletedScans_RBV") 
+{
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_CompletedScans")
   field(SCAN, "I/O Intr")
 }
 

@@ -58,7 +58,7 @@ static void ADMBAnalyserLiveDataTaskC(void *drvPvt)
 
 ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort, NDDataType_t dataType,
                          int maxBuffers, size_t maxMemory, int priority, int stackSize)
-  : ADDriver(portName, 3, 100, maxBuffers, maxMemory,
+  : ADDriver(portName, 4, 100, maxBuffers, maxMemory,
                asynEnumMask | asynFloat64ArrayMask,
                 asynEnumMask | asynFloat64ArrayMask, /* No interfaces beyond those set in ADDriver.cpp */
                0, 1, /* ASYN_CANBLOCK=0, ASYN_MULTIDEVICE=0, autoConnect=1 */
@@ -155,8 +155,10 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
     createParam(ADMBAnalyserStepNumberString,        asynParamInt32,         &ADMBAnalyserStepNumber_);
     createParam(ADMBAnalyserScanNumberString,        asynParamInt32,         &ADMBAnalyserScanNumber_);
+    createParam(ADMBAnalyserCompletedScansString,    asynParamInt32,         &ADMBAnalyserCompletedScans_);
     setIntegerParam(ADMBAnalyserStepNumber_,         0);
     setIntegerParam(ADMBAnalyserScanNumber_,         0);
+    setIntegerParam(ADMBAnalyserCompletedScans_,     0);
 
     // Create the epicsEvents for signalling to the SPECS Analyser task when acquisition starts
     this->startEventId_ = epicsEventCreate(epicsEventEmpty);
@@ -298,6 +300,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
       setIntegerParam(ADMBAnalyserPreProgress_, 0);
       setIntegerParam(ADMBAnalyserStepNumber_, 0);
       setIntegerParam(ADMBAnalyserScanNumber_, 0);
+      setIntegerParam(ADMBAnalyserCompletedScans_, 0);
 
       DEBUG(1, "Acquisition starting");
       this->lock();
@@ -381,12 +384,14 @@ void ADMBAnalyser::ADMBAnalyserTask()
               ((imageMode == ADImageMultiple) &&
               (numImagesCounter >= numImages))) {
               setIntegerParam(ADAcquire, 0);
+              setIntegerParam(ADStatus, ADStatusIdle);
               acquire = 0;
             } else {
               // Inform the labview software to start acquiring again
               currentIndex = 1;
               receivedIndex = 0;
               currentPreImage = 0;
+//              stopAcquisition();
               startAcquisition();
             }
           }
@@ -400,6 +405,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
               ((imageMode == ADImageMultiple) &&
               (numImagesCounter >= numImages))) {
               setIntegerParam(ADAcquire, 0);
+              setIntegerParam(ADStatus, ADStatusIdle);
               acquire = 0;
             } else {
               // Inform the labview software to start acquiring again
@@ -555,85 +561,85 @@ asynStatus ADMBAnalyser::getSpectra() {
     return status;
 }
 
-asynStatus ADMBAnalyser::dataCallback(const std::vector<int> pDataIn)
-{
-    DEBUG(3, "dataCallback(const std::vector<int>)...");
-    asynStatus status = asynSuccess;
-    NDArray *pImage;
-    int ndims = 2;
-    size_t dims[ndims]; //dimentions width, height, depth etc
-    int arrayCallbacks;
-    int imageCounter;
-    // int numImagesCounter;
-    epicsTimeStamp timeStamp;
-    
+//asynStatus ADMBAnalyser::dataCallback(const std::vector<int> pDataIn)
+//{
+//    DEBUG(3, "dataCallback(const std::vector<int>)...");
+//    asynStatus status = asynSuccess;
+//    NDArray *pImage;
+//    int ndims = 2;
+//    size_t dims[ndims]; //dimentions width, height, depth etc
+//    int arrayCallbacks;
+//    int imageCounter;
+//    // int numImagesCounter;
+//    epicsTimeStamp timeStamp;
+//    
+//
+//    int xStart = getEAParam("startX")->getIntValue();
+//    int xEnd   = getEAParam("endX")->getIntValue();
+//    int yStart = getEAParam("startY")->getIntValue();
+//    int yEnd   = getEAParam("endY")->getIntValue();
+//    // dims[0] = (size_t)(paramMap[getParamIndex("NoSteps")]->getIntValue()); //MAX_DIMS*nmodules_;  //length of array - nslices or nSteps
+//    dims[0] = xEnd - xStart;
+//    dims[1] = yEnd - yStart;
+//
+//
+//    // Get the current time
+//    epicsTimeGetCurrent(&timeStamp);
+//    getIntegerParam(NDArrayCounter, &imageCounter);
+//
+//    // Allocate a new image buffer
+//    pImage = this->pNDArrayPool->alloc(ndims, dims, NDInt32, dims[0]*dims[1]*sizeof(epicsInt32), NULL);
+//    // getIntegerParam(SDReadout, &readoutMode);
+//
+//    DEBUG(4, "Input vector length = "<< pDataIn.size());
+//    DEBUG(5, "Input vector first element = "<< pDataIn.at(0));
+//
+//    memcpy(pImage->pData, &(*pDataIn.begin()), dims[0]*dims[1]*sizeof(epicsInt32));
+//
+//    pImage->dataType = NDInt32;
+//    pImage->ndims = ndims;
+//    pImage->dims[0].size = dims[0];
+//    pImage->dims[0].offset = 0;
+//    pImage->dims[0].binning = 1;
+//    pImage->dims[1].size = dims[1];
+//    pImage->dims[1].offset = 0;
+//    pImage->dims[1].binning = 1;
+//
+//    // pImage->pAttributeList->add("ColorMode", "Color Mode", NDAttrInt32, &colorMode);
+//
+//    // Set the uniqueId and time stamp
+//    // pImage->uniqueId = imageCounter;  // will need to pass imageCounter into this method, or just do getIntegerParam here (don't increment in this method)
+//    pImage->uniqueId = imageCounter;
+//    pImage->timeStamp = timeStamp.secPastEpoch + timeStamp.nsec / 1e9;
+//
+//    // Get any attributes that have been defined for this driver
+//    this->getAttributes(pImage->pAttributeList); // read from an XML file
+//
+//    getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
+//    if (arrayCallbacks) {
+//        /* Call the NDArray callback */
+//        /* Must release the lock here, or we can get into a deadlock, because we can
+//         * block on the plugin lock, and the plugin can be calling us */
+//        unlock();
+//        doCallbacksGenericPointer(pImage, NDArrayData, 0);
+//        lock();
+//    }
+//
+//    /* We save the most recent good image buffer so it can be used in the
+//     * readADImage function.  Now release it. */
+//    if (this->pArrays[0]) this->pArrays[0]->release();
+//    this->pArrays[0] = pImage;
+//
+//
+//    /* Update any changed parameters */
+//    callParamCallbacks();
+//
+//    // get spectra
+//
+//    return status;
+//}
 
-    int xStart = getEAParam("startX")->getIntValue();
-    int xEnd   = getEAParam("endX")->getIntValue();
-    int yStart = getEAParam("startY")->getIntValue();
-    int yEnd   = getEAParam("endY")->getIntValue();
-    // dims[0] = (size_t)(paramMap[getParamIndex("NoSteps")]->getIntValue()); //MAX_DIMS*nmodules_;  //length of array - nslices or nSteps
-    dims[0] = xEnd - xStart;
-    dims[1] = yEnd - yStart;
-
-
-    // Get the current time
-    epicsTimeGetCurrent(&timeStamp);
-    getIntegerParam(NDArrayCounter, &imageCounter);
-
-    // Allocate a new image buffer
-    pImage = this->pNDArrayPool->alloc(ndims, dims, NDInt32, dims[0]*dims[1]*sizeof(epicsInt32), NULL);
-    // getIntegerParam(SDReadout, &readoutMode);
-
-    DEBUG(4, "Input vector length = "<< pDataIn.size());
-    DEBUG(5, "Input vector first element = "<< pDataIn.at(0));
-
-    memcpy(pImage->pData, &(*pDataIn.begin()), dims[0]*dims[1]*sizeof(epicsInt32));
-
-    pImage->dataType = NDInt32;
-    pImage->ndims = ndims;
-    pImage->dims[0].size = dims[0];
-    pImage->dims[0].offset = 0;
-    pImage->dims[0].binning = 1;
-    pImage->dims[1].size = dims[1];
-    pImage->dims[1].offset = 0;
-    pImage->dims[1].binning = 1;
-
-    // pImage->pAttributeList->add("ColorMode", "Color Mode", NDAttrInt32, &colorMode);
-
-    // Set the uniqueId and time stamp
-    // pImage->uniqueId = imageCounter;  // will need to pass imageCounter into this method, or just do getIntegerParam here (don't increment in this method)
-    pImage->uniqueId = imageCounter;
-    pImage->timeStamp = timeStamp.secPastEpoch + timeStamp.nsec / 1e9;
-
-    // Get any attributes that have been defined for this driver
-    this->getAttributes(pImage->pAttributeList); // read from an XML file
-
-    getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
-    if (arrayCallbacks) {
-        /* Call the NDArray callback */
-        /* Must release the lock here, or we can get into a deadlock, because we can
-         * block on the plugin lock, and the plugin can be calling us */
-        unlock();
-        doCallbacksGenericPointer(pImage, NDArrayData, 0);
-        lock();
-    }
-
-    /* We save the most recent good image buffer so it can be used in the
-     * readADImage function.  Now release it. */
-    if (this->pArrays[0]) this->pArrays[0]->release();
-    this->pArrays[0] = pImage;
-
-
-    /* Update any changed parameters */
-    callParamCallbacks();
-
-    // get spectra
-
-    return status;
-}
-
-asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height)
+asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int index)
 {
     DEBUG(3, "dataCallback(char *pDataIn, int width, int height)...");
     asynStatus status = asynSuccess;
@@ -693,14 +699,14 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height)
         /* Must release the lock here, or we can get into a deadlock, because we can
          * block on the plugin lock, and the plugin can be calling us */
         unlock();
-        doCallbacksGenericPointer(pImage, NDArrayData, 0);
+        doCallbacksGenericPointer(pImage, NDArrayData, index);
         lock();
     }
 
     /* We save the most recent good image buffer so it can be used in the
      * readADImage function.  Now release it. */
-    if (this->pArrays[0]) this->pArrays[0]->release();
-    this->pArrays[0] = pImage;
+    if (this->pArrays[index]) this->pArrays[index]->release();
+    this->pArrays[index] = pImage;
 
 
     /* Update any changed parameters */
@@ -1119,7 +1125,11 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
   sprintf(sendString, "%s", command);
   pasynOctetSyncIO->flush(portUser_); 
 
-  DEBUG(5, "Writing: "<<sendString);
+  std::string sstr(sendString);
+  if (sstr.find(std::string("{\"cmd\":\"GET\""))){
+    DEBUG(0, "Writing: "<<sendString);
+  }
+
   epicsTimeStamp ts;
   epicsTimeGetCurrent(&ts);
   status = pasynOctetSyncIO->writeRead(portUser_ ,
@@ -1130,7 +1140,9 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
     replyArray[nread]='\0';
   epicsTimeGetCurrent(&ts);
 
-  DEBUG(5, "Reply: "<<replyArray);
+  if (sstr.find(std::string("{\"cmd\":\"GET\""))){
+    DEBUG(0, "Reply: "<<replyArray);
+  }
 
   status = tryWriteReadCommand(*jg, replyArray);
   if (jg->rpnse != OK){
@@ -1199,7 +1211,7 @@ asynStatus ADMBAnalyser::flushData()
   while (nread != 0){
     pasynOctetSyncIO->read(portDataUser_ ,replyArray, RETURN_BUFFER_DATA, 0, &nread, &eomReason);
     if (nread > 0){
-      DEBUG(5, "Data channel flushed " << nread << " bytes");
+      DEBUG(0, "Data channel flushed " << nread << " bytes");
     }
   }
   return asynSuccess;
@@ -1228,11 +1240,15 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
   char replyArray[RETURN_BUFFER_DATA] = {0};
 
   int repliedIndex = 0;
+  int completedScans = 0;
   int ndArrayCounter = 0;
   int data_msg_length = 0;
   int header_marker = 0;
   int img_width = 0;
   int img_height = 0;
+  int data_msg_length_2 = 0;
+  int img_width_2 = 0;
+  int img_height_2 = 0;
   double timeout = 0.0;
   double acq_time = 0.0;
 
@@ -1260,10 +1276,10 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
     // Allow for a read timeout of several times the frame exposure to account for an
     // acquisition starting.  Also set the minimum to around 1.5s.
     timeout = WRITEREAD_TIMEOUT + (3.0 * acq_time);
-    // Read the first 20 btyes of the message
-    pasynOctetSyncIO->read(portDataUser_ ,replyArray, 20, timeout, &nread, &eomReason);
+    // Read the first 36 btyes of the message
+    pasynOctetSyncIO->read(portDataUser_ ,replyArray, 36, timeout, &nread, &eomReason);
 
-    if (nread == 20){
+    if (nread == 36){
 
       int *iptr = (int *)replyArray;
       header_marker = ntohl(*iptr);
@@ -1277,30 +1293,61 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
         }
       }
       iptr++;
+      completedScans = ntohl(*iptr);
+      DEBUG(4, "ActScans : " << completedScans);
+      iptr++;
       img_width = ntohl(*iptr);
-      DEBUG(4, "Image width : " << img_width);
+      DEBUG(4, "ImageBuff width: " << img_width);
       iptr++;
       img_height = ntohl(*iptr);
-      DEBUG(4, "Image height : " << img_height);
+      DEBUG(4, "ImageBuff height: " << img_height);
       iptr++;
       data_msg_length = ntohl(*iptr);
-      DEBUG(4, "Length : " << ntohl(*iptr));
+      DEBUG(4, "ImageBuff length: " << ntohl(*iptr));
+
+      iptr++;
+      img_width_2 = ntohl(*iptr);
+      DEBUG(4, "Image32Main width: " << img_width_2);
+      iptr++;
+      img_height_2 = ntohl(*iptr);
+      DEBUG(4, "Image32Main height: " << img_height_2);
+      iptr++;
+      data_msg_length_2 = ntohl(*iptr);
+      DEBUG(4, "Image32Main length: " << data_msg_length_2);
 
       if (header_marker == 0xF0F0){
         // Now read the rest of the message      
         pasynOctetSyncIO->read(portDataUser_ ,replyArray, data_msg_length, WRITEREAD_TIMEOUT, &nread, &eomReason);
     
         this->lock();
+        DEBUG(4, "ImageBuff bytes read: " << nread);
 
         // We only need to push the frame if it is valid, we do not want to push swept mode
         // frames that are not part of the acquisition
         if (repliedIndex >= 0){
-          dataCallback(replyArray, img_width, img_height);
+          dataCallback(replyArray, img_width, img_height, 0);
           // Record here that we have pushed out a frame
           getIntegerParam(NDArrayCounter, &ndArrayCounter);
           ndArrayCounter++;
           setIntegerParam(NDArrayCounter, ndArrayCounter);
+          // Also record the current completed scans value
+          setIntegerParam(ADMBAnalyserCompletedScans_, completedScans);
+
         }
+
+	this->unlock();
+        // Now read the rest of the message      
+        pasynOctetSyncIO->read(portDataUser_ ,replyArray, data_msg_length_2, WRITEREAD_TIMEOUT, &nread, &eomReason);
+    
+        this->lock();
+        DEBUG(4, "Image32Main bytes read: " << nread);
+
+        // We only need to push the frame if it is valid, we do not want to push swept mode
+        // frames that are not part of the acquisition
+        if (repliedIndex >= 0){
+          dataCallback(replyArray, img_width_2, img_height_2, 2);
+        }
+
       } else {
         DEBUG(0, "Corruption in data messages, incorrect header marker (should be 0xF0F0): "<<header_marker);
         this->flushData();
@@ -1309,6 +1356,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
       }
     } else {
       this->lock();
+      DEBUG(0, "Unable to read full image header (32 bytes), only read: " << nread << " bytes");
       status = asynError;
     }
   } else {
@@ -1745,6 +1793,7 @@ printf("ADMBAnalyserConnect: %d\n", value);
   }
 
   if (varIndex != ADReadStatus){
+      DEBUG(0, "*** writeInt32 called for parameter: " << varIndex);
       setStringParam(ADStatusMessage, "");
       setIntegerParam(ADStatus, ADStatusIdle);
   }
@@ -1752,6 +1801,10 @@ printf("ADMBAnalyserConnect: %d\n", value);
   getIntegerParam(ADStatus, &adstatus);
   getIntegerParam(varIndex, &oldValue);
 
+  if (varIndex != ADReadStatus){
+    monitorOff();
+    epicsThreadSleep(0.1);
+  }
 
   bool mappedToAlternateVariable = false;
   int alternateVariableID;
@@ -1939,6 +1992,9 @@ printf("ADMBAnalyserConnect: %d\n", value);
   else {
     if (varIndex < FIRST_SIM_DETECTOR_PARAM) status = ADDriver::writeInt32(pasynUser, value);
   }
+  if (varIndex != ADReadStatus){
+    monitorOn();
+  }
 
   callParamCallbacks();
   return status;
@@ -1955,6 +2011,12 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
   setStringParam(ADStatusMessage, "");
   setIntegerParam(ADStatus, ADStatusIdle);
   getDoubleParam(varIndex, &oldValue);
+
+
+  DEBUG(0, "*** writeFloat64 called for parameter: " << varIndex << " value: " << value);
+
+  monitorOff();
+  epicsThreadSleep(0.1);
 
   if (varIndex == ADAcquireTime){
     // Exposure time.
@@ -2027,6 +2089,8 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
   else {
     if (varIndex < FIRST_SIM_DETECTOR_PARAM) status = ADDriver::writeFloat64(pasynUser, value);
   }
+
+  monitorOn();
 
   callParamCallbacks();
 
