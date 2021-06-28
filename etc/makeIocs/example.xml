@@ -4,6 +4,7 @@
 	<asyn.AsynIP name="MB.IPDATA" port="labview-host.example.com:1235"/>
 	<asyn.AsynIP name="MB.IPLIVEDATA" port="labview-host.example.com:1236"/>
 	<ADMBSAnalyser.ADMBSAnalyser IPDATADRIVER="MB.IPDATA" IPDRIVER="MB.IP" IPLIVEDATADRIVER="MB.IPLIVEDATA" P="BL05I-EA-SIM-02" PORT="MB.CAM" R=":CAM:"/>
-	<adUtil.gdaPlugins ARRFTVL="LONG" ARRTYPE="Int32" CAM="MB.CAM" P="BL05I-EA-SIM-02" PORTPREFIX="MB"/>
+	<ADCore.NDStdArrays ENABLED="1" FTVL="LONG" NDARRAY_ADDR="2" NDARRAY_PORT="MB.CAM" NELEMENTS="2000000" P="BL05I-EA-SIM-02" PORT="MB.image" QUEUE="16" R=":LatestData:" TYPE="Int32"/>
+	<adUtil.gdaPlugins ARRFTVL="LONG" ARRTYPE="Int32" CAM="MB.CAM" NELEMENTS="2000000" P="BL05I-EA-SIM-02" PORTPREFIX="MB"/>
 	<EPICS_BASE.EpicsEnvSet key="EPICS_CA_MAX_ARRAY_BYTES" value="20000000"/>
 </components>
