@@ -1763,6 +1763,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   int adstatus;
   int isAquiring;
   int connected;
+  std::string mode;
 
   if (!ADMBAnalyserParamsInstatiated_) {
     if (varIndex == ADMBAnalyserConnect_) {
@@ -1779,6 +1780,35 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   if ((isAquiring) && (varIndex != ADAcquire) && (varIndex != ADReadStatus)) {
     setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
     return asynError;
+  }
+
+  // Perform checks on the mode to see if the parameter is allowed to be changed
+  mode = getEAParam("acqMode")->getStringValue();
+  if (mode == "Fixed"){
+    if (varIndex == NumSteps){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set NumSteps in fixed mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+    else if (varIndex == DithSteps){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set dither steps in fixed mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+  }
+  if (mode == "Dither"){
+    if (varIndex == NumSteps){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set NumSteps in dither mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+  }
+  if (mode == "Swept"){
+    if (varIndex == DithSteps){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set dither steps in swept mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
   }
 
   getIntegerParam(ADMBAnalyserConnected_, &connected);
@@ -1815,31 +1845,36 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     // which does not seem very intuitive, so record the values
     // of start and end and reapply them after setting this
     double start_ke = 0.0;
-    double end_ke = 0.0;
+    double step_size = 0.0;
     getDoubleParam(StartKE, &start_ke);
-    getDoubleParam(EndKE, &end_ke);
+    getDoubleParam(StepSize, &step_size);
+
+    // We need to set the end KE to result in the correct
+    // number of steps
+    double end_ke = start_ke + (step_size * (double)value);
+
 
     // Calculate the step size we need
-    double step_size = (end_ke - start_ke) / (double)value;
+//    double step_size = (end_ke - start_ke) / (double)value;
 
-    setEAParam(StepSize, step_size);
+//    setEAParam(StepSize, step_size);
 
     std::vector<EAVariable*> v;
-    v.push_back(getEAParam(StepSize));
-    std::string jsonOut(jg->put(v));
+//    v.push_back(getEAParam(StepSize));
+//    std::string jsonOut(jg->put(v));
 
-    sprintf(cmd, jsonOut.c_str() );
-    status = asynWriteRead(cmd, EA_MAX_STRING);
-    epicsThreadSleep(1.0);
+//    sprintf(cmd, jsonOut.c_str() );
+//    status = asynWriteRead(cmd, EA_MAX_STRING);
+//    epicsThreadSleep(0.1);
 
-    setEAParam(StartKE, start_ke);
-    v.clear();
-    v.push_back(getEAParam(StartKE));
-    std::string jsonOut2(jg->put(v));
+//    setEAParam(StartKE, start_ke);
+//    v.clear();
+//    v.push_back(getEAParam(StartKE));
+//    std::string jsonOut2(jg->put(v));
 
-    sprintf(cmd, jsonOut2.c_str() );
-    status = asynWriteRead(cmd, EA_MAX_STRING);
-    epicsThreadSleep(1.0);
+//    sprintf(cmd, jsonOut2.c_str() );
+//    status = asynWriteRead(cmd, EA_MAX_STRING);
+//    epicsThreadSleep(0.1);
 
     setEAParam(EndKE, end_ke);
     v.clear();
@@ -2007,6 +2042,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
   asynStatus status = asynSuccess;
   double oldValue;
   char cmd[EA_MAX_STRING];
+  std::string mode;
 
   setStringParam(ADStatusMessage, "");
   setIntegerParam(ADStatus, ADStatusIdle);
@@ -2014,6 +2050,50 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 
 
   DEBUG(1, "writeFloat64 called for parameter: " << varIndex << " value: " << value);
+  // Perform checks on the mode to see if the parameter is allowed to be changed
+  mode = getEAParam("acqMode")->getStringValue();
+  if (mode == "Fixed"){
+    if (varIndex == StepSize){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set step size in fixed mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+    else if (varIndex == StartKE){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set start KE in fixed mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+    else if (varIndex == EndKE){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set end KE in fixed mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+  }
+  if (mode == "Dither"){
+    if (varIndex == StepSize){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set step size in dither mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+    else if (varIndex == StartKE){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set start KE in dither mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+    else if (varIndex == EndKE){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set end KE in dither mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+  }
+  if (mode == "Swept"){
+    if (varIndex == CentreKE){
+      setStringParam(ADStatusMessage, "ERROR: Cannot set centre KE in swept mode");
+      setIntegerParam(ADStatus, ADStatusError);
+      return asynError;
+    }
+  }
+
 
   monitorOff();
   epicsThreadSleep(0.1);
@@ -2047,7 +2127,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 
     sprintf(cmd, jsonOut.c_str() );
     status = asynWriteRead(cmd, EA_MAX_STRING);
-    epicsThreadSleep(1.0);
+    epicsThreadSleep(0.1);
 
     setEAParam(StartKE, start_ke);
     v.clear();
@@ -2056,7 +2136,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 
     sprintf(cmd, jsonOut2.c_str() );
     status = asynWriteRead(cmd, EA_MAX_STRING);
-    epicsThreadSleep(1.0);
+    epicsThreadSleep(0.1);
 
     setEAParam(EndKE, end_ke);
     v.clear();
