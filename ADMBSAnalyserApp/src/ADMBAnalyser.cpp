@@ -1127,7 +1127,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 
   std::string sstr(sendString);
   if (sstr.find(std::string("{\"cmd\":\"GET\""))){
-    DEBUG(0, "Writing: "<<sendString);
+    DEBUG(1, "Writing: "<<sendString);
   }
 
   epicsTimeStamp ts;
@@ -1141,7 +1141,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
   epicsTimeGetCurrent(&ts);
 
   if (sstr.find(std::string("{\"cmd\":\"GET\""))){
-    DEBUG(0, "Reply: "<<replyArray);
+    DEBUG(1, "Reply: "<<replyArray);
   }
 
   status = tryWriteReadCommand(*jg, replyArray);
@@ -1788,12 +1788,12 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
       setIntegerParam(ADStatus, ADStatusError);
       return asynError;
     } else {
-printf("ADMBAnalyserConnect: %d\n", value);
-}
+      DEBUG(0, "ADMBAnalyserConnect: " << value);
+    }
   }
 
   if (varIndex != ADReadStatus){
-      DEBUG(0, "*** writeInt32 called for parameter: " << varIndex);
+      DEBUG(1, "writeInt32 called for parameter: " << varIndex << " value: " << value);
       setStringParam(ADStatusMessage, "");
       setIntegerParam(ADStatus, ADStatusIdle);
   }
@@ -2013,7 +2013,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
   getDoubleParam(varIndex, &oldValue);
 
 
-  DEBUG(0, "*** writeFloat64 called for parameter: " << varIndex << " value: " << value);
+  DEBUG(1, "writeFloat64 called for parameter: " << varIndex << " value: " << value);
 
   monitorOff();
   epicsThreadSleep(0.1);
