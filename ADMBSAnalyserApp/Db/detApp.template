@@ -171,7 +171,6 @@ record(ao, "$(P)$(R)CentreKE")
   field(DESC, "CentreKE")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)CentreKE")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -189,7 +188,6 @@ record(ao, "$(P)$(R)StepSize")
   field(DESC, "StepSize")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)StepSize")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -207,7 +205,6 @@ record(longout, "$(P)$(R)NumSteps")
   field(DESC, "NumSteps")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)NumSteps")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)DithSteps_RBV") 
@@ -223,7 +220,6 @@ record(longout, "$(P)$(R)DithSteps")
   field(DESC, "DithSteps")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)DithSteps")
-  field(PINI, "YES")
   field(DRVL, "1")
   field(DRVH, "1000")
 }
@@ -241,7 +237,6 @@ record(longout, "$(P)$(R)Frames")
   field(DESC, "Frames")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)Frames")
-  field(PINI, "YES")
   field(VAL,  "100")
 }
 
@@ -252,7 +247,6 @@ record(mbbo, "$(P)$(R)AcqMode")
   field(DESC, "Lens Mode")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)AcqMode")
-  field(PINI, "YES")
   field(VAL,  "0")  
 }
 
@@ -270,7 +264,6 @@ record(mbbo, "$(P)$(R)LensMode")
   field(DESC, "LensMode")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)LENSMODE")
-  field(PINI, "YES")
   field(VAL,  "0")  
 }
 
@@ -288,7 +281,6 @@ record(mbbo, "$(P)$(R)PassEnergy")
   field(DESC, "PassEnergy")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)PassEnergy")
-  field(PINI, "YES")
   field(VAL,  "0")  
 }
 
@@ -313,7 +305,6 @@ record(longout, "$(P)$(R)Presentation")
   field(DESC, "Presentation")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)Presentation")
-  field(PINI, "YES")
 }
 
 
@@ -379,7 +370,6 @@ record(longout, "$(P)$(R)ActScans")
   field(DESC, "ActScans")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ActScans")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)AddFms_RBV") 
@@ -395,7 +385,6 @@ record(longout, "$(P)$(R)AddFms")
   field(DESC, "AddFms")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)AddFms")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)DateNumber_RBV") 
@@ -427,7 +416,6 @@ record(longout, "$(P)$(R)NumScans")
   field(DESC, "NumScans")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)NumScans")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)Spin_RBV") 
@@ -451,7 +439,6 @@ record(longout, "$(P)$(R)TotSteps")
   field(DESC, "TotSteps")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_TOT_PROG")
-  field(PINI, "YES")
 }
 
 record(stringin, "$(P)$(R)Comment1_RBV")
@@ -515,7 +502,6 @@ record(ao, "$(P)$(R)Dbl10")
   field(DESC, "Dbl10")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)Dbl10")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -534,7 +520,6 @@ record(ao, "$(P)$(R)DeflX")
   field(DESC, "DeflX")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)DeflX")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0")
 }
@@ -553,7 +538,6 @@ record(ao, "$(P)$(R)DeflY")
   field(DESC, "DeflY")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)DeflY")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -571,7 +555,6 @@ record(ao, "$(P)$(R)EndKE")
   field(DESC, "EndKE")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)EndKE")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -589,7 +572,6 @@ record(ao, "$(P)$(R)FirstEnergy")
   field(DESC, "FirstEnergy")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)FirstEnergy")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -607,7 +589,6 @@ record(ao, "$(P)$(R)SpinOffs")
   field(DESC, "SpinOffset")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)SpinOffs")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -625,7 +606,6 @@ record(ao, "$(P)$(R)StartKE")
   field(DESC, "StartKE")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)StartKE")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -643,7 +623,6 @@ record(ao, "$(P)$(R)Width")
   field(DESC, "Width")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)Width")
-  field(PINI, "YES")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -662,7 +641,6 @@ record(longout, "$(P)$(R)StartX")
   field(DESC, "StartX")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)StartX")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)EndX_RBV") 
@@ -677,7 +655,6 @@ record(longout, "$(P)$(R)EndX")
   field(DESC, "EndX")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)EndX")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)StartY_RBV") 
@@ -692,7 +669,6 @@ record(longout, "$(P)$(R)StartY")
   field(DESC, "StartY")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)StartY")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)EndY_RBV") 
@@ -707,7 +683,6 @@ record(longout, "$(P)$(R)EndY")
   field(DESC, "EndY")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)EndY")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)RegNum_RBV") 
@@ -722,7 +697,6 @@ record(longout, "$(P)$(R)RegNum")
   field(DESC, "RegNum")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)RegNum")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)NumSlice_RBV") 
@@ -737,7 +711,6 @@ record(longout, "$(P)$(R)NumSlice")
   field(DESC, "NumSlices")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)NumSlice")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)Discr_RBV") 
@@ -752,7 +725,6 @@ record(longout, "$(P)$(R)Discr")
   field(DESC, "Discr")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)Discr")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)AdcMask_RBV") 
@@ -767,7 +739,6 @@ record(longout, "$(P)$(R)AdcMask")
   field(DESC, "AdcMask")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)AdcMask")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)AdcOffset_RBV") 
@@ -782,7 +753,6 @@ record(longout, "$(P)$(R)AdcOffset")
   field(DESC, "AdcOffset")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)AdcOffset")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)PCntType_RBV") 
@@ -797,7 +767,6 @@ record(longout, "$(P)$(R)PCntType")
   field(DESC, "PCntType")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)PCntType")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)PcMask_RBV") 
@@ -812,7 +781,6 @@ record(longout, "$(P)$(R)PcMask")
   field(DESC, "PcMask")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)PcMask")
-  field(PINI, "YES")
 }
 record(longin, "$(P)$(R)SoftBinX_RBV") 
 {
@@ -826,7 +794,6 @@ record(longout, "$(P)$(R)SoftBinX")
   field(DESC, "SoftBinX")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)SoftBinX")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)SoftBinY_RBV") 
@@ -841,7 +808,6 @@ record(longout, "$(P)$(R)SoftBinY")
   field(DESC, "SoftBinY")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)SoftBinY")
-  field(PINI, "YES")
 }
 
 
@@ -866,7 +832,6 @@ record(longout, "$(P)$(R)Progress")
   field(DESC, "Progress")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)Progress")
-  field(PINI, "YES")
 }
 
 record(longin, "$(P)$(R)ProgressCounter_RBV")
