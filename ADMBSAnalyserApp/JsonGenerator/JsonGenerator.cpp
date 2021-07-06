@@ -989,7 +989,7 @@ std::string JsonGenerator::detectorOff(int index) {
     writer.Key("id");
     writer.Int(index);
     writer.Key("values");
-    writer.String("DETECTOR_OFF");
+    writer.String("DET_OFF");
     writer.EndObject();
     rpnse = BAD;
     return s.GetString();
