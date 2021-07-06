@@ -933,6 +933,7 @@ asynStatus ADMBAnalyser::makeConnection()
       DEBUG(0, "JsonGenerator updateADParamSet called");
 
       stopAcquisition();
+      detectorOff();
       monitorOn();
       firstConnect_ = false;
     }
