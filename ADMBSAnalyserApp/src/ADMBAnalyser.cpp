@@ -135,8 +135,6 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserPreProgressString,       asynParamInt32,    &ADMBAnalyserPreProgress_);
     createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,    &ADMBAnalyserProgressCounter_);
     createParam(ADMBAnalyserProgressPctString,       asynParamInt32,    &ADMBAnalyserProgressPct_);
-    createParam(ADMBAnalyserMonitorOnString,         asynParamInt32,    &ADMBAnalyserMonitorOn_);
-    createParam(ADMBAnalyserMonitorOffString,        asynParamInt32,    &ADMBAnalyserMonitorOff_);
     createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,    &ADMBAnalyserDetectorOff_);
     setIntegerParam(ADMBAnalyserConnected_,          0);
     setIntegerParam(ADMBAnalyserDataConnected_,      0);
@@ -147,8 +145,6 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     setIntegerParam(ADMBAnalyserProgressCounter_,    0);
     setIntegerParam(ADMBAnalyserProgressPct_,        0);
     setIntegerParam(NDArrayCallbacks,                1);
-    setIntegerParam(ADMBAnalyserMonitorOn_,          0);
-    setIntegerParam(ADMBAnalyserMonitorOff_,         0);
     setIntegerParam(ADMBAnalyserDetectorOff_,        0);
 
     createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
@@ -284,7 +280,6 @@ void ADMBAnalyser::ADMBAnalyserTask()
       }
       setIntegerParam(ADNumExposuresCounter, 0);
       setIntegerParam(ADNumImagesCounter, 0);
-      monitorOn();
 
       this->unlock();
       callParamCallbacks();
@@ -934,7 +929,6 @@ asynStatus ADMBAnalyser::makeConnection()
 
       stopAcquisition();
       detectorOff();
-      monitorOn();
       firstConnect_ = false;
     }
     if (!ADMBAnalyserParamsInstatiated_){
@@ -1832,11 +1826,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   getIntegerParam(ADStatus, &adstatus);
   getIntegerParam(varIndex, &oldValue);
 
-  if (varIndex != ADReadStatus){
-    monitorOff();
-    epicsThreadSleep(0.1);
-  }
-
   bool mappedToAlternateVariable = false;
   int alternateVariableID;
   int alternateVariableValue;
@@ -1913,14 +1902,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   else if (varIndex == ADMBAnalyserConnect_) {
     DEBUG(0, "Attempting a reconnection to the LabVIEW application...");
     status = makeConnection();
-  }
-  else if (varIndex == ADMBAnalyserMonitorOn_) {
-    DEBUG(0, "Turning on live view image stream");
-    status = monitorOn();
-  }
-  else if (varIndex == ADMBAnalyserMonitorOff_) {
-    DEBUG(0, "Turning off live view image stream");
-    status = monitorOff();
   }
   else if (varIndex == ADMBAnalyserDetectorOff_) {
     status = detectorOff();
@@ -2028,9 +2009,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   else {
     if (varIndex < FIRST_SIM_DETECTOR_PARAM) status = ADDriver::writeInt32(pasynUser, value);
   }
-  if (varIndex != ADReadStatus){
-    monitorOn();
-  }
 
   callParamCallbacks();
   return status;
@@ -2094,10 +2072,6 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
       return asynError;
     }
   }
-
-
-  monitorOff();
-  epicsThreadSleep(0.1);
 
   if (varIndex == ADAcquireTime){
     // Exposure time.
@@ -2170,8 +2144,6 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
   else {
     if (varIndex < FIRST_SIM_DETECTOR_PARAM) status = ADDriver::writeFloat64(pasynUser, value);
   }
-
-  monitorOn();
 
   callParamCallbacks();
 
@@ -2400,30 +2372,6 @@ asynStatus ADMBAnalyser::stopAcquisition() {
   callParamCallbacks();
   status = asynWriteRead(cmd, EA_MAX_STRING);
   DEBUG(1, "Stop command sent to hardware");
-  return status;
-}
-
-asynStatus ADMBAnalyser::monitorOn() {
-  asynStatus status = asynSuccess;
-
-  char cmd[EA_MAX_STRING];
-  std::string jsonOut(jg->monitorOn(jg->currentCommandIndex()+1));
-  sprintf(cmd, jsonOut.c_str() );
-  DEBUG(1, "MonitorOn Command: "<<cmd);
-
-  status = asynWriteRead(cmd, EA_MAX_STRING);
-  return status;
-}
-
-asynStatus ADMBAnalyser::monitorOff() {
-  asynStatus status = asynSuccess;
-
-  char cmd[EA_MAX_STRING];
-  std::string jsonOut(jg->monitorOff(jg->currentCommandIndex()+1));
-  sprintf(cmd, jsonOut.c_str() );
-  DEBUG(1, "MonitorOff Command: "<<cmd);
-
-  status = asynWriteRead(cmd, EA_MAX_STRING);
   return status;
 }
 
