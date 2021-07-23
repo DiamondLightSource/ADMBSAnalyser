@@ -136,6 +136,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,    &ADMBAnalyserProgressCounter_);
     createParam(ADMBAnalyserProgressPctString,       asynParamInt32,    &ADMBAnalyserProgressPct_);
     createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,    &ADMBAnalyserDetectorOff_);
+    createParam(ADMBAnalyserDetOffOverrideString,    asynParamInt32,    &ADMBAnalyserDetOffOverride_);
     setIntegerParam(ADMBAnalyserConnected_,          0);
     setIntegerParam(ADMBAnalyserDataConnected_,      0);
     setIntegerParam(ADMBAnalyserLiveDataConnected_,  0);
@@ -146,6 +147,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     setIntegerParam(ADMBAnalyserProgressPct_,        0);
     setIntegerParam(NDArrayCallbacks,                1);
     setIntegerParam(ADMBAnalyserDetectorOff_,        0);
+    setIntegerParam(ADMBAnalyserDetOffOverride_,     0);
 
     createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
     createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
@@ -381,6 +383,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
               setIntegerParam(ADAcquire, 0);
               setIntegerParam(ADStatus, ADStatusIdle);
               acquire = 0;
+              detectorAutoOff();
             } else {
               // Inform the labview software to start acquiring again
               currentIndex = 1;
@@ -402,6 +405,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
               setIntegerParam(ADAcquire, 0);
               setIntegerParam(ADStatus, ADStatusIdle);
               acquire = 0;
+              detectorAutoOff();
             } else {
               // Inform the labview software to start acquiring again
               currentIndex = 1;
@@ -503,7 +507,10 @@ void ADMBAnalyser::ADMBAnalyserTask()
           }
 
           getIntegerParam(ADAcquire, &acquire);
-          if (!acquire) {stopAcquisition();}
+          if (!acquire) {
+            stopAcquisition();
+            detectorAutoOff();
+          }
         }
       }
       callParamCallbacks();
@@ -1843,29 +1850,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     // number of steps
     double end_ke = start_ke + (step_size * (double)value);
 
-
-    // Calculate the step size we need
-//    double step_size = (end_ke - start_ke) / (double)value;
-
-//    setEAParam(StepSize, step_size);
-
     std::vector<EAVariable*> v;
-//    v.push_back(getEAParam(StepSize));
-//    std::string jsonOut(jg->put(v));
-
-//    sprintf(cmd, jsonOut.c_str() );
-//    status = asynWriteRead(cmd, EA_MAX_STRING);
-//    epicsThreadSleep(0.1);
-
-//    setEAParam(StartKE, start_ke);
-//    v.clear();
-//    v.push_back(getEAParam(StartKE));
-//    std::string jsonOut2(jg->put(v));
-
-//    sprintf(cmd, jsonOut2.c_str() );
-//    status = asynWriteRead(cmd, EA_MAX_STRING);
-//    epicsThreadSleep(0.1);
-
     setEAParam(EndKE, end_ke);
     v.clear();
     v.push_back(getEAParam(EndKE));
@@ -1908,22 +1893,57 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   }
   else if (varIndex == ADAcquire) {
     if (value && (adstatus == ADStatusIdle || adstatus == ADStatusError || adstatus == ADStatusAborted)){
-      // First flush out any data
-      this->unlock();
-      this->lock();
+
+      // Check for mode = Auto and only then turn on the detector automatically
+      int detOffOverride = 0;
+      getIntegerParam(ADMBAnalyserDetOffOverride_, &detOffOverride);
+
+      if (detOffOverride == 0){
+        // First send out an energy parameter that will reapply the voltages
+        mode = getEAParam("acqMode")->getStringValue();
+        if (mode == "Fixed" || mode == "Dither"){
+          double centre_ke = 0.0;
+          getDoubleParam(CentreKE, &centre_ke);
+          setEAParam(CentreKE, centre_ke+0.0001);
+          std::vector<EAVariable*> v;
+          v.push_back(getEAParam(CentreKE));
+          std::string jsonOut(jg->put(v));
+          sprintf(cmd, jsonOut.c_str() );
+          DEBUG(0, "Sending CentreKE + delta prior to starting to re-apply voltages: " << cmd);
+          status = asynWriteRead(cmd, EA_MAX_STRING);
+
+          v.clear();
+          setEAParam(CentreKE, centre_ke);
+          v.push_back(getEAParam(CentreKE));
+          std::string jsonOut2(jg->put(v));
+          sprintf(cmd, jsonOut2.c_str() );
+          DEBUG(0, "Sending CentreKE prior to starting to re-apply voltages: " << cmd);
+          status = asynWriteRead(cmd, EA_MAX_STRING);
+        }
+        if (mode == "Swept"){
+          double start_ke = 0.0;
+          getDoubleParam(StartKE, &start_ke);
+          setEAParam(StartKE, start_ke+0.0001);
+          std::vector<EAVariable*> v;
+          v.push_back(getEAParam(StartKE));
+          std::string jsonOut(jg->put(v));
+          sprintf(cmd, jsonOut.c_str() );
+          DEBUG(0, "Sending StartKE + delta prior to starting to re-apply voltages: " << cmd);
+          status = asynWriteRead(cmd, EA_MAX_STRING);
+
+          v.clear();
+          setEAParam(StartKE, start_ke);
+          v.push_back(getEAParam(StartKE));
+          std::string jsonOut2(jg->put(v));
+          sprintf(cmd, jsonOut2.c_str() );
+          DEBUG(0, "Sending StartKE prior to starting to re-apply voltages: " << cmd);
+          status = asynWriteRead(cmd, EA_MAX_STRING);
+        }
+      }
 
       // Now send an event to wake up the electronAnalyser task.
       epicsEventSignal(this->startEventId_);
 
-//      if (!startAcquisition()) {
-//      setIntegerParam(ADAcquire, 1);
-//      setIntegerParam(ADStatus, ADStatusAcquire);
-//      }
-//      else {
-//        setIntegerParam(ADAcquire, 0);
-//        setIntegerParam(ADStatus, ADStatusError);
-//        setStringParam(ADStatusMessage, "ERROR: Could not start acquisition");
-//      }
     }
     
 
@@ -1989,6 +2009,51 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     alternateVariableID = getParamIndex("endY");
     alternateVariableValue = getEAParam("startY")->getIntValue() + value - 1;
   }
+  else if (varIndex == ADMBAnalyserDetOffOverride_) {
+    setIntegerParam(varIndex, value);
+    if (value == 1){
+      // First send out an energy parameter that will reapply the voltages
+      mode = getEAParam("acqMode")->getStringValue();
+      if (mode == "Fixed" || mode == "Dither"){
+        double centre_ke = 0.0;
+        getDoubleParam(CentreKE, &centre_ke);
+        setEAParam(CentreKE, centre_ke+0.0001);
+        std::vector<EAVariable*> v;
+        v.push_back(getEAParam(CentreKE));
+        std::string jsonOut(jg->put(v));
+        sprintf(cmd, jsonOut.c_str() );
+        DEBUG(0, "Sending CentreKE + delta as mode set to override: " << cmd);
+        status = asynWriteRead(cmd, EA_MAX_STRING);
+
+        v.clear();
+        setEAParam(CentreKE, centre_ke);
+        v.push_back(getEAParam(CentreKE));
+        std::string jsonOut2(jg->put(v));
+        sprintf(cmd, jsonOut2.c_str() );
+        DEBUG(0, "Sending CentreKE prior as mode set to override: " << cmd);
+        status = asynWriteRead(cmd, EA_MAX_STRING);
+      }
+      if (mode == "Swept"){
+        double start_ke = 0.0;
+        getDoubleParam(StartKE, &start_ke);
+        setEAParam(StartKE, start_ke+0.0001);
+        std::vector<EAVariable*> v;
+        v.push_back(getEAParam(StartKE));
+        std::string jsonOut(jg->put(v));
+        sprintf(cmd, jsonOut.c_str() );
+        DEBUG(0, "Sending StartKE + delta as mode set to override: " << cmd);
+        status = asynWriteRead(cmd, EA_MAX_STRING);
+
+        v.clear();
+        setEAParam(StartKE, start_ke);
+        v.push_back(getEAParam(StartKE));
+        std::string jsonOut2(jg->put(v));
+        sprintf(cmd, jsonOut2.c_str() );
+        DEBUG(0, "Sending StartKE prior as mode set to override: " << cmd);
+        status = asynWriteRead(cmd, EA_MAX_STRING);
+      }
+    }
+  }
   if (mappedToAlternateVariable) {
     setIntegerParam(varIndex, value);
     setIntegerParam(alternateVariableID, alternateVariableValue);
@@ -2008,6 +2073,10 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   }
   else {
     if (varIndex < FIRST_SIM_DETECTOR_PARAM) status = ADDriver::writeInt32(pasynUser, value);
+  }
+
+  if ((varIndex != ADAcquire) && (varIndex != ADReadStatus) && (varIndex != ADMBAnalyserDetectorOff_)) {
+    detectorAutoOff();
   }
 
   callParamCallbacks();
@@ -2065,13 +2134,13 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
       return asynError;
     }
   }
-  if (mode == "Swept"){
-    if (varIndex == CentreKE){
-      setStringParam(ADStatusMessage, "ERROR: Cannot set centre KE in swept mode");
-      setIntegerParam(ADStatus, ADStatusError);
-      return asynError;
-    }
-  }
+//  if (mode == "Swept"){
+//    if (varIndex == CentreKE){
+//      setStringParam(ADStatusMessage, "ERROR: Cannot set centre KE in swept mode");
+//      setIntegerParam(ADStatus, ADStatusError);
+//      return asynError;
+//    }
+//  }
 
   if (varIndex == ADAcquireTime){
     // Exposure time.
@@ -2085,7 +2154,44 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     status = asynWriteRead(cmd, EA_MAX_STRING);     
   }
 
-  if (varIndex == StepSize){
+  if (varIndex == CentreKE && mode == "Swept"){
+    // This variable results in changes to start and end KE
+    // which does not seem very intuitive, so record the values
+    // of start and end and reapply them instead of sending CentreKE
+    double start_ke = 0.0;
+    double end_ke = 0.0;
+    double centre_ke = 0.0;
+    getDoubleParam(StartKE, &start_ke);
+    getDoubleParam(EndKE, &end_ke);
+    getDoubleParam(CentreKE, &centre_ke);
+
+    // Calculate the delta
+    double delta = value - centre_ke;
+    // Now apply the delta to start and end
+    start_ke += delta;
+    end_ke += delta;
+
+    std::vector<EAVariable*> v;
+
+    setEAParam(StartKE, start_ke);
+    v.clear();
+    v.push_back(getEAParam(StartKE));
+    std::string jsonOut2(jg->put(v));
+
+    sprintf(cmd, jsonOut2.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+    epicsThreadSleep(0.1);
+
+    setEAParam(EndKE, end_ke);
+    v.clear();
+    v.push_back(getEAParam(EndKE));
+    std::string jsonOut3(jg->put(v));
+
+    sprintf(cmd, jsonOut3.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+
+    status = readStatus();
+  } else if (varIndex == StepSize){
     // This variable results in changes to start and end KE
     // which does not seem very intuitive, so record the values
     // of start and end and reapply them after setting this
@@ -2144,6 +2250,8 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
   else {
     if (varIndex < FIRST_SIM_DETECTOR_PARAM) status = ADDriver::writeFloat64(pasynUser, value);
   }
+
+  detectorAutoOff();
 
   callParamCallbacks();
 
@@ -2372,6 +2480,31 @@ asynStatus ADMBAnalyser::stopAcquisition() {
   callParamCallbacks();
   status = asynWriteRead(cmd, EA_MAX_STRING);
   DEBUG(1, "Stop command sent to hardware");
+  return status;
+}
+
+asynStatus ADMBAnalyser::detectorAutoOff() {
+  asynStatus status = asynSuccess;
+  int isAcquiring = 0;
+  int detOffOverride = 0;
+
+  // Check we are not acquiring
+  getIntegerParam(ADAcquire, &isAcquiring);
+  if (isAcquiring){
+    // Do not send the auto detectorOff during an acquisition
+    DEBUG(0, "Auto detectorOff not active during an acquisition");
+    return status;
+  }
+  // Check the flag override flag is not set
+  getIntegerParam(ADMBAnalyserDetOffOverride_, &detOffOverride);
+  if (detOffOverride){
+    // Do not send the auto detectorOff if the override is active
+    DEBUG(0, "Auto detectorOff not active due to override");
+    return status;
+  }
+
+  DEBUG(0, "Auto detectorOff executing");
+  status = detectorOff();
   return status;
 }
 

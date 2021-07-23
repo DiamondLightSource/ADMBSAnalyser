@@ -45,6 +45,7 @@
 #define ADMBAnalyserCompletedScansString    "ADMBAnalyser_CompletedScans"
 
 #define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
+#define ADMBAnalyserDetOffOverrideString    "ADMBAnalyser_DET_OFF_OVERRIDE"
 
 extern unsigned int debug_level;
 
@@ -146,6 +147,7 @@ private:
     asynStatus                      getSpectra();
     asynStatus                      startAcquisition();
     asynStatus                      stopAcquisition();
+    asynStatus                      detectorAutoOff();
     asynStatus                      detectorOff();
     asynStatus                      getImageSize();
 
@@ -173,6 +175,7 @@ protected:
     int ADMBAnalyserProgressPct_;
 
     int ADMBAnalyserDetectorOff_;
+    int ADMBAnalyserDetOffOverride_;
 
     int ADMBAnalyserEScale_;
     int ADMBAnalyserLScale_;

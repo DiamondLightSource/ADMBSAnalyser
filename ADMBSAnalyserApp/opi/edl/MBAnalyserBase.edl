@@ -3,8 +3,8 @@ beginScreenProperties
 major 4
 minor 0
 release 1
-x 427
-y 147
+x 1033
+y 169
 w 390
 h 470
 font "arial-bold-r-12.0"
@@ -2454,7 +2454,7 @@ major 4
 minor 1
 release 1
 x 10
-y 430
+y 420
 w 80
 h 20
 font "arial-bold-r-12.0"
@@ -2472,9 +2472,9 @@ beginObjectProperties
 major 4
 minor 1
 release 0
-x 90
-y 430
-w 95
+x 100
+y 420
+w 85
 h 20
 fgColor index 21
 onColor index 4
@@ -2487,6 +2487,45 @@ onLabel "Detector Off"
 offLabel "Detector Off"
 3d
 useEnumNumeric
+font "arial-bold-r-12.0"
+endObjectProperties
+
+# (Static Text)
+object activeXTextClass
+beginObjectProperties
+major 4
+minor 1
+release 1
+x 10
+y 440
+w 85
+h 20
+font "arial-bold-r-12.0"
+fgColor index 14
+bgColor index 3
+useDisplayBg
+value {
+  "Auto Override"
+}
+endObjectProperties
+
+# (Menu Button)
+object activeMenuButtonClass
+beginObjectProperties
+major 4
+minor 0
+release 0
+x 100
+y 443
+w 85
+h 20
+fgColor index 25
+bgColor index 3
+inconsistentColor index 0
+topShadowColor index 1
+botShadowColor index 11
+controlPv "$(P)$(R)DetectorOffOverride"
+indicatorPv "$(P)$(R)DetectorOffOverride_RBV"
 font "arial-bold-r-12.0"
 endObjectProperties
 
