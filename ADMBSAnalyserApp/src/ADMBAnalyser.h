@@ -243,6 +243,8 @@ protected:
     int XScaleMin;
     int XScaleName;
 
+    int OverRange;
+    int OverRArr;
     int PsuMode;
     
     int RegNum;

@@ -1693,6 +1693,10 @@ void ADMBAnalyser::createEAParams() {
     EAVariable *v_XScaleName = new EAString("XScaleName", "");
     createEAParam(XScaleName, *v_XScaleName);
 
+    EAVariable *v_OverRange = new EAInt("OverRange", 0, 0, 1);
+    createEAParam(OverRange, *v_OverRange);
+    EAVariable *v_OverRArr = new EAString("OverRArr", "");
+    createEAParam(OverRArr, *v_OverRArr);
     EAVariable *v_PsuMode = new EAString("PsuMode", "");
     createEAParam(PsuMode, *v_PsuMode);
 
