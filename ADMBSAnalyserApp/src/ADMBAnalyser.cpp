@@ -1908,7 +1908,8 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
         if (mode == "Fixed" || mode == "Dither"){
           double centre_ke = 0.0;
           getDoubleParam(CentreKE, &centre_ke);
-          setEAParam(CentreKE, centre_ke+0.0001);
+          double delta = centre_ke * 0.0001;
+          setEAParam(CentreKE, centre_ke+delta);
           std::vector<EAVariable*> v;
           v.push_back(getEAParam(CentreKE));
           std::string jsonOut(jg->put(v));
@@ -1927,7 +1928,8 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
         if (mode == "Swept"){
           double start_ke = 0.0;
           getDoubleParam(StartKE, &start_ke);
-          setEAParam(StartKE, start_ke+0.0001);
+          double delta = start_ke * 0.0001;
+          setEAParam(StartKE, start_ke+delta);
           std::vector<EAVariable*> v;
           v.push_back(getEAParam(StartKE));
           std::string jsonOut(jg->put(v));
@@ -2021,7 +2023,8 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
       if (mode == "Fixed" || mode == "Dither"){
         double centre_ke = 0.0;
         getDoubleParam(CentreKE, &centre_ke);
-        setEAParam(CentreKE, centre_ke+0.0001);
+        double delta = centre_ke * 0.0001;
+        setEAParam(CentreKE, centre_ke+delta);
         std::vector<EAVariable*> v;
         v.push_back(getEAParam(CentreKE));
         std::string jsonOut(jg->put(v));
@@ -2040,7 +2043,8 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
       if (mode == "Swept"){
         double start_ke = 0.0;
         getDoubleParam(StartKE, &start_ke);
-        setEAParam(StartKE, start_ke+0.0001);
+        double delta = start_ke * 0.0001;
+        setEAParam(StartKE, start_ke+delta);
         std::vector<EAVariable*> v;
         v.push_back(getEAParam(StartKE));
         std::string jsonOut(jg->put(v));
