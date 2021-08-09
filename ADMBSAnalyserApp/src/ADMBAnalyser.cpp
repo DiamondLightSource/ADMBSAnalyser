@@ -502,7 +502,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
             // Break out of the acquisition
             setIntegerParam(ADAcquire, 0);
             acquire = 0;
-            printf("Failed to retrieve the image, breaking out of acquisition\n");
+            DEBUG(0, "Failed to retrieve the image, breaking out of acquisition");
             //debug_level = 5;
           }
 
@@ -1241,6 +1241,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
   int connected = 0;
   char replyArray[RETURN_BUFFER_DATA] = {0};
 
+  int acquiring = 0;
   int repliedIndex = 0;
   int completedScans = 0;
   int ndArrayCounter = 0;
@@ -1251,7 +1252,10 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
   int data_msg_length_2 = 0;
   int img_width_2 = 0;
   int img_height_2 = 0;
+  uint32_t header_bytes = 36; // Number of header bytes per image
   double timeout = 0.0;
+  double current_timeout = 0.0;
+  double total_timeout = 0.0;
   double acq_time = 0.0;
 
   //DEBUG(4, "Frame capture ["<<requestedIndex<<"] start time : "<<init_ts);
@@ -1277,11 +1281,24 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
     }
     // Allow for a read timeout of several times the frame exposure to account for an
     // acquisition starting.  Also set the minimum to around 1.5s.
-    timeout = WRITEREAD_TIMEOUT + (3.0 * acq_time);
+    total_timeout = WRITEREAD_TIMEOUT + (3.0 * acq_time);
+    current_timeout = 0.0;
+    // Set the individual message timeout to 100ms and then loop around until we have
+    // read the bytes or the total timeout has been reached
+    timeout = 0.1;
+    // Set the acquiring flag to 1 (we are currently acquiring)
+    acquiring = 1;
     // Read the first 36 btyes of the message
-    pasynOctetSyncIO->read(portDataUser_ ,replyArray, 36, timeout, &nread, &eomReason);
+    while (current_timeout < total_timeout && nread < header_bytes && acquiring){
+      pasynOctetSyncIO->read(portDataUser_ ,replyArray, header_bytes, timeout, &nread, &eomReason);
+      // Check the acquiring flag
+      if (nread == 0){
+        current_timeout += timeout;
+        getIntegerParam(ADAcquire, &acquiring);
+      }
+    }
 
-    if (nread == 36){
+    if (nread == header_bytes){
 
       int *iptr = (int *)replyArray;
       header_marker = ntohl(*iptr);
@@ -1358,7 +1375,11 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
       }
     } else {
       this->lock();
-      DEBUG(0, "Unable to read full image header (32 bytes), only read: " << nread << " bytes");
+      if (!acquiring){
+        DEBUG(0, "Acquisition aborted");
+      } else {
+        DEBUG(0, "Unable to read full image header (32 bytes), only read: " << nread << " bytes");
+      }
       status = asynError;
     }
   } else {
@@ -1960,6 +1981,11 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
       setIntegerParam(ADAcquire, 0);
       epicsEventSignal(this->stopEventId_);
       setIntegerParam(ADStatus, ADStatusAborted);
+      // We need to wait here to ensure any acquisition loop has been aborted
+      // and the stop has been sent to the LabVIEW application.  This abort
+      // can take up to 200ms so pause for that duration before returning from
+      // this method and calling back into the EPICS records.
+      epicsThreadSleep(0.2);
     }
 
   }
