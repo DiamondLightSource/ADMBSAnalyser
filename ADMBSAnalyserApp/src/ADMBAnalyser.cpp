@@ -153,10 +153,19 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
     createParam(ADMBAnalyserStepNumberString,        asynParamInt32,         &ADMBAnalyserStepNumber_);
     createParam(ADMBAnalyserScanNumberString,        asynParamInt32,         &ADMBAnalyserScanNumber_);
+    createParam(ADMBAnalyserScanTimeString,          asynParamFloat64,       &ADMBAnalyserScanTime_);
+    createParam(ADMBAnalyserLastScanTimeString,      asynParamFloat64,       &ADMBAnalyserLastScanTime_);
+    createParam(ADMBAnalyserAcquireTimeString,       asynParamFloat64,       &ADMBAnalyserAcquireTime_);
     createParam(ADMBAnalyserCompletedScansString,    asynParamInt32,         &ADMBAnalyserCompletedScans_);
+    createParam(ADMBAnalyserAbortAfterScanString,    asynParamInt32,         &ADMBAnalyserAbortAfterScan_);
     setIntegerParam(ADMBAnalyserStepNumber_,         0);
     setIntegerParam(ADMBAnalyserScanNumber_,         0);
+    setIntegerParam(ADMBAnalyserScanNumber_,         0);
+    setDoubleParam(ADMBAnalyserScanTime_,            0.0);
+    setDoubleParam(ADMBAnalyserLastScanTime_,        0.0);
+    setDoubleParam(ADMBAnalyserAcquireTime_,         0.0);
     setIntegerParam(ADMBAnalyserCompletedScans_,     0);
+    setIntegerParam(ADMBAnalyserAbortAfterScan_,     0);
 
     // Create the epicsEvents for signalling to the SPECS Analyser task when acquisition starts
     this->startEventId_ = epicsEventCreate(epicsEventEmpty);
@@ -218,6 +227,7 @@ asynStatus ADMBAnalyser::readStatus()
     getIntegerParam(ADMBAnalyserConnected_, &connected);
     if (connected == 1){
       this->unlock();
+      DEBUG(2, "Calling getAll from readStatus");
       if (!getAll()) {
         // Read status, OK
       } else {
@@ -248,7 +258,10 @@ void ADMBAnalyser::ADMBAnalyserTask()
   int totPreImages = 0;
   int currentPreImage = 0;
   int currentScanNumber = 0;
+  int previousScanNumber = 0;
   int currentScanStepNumber = 0;
+  int abortAfterScan = 0;
+  int abortScanNumber = 0;
   std::string mode = "";
 
   while (firstConnect_){
@@ -271,6 +284,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
       receivedIndex = 0;
       totPreImages = 0;
       currentPreImage = 0;
+      previousScanNumber = 0;
 
       if(!status){
         setStringParam(ADStatusMessage, "Waiting for the acquire command");
@@ -290,7 +304,15 @@ void ADMBAnalyser::ADMBAnalyserTask()
 //      printf("STARTING\n");
 //      epicsTimeGetCurrent(&ts);
 //      epicsTimeShow(&ts, 1);
+
+      // Record the start time of a scan
+      epicsTimeGetCurrent(&scanStart_);
+      epicsTimeGetCurrent(&acquireStart_);
+
+      abortScanNumber = -1;
+
       // Flush the data channel
+      DEBUG(0, "Flushing stale data from socket");
       this->flushData();
 
       setIntegerParam(ADMBAnalyserProgressPct_, 0);
@@ -298,8 +320,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
       setIntegerParam(ADMBAnalyserStepNumber_, 0);
       setIntegerParam(ADMBAnalyserScanNumber_, 0);
       setIntegerParam(ADMBAnalyserCompletedScans_, 0);
+      setIntegerParam(ADMBAnalyserAbortAfterScan_, 0);
 
-      DEBUG(1, "Acquisition starting");
+      DEBUG(0, "Sending start to LabVIEW application");
       this->lock();
       getIntegerParam(ADImageMode, &imageMode);
 
@@ -312,6 +335,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
         setIntegerParam(ADStatus, ADStatusError);
         setStringParam(ADStatusMessage, "ERROR: Could not start acquisition");
       }
+      DEBUG(0, "Start acquisition complete, entering data loop");
 
 //      setIntegerParam(NDArrayCounter, 0);
       setIntegerParam(ADNumImagesCounter, 0);
@@ -376,6 +400,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
             getIntegerParam(ADNumImagesCounter, &numImagesCounter);
             numImagesCounter++;
             setIntegerParam(ADNumImagesCounter, numImagesCounter);
+
             // See if acquisition is done
             if ((imageMode == ADImageSingle) ||
               ((imageMode == ADImageMultiple) &&
@@ -431,7 +456,18 @@ void ADMBAnalyser::ADMBAnalyserTask()
             status = asynDataWriteRead(currentIndex-1, &receivedIndex); 
           } else {
             status = asynDataWriteRead(currentIndex, &receivedIndex); 
+            // Record the current time of a scan
+            epicsTimeGetCurrent(&scanCurrent_);
+            // Work out the difference and record it
+            double diff = epicsTimeDiffInSeconds(&scanCurrent_, &scanStart_);
+            setDoubleParam(ADMBAnalyserScanTime_, diff);
+            setDoubleParam(ADMBAnalyserLastScanTime_, diff);
+            diff = epicsTimeDiffInSeconds(&scanCurrent_, &acquireStart_);
+            setDoubleParam(ADMBAnalyserAcquireTime_, diff);
+            // Record the new start time of a scan (for fixed/dither)
+            epicsTimeGetCurrent(&scanStart_);
           }
+
 
           if (!status){
             // Indexing is different for the different modes
@@ -441,6 +477,20 @@ void ADMBAnalyser::ADMBAnalyserTask()
             if (mode == "Swept"){
               // Check if we are receiving negative frames
               if (receivedIndex < 0){
+                if (previousScanNumber != currentScanNumber){
+                  // Record the current time of a scan
+                  epicsTimeGetCurrent(&scanCurrent_);
+                  // Work out the difference and record it
+                  double diff = epicsTimeDiffInSeconds(&scanCurrent_, &scanStart_);
+                  setDoubleParam(ADMBAnalyserScanTime_, diff);
+                  setDoubleParam(ADMBAnalyserLastScanTime_, diff);
+                  previousScanNumber = currentScanNumber;
+                  diff = epicsTimeDiffInSeconds(&scanCurrent_, &acquireStart_);
+                  setDoubleParam(ADMBAnalyserAcquireTime_, diff);
+                  // Record the start time of a scan (for fixed/dither)
+                  epicsTimeGetCurrent(&scanStart_);
+
+                }
                 if (totPreImages == 0){
                   totPreImages = -receivedIndex;
                 }
@@ -458,8 +508,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
                 setIntegerParam(ADMBAnalyserStepNumber_, currentScanStepNumber);
                 setIntegerParam(ADMBAnalyserScanNumber_, currentScanNumber);
 
-//                printf("SWEPT Scan [%d] Step [%d]\n", currentScanNumber, currentScanStepNumber);
-                setIntegerParam(ADMBAnalyserProgressPct_, (receivedIndex * 100 / totSteps));
+                if (totSteps > 0) {
+                  setIntegerParam(ADMBAnalyserProgressPct_, (receivedIndex * 100 / totSteps));
+                }
                 setIntegerParam(ADMBAnalyserProgressCounter_, receivedIndex);
               }
               currentIndex = receivedIndex + 1;
@@ -506,16 +557,73 @@ void ADMBAnalyser::ADMBAnalyserTask()
             //debug_level = 5;
           }
 
+          // If abort after scan set then stop here
+          getIntegerParam(ADMBAnalyserAbortAfterScan_, &abortAfterScan);
+          if (mode == "Swept"){
+            if (abortAfterScan != 0){
+              int completedScans;
+              getIntegerParam(ADMBAnalyserCompletedScans_, &completedScans);
+              if (abortScanNumber == -1){
+                abortScanNumber = completedScans + 1;
+                DEBUG(1, "Setting abort current scan number to :" << abortScanNumber);
+              } else {
+                DEBUG(1, "Current scan number :" << completedScans);
+                if (abortScanNumber == completedScans){
+                  DEBUG(0, "Aborting after scan - turn on override and set acquire off");
+                  setIntegerParam(ADMBAnalyserDetOffOverride_, 0);
+                  setIntegerParam(ADAcquire, 0);
+                }
+              }
+            }
+          } else {
+            if (abortAfterScan != 0){
+              DEBUG(0, "Aborting after scan - turn on override and set acquire off");
+              setIntegerParam(ADMBAnalyserDetOffOverride_, 0);
+              setIntegerParam(ADAcquire, 0);
+            }
+          }
           getIntegerParam(ADAcquire, &acquire);
           if (!acquire) {
+            DEBUG(0, "Acquisition loop - stopAcquisition() called");
             stopAcquisition();
             detectorAutoOff();
+            // Send notification to waiting thread
+            epicsEventSignal(this->stopEventId_);
           }
         }
       }
       callParamCallbacks();
     }
   }
+}
+
+void ADMBAnalyser::setEnergyScales()
+{
+      int numSteps = getEAParam("numSteps")->getIntValue();
+      if (numSteps < 1) {
+        numSteps = 1;
+      }
+
+      memset(this->energy_scale, 0, MAX_ENERGY_SCALE);
+      double escalemin = getEAParam("EScaleMin")->getDoubleValue();
+      double escalemult = getEAParam("EScaleMult")->getDoubleValue();
+      double *dptr = this->energy_scale;
+      for (int index = 0; index < numSteps; index++){
+        *dptr = escalemin + ((double)index * escalemult);
+        dptr++;
+      }
+      doCallbacksFloat64Array(this->energy_scale, numSteps, ADMBAnalyserEScale_, 0);
+
+      memset(this->lens_scale, 0, MAX_LENS_SCALE);
+      double lscalemin = getEAParam("XScaleMin")->getDoubleValue();
+      double lscalemult = getEAParam("XScaleMult")->getDoubleValue();
+      int numSlices = getEAParam("numSlice")->getIntValue();
+      dptr = this->lens_scale;
+      for (int index = 0; index < numSlices; index++){
+        *dptr = lscalemin + ((double)index * lscalemult);
+        dptr++;
+      }
+      doCallbacksFloat64Array(this->lens_scale, numSlices, ADMBAnalyserLScale_, 0);
 }
 
 void ADMBAnalyser::ADMBAnalyserLiveDataTask()
@@ -920,6 +1028,7 @@ asynStatus ADMBAnalyser::specCallback(EASpectrum spec)
 
 asynStatus ADMBAnalyser::makeConnection()
 {
+  char cmd[EA_MAX_STRING];
   int status = asynSuccess;
   status = connect();
   status |= connectData();
@@ -936,6 +1045,44 @@ asynStatus ADMBAnalyser::makeConnection()
 
       stopAcquisition();
       detectorOff();
+
+      std::vector<EAVariable*> v;
+      // To set the number of dither steps we need to change mode to
+      // dither mode first
+      setEAParam(AcqMode, "Dither");
+      v.clear();
+      v.push_back(getEAParam(AcqMode));
+      std::string jsonOutDM(jg->put(v));
+      sprintf(cmd, jsonOutDM.c_str() );
+//      status = asynWriteRead(cmd, EA_MAX_STRING);
+//      epicsThreadSleep(1.0);
+
+      // Attempt to set dither steps to 18
+      setEAParam(DithSteps, 18);
+      v.clear();
+      v.push_back(getEAParam(DithSteps));
+      std::string jsonOutDS(jg->put(v));
+      sprintf(cmd, jsonOutDS.c_str() );
+      status = asynWriteRead(cmd, EA_MAX_STRING);
+//      epicsThreadSleep(1.0);
+
+      // Put the mode back to fixed
+      setEAParam(AcqMode, "Fixed");
+      v.clear();
+      v.push_back(getEAParam(AcqMode));
+      std::string jsonOutFM(jg->put(v));
+      sprintf(cmd, jsonOutFM.c_str() );
+//      status = asynWriteRead(cmd, EA_MAX_STRING);
+//      epicsThreadSleep(1.0);
+
+      // Attempt to set default CentreKE to 200
+      setEAParam(CentreKE, 200.0);
+      v.clear();
+      v.push_back(getEAParam(CentreKE));
+      std::string jsonOutKE(jg->put(v));
+      sprintf(cmd, jsonOutKE.c_str() );
+      status = asynWriteRead(cmd, EA_MAX_STRING);
+
       firstConnect_ = false;
     }
     if (!ADMBAnalyserParamsInstatiated_){
@@ -1155,11 +1302,11 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 
 asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[EA_MAX_STRING]) {
   if (jg.parseResponse(replyArray)) {
-    DEBUG(5, "ERROR parsing json");
+    DEBUG(0, "ERROR parsing json");
     return asynError;
   }
   if ( (jg.currentReplyIndex() != jg.currentCommandIndex() ) && (jg.currentReplyIndex() != 0) ) {
-    DEBUG(5, "ERROR: Received out of order reply. Sent #"<<jg.currentCommandIndex()<<", received #"<<jg.currentReplyIndex());
+    DEBUG(0, "ERROR: Received out of order reply. Sent #"<<jg.currentCommandIndex()<<", received #"<<jg.currentReplyIndex());
     doJsonCommand(jg);
     return asynError;
   }
@@ -1169,6 +1316,7 @@ asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[
       // Check for error response
       std::string err = jg.get_error_string();
       if (err != ""){
+        DEBUG(0, "ERROR: " << jg.get_error_string().c_str());
         setStringParam(ADStatusMessage, jg.get_error_string().c_str());
         setIntegerParam(ADStatus, ADStatusError);
         callParamCallbacks();
@@ -1213,7 +1361,8 @@ asynStatus ADMBAnalyser::flushData()
   while (nread != 0){
     pasynOctetSyncIO->read(portDataUser_ ,replyArray, RETURN_BUFFER_DATA, 0, &nread, &eomReason);
     if (nread > 0){
-      DEBUG(0, "Data channel flushed " << nread << " bytes");
+      DEBUG(1, "Data channel flushed " << nread << " bytes");
+      epicsThreadSleep(0.01);
     }
   }
   return asynSuccess;
@@ -1296,6 +1445,13 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
         current_timeout += timeout;
         getIntegerParam(ADAcquire, &acquiring);
       }
+      // Record the current time of a scan
+      epicsTimeGetCurrent(&scanCurrent_);
+      // Work out the difference and record it
+      double diff = epicsTimeDiffInSeconds(&scanCurrent_, &scanStart_);
+      setDoubleParam(ADMBAnalyserScanTime_, diff);
+      diff = epicsTimeDiffInSeconds(&scanCurrent_, &acquireStart_);
+      setDoubleParam(ADMBAnalyserAcquireTime_, diff);
     }
 
     if (nread == header_bytes){
@@ -1479,6 +1635,7 @@ epicsMutexUnlock(liveMutex_);
 
 asynStatus ADMBAnalyser::getAll() {
   char cmd[EA_MAX_STRING];
+  DEBUG(2, "ADMBAnalyser::getAll() has been called")
   asynStatus status = asynSuccess;
   std::vector<std::string> allStr;
   allStr.push_back("*");
@@ -1791,7 +1948,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   int isAquiring;
   int connected;
   std::string mode;
-
+  DEBUG(2, "WriteInt32 called");
   if (!ADMBAnalyserParamsInstatiated_) {
     if (varIndex == ADMBAnalyserConnect_) {
       DEBUG(0, "Attempting a reconnection...");
@@ -1804,7 +1961,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   }
   getIntegerParam(ADAcquire, &isAquiring);
 
-  if ((isAquiring) && (varIndex != ADAcquire) && (varIndex != ADReadStatus)) {
+  if ((isAquiring) && (varIndex != ADAcquire) && (varIndex != ADReadStatus) && (varIndex != ADMBAnalyserAbortAfterScan_)) {
     setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
     return asynError;
   }
@@ -1849,11 +2006,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     }
   }
 
-  if (varIndex != ADReadStatus){
-      DEBUG(1, "writeInt32 called for parameter: " << varIndex << " value: " << value);
-      setStringParam(ADStatusMessage, "");
-      setIntegerParam(ADStatus, ADStatusIdle);
-  }
 
   getIntegerParam(ADStatus, &adstatus);
   getIntegerParam(varIndex, &oldValue);
@@ -1909,6 +2061,9 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   else if (varIndex == ADMBAnalyserPauseAcq_) {
     setIntegerParam(varIndex, value);
   }
+  else if (varIndex == ADMBAnalyserAbortAfterScan_) {
+    setIntegerParam(varIndex, value);
+  }
   else if (varIndex == ADMBAnalyserConnect_) {
     DEBUG(0, "Attempting a reconnection to the LabVIEW application...");
     status = makeConnection();
@@ -1918,6 +2073,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
   }
   else if (varIndex == ADAcquire) {
     if (value && (adstatus == ADStatusIdle || adstatus == ADStatusError || adstatus == ADStatusAborted)){
+      DEBUG(0, "Start acquisition has been initiated");
 
       // Check for mode = Auto and only then turn on the detector automatically
       int detOffOverride = 0;
@@ -1969,23 +2125,39 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
       }
 
       // Now send an event to wake up the electronAnalyser task.
+      DEBUG(0, "Energy set, signalling acquisition loop");
       epicsEventSignal(this->startEventId_);
 
     }
     
 
     if (!value && (adstatus != ADStatusIdle)){
+      epicsEventTryWait(stopEventId_);
+//      if (epicsEventTryWait(stopEventId_)){
+//        epicsEventWaitWithTimeout(stopEventId_, 1);
+//      }
+      DEBUG(0, "Abort has been initiated");
+      // Send an immediate detector off
+      DEBUG(0, "Aborting - detectorOff called");
+      status = detectorOff();
       // Reset the paused state
       setIntegerParam(ADMBAnalyserPauseAcq_, 0);
-      
+      // This is an abort so turn on the automatic safety
+      DEBUG(0, "Aborting - turn on override and set acquire off");
+      setIntegerParam(ADMBAnalyserDetOffOverride_, 0);
       setIntegerParam(ADAcquire, 0);
-      epicsEventSignal(this->stopEventId_);
+      callParamCallbacks();
+//      epicsEventSignal(this->stopEventId_);
       setIntegerParam(ADStatus, ADStatusAborted);
       // We need to wait here to ensure any acquisition loop has been aborted
       // and the stop has been sent to the LabVIEW application.  This abort
-      // can take up to 200ms so pause for that duration before returning from
+      // can take some time so pause for that duration before returning from
       // this method and calling back into the EPICS records.
-      epicsThreadSleep(0.2);
+      this->unlock();
+      epicsEventWaitWithTimeout(stopEventId_, 5);
+      this->lock();
+//      epicsThreadSleep(0.5);
+      DEBUG(0, "Abort has completed");
     }
 
   }
@@ -2113,7 +2285,15 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
     detectorAutoOff();
   }
 
+  //if (varIndex != ADReadStatus){
+  //    DEBUG(1, "writeInt32 called for parameter: " << varIndex << " value: " << value);
+  //    setStringParam(ADStatusMessage, "");
+  //    setIntegerParam(ADStatus, ADStatusIdle);
+  //}
+
   callParamCallbacks();
+  DEBUG(2, "WriteInt32 completed");
+
   return status;
 }
 
@@ -2283,6 +2463,12 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
   }
   else {
     if (varIndex < FIRST_SIM_DETECTOR_PARAM) status = ADDriver::writeFloat64(pasynUser, value);
+  }
+
+  if (varIndex == CentreKE){
+    // Update the axes scales
+    getAll();
+    setEnergyScales();
   }
 
   detectorAutoOff();

@@ -43,6 +43,11 @@
 #define ADMBAnalyserStepNumberString        "ADMBAnalyser_StepNumber"
 #define ADMBAnalyserScanNumberString        "ADMBAnalyser_ScanNumber"
 #define ADMBAnalyserCompletedScansString    "ADMBAnalyser_CompletedScans"
+#define ADMBAnalyserAbortAfterScanString    "ADMBAnalyser_AbortAfterScan"
+
+#define ADMBAnalyserScanTimeString          "ADMBAnalyser_ScanTime"
+#define ADMBAnalyserLastScanTimeString      "ADMBAnalyser_LastScanTime"
+#define ADMBAnalyserAcquireTimeString       "ADMBAnalyser_TotalTime"
 
 #define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
 #define ADMBAnalyserDetOffOverrideString    "ADMBAnalyser_DET_OFF_OVERRIDE"
@@ -76,6 +81,7 @@ public:
 	asynStatus                      writeFloat64(asynUser *pasynUser, epicsFloat64 value);
     asynStatus                      writeOctet(asynUser *pasynUser, const char *value, size_t nChars, size_t *nActual);
     void                            ADMBAnalyserTask();
+    void                            setEnergyScales();
     void                            ADMBAnalyserLiveDataTask();
     asynStatus                      makeConnection();
     asynStatus                      disconnect();
@@ -125,6 +131,11 @@ private:
     epicsMutexId                    liveMutex_;
     bool                            firstConnect_;
     JsonGenerator                   *jg;
+
+    epicsTimeStamp                  acquireStart_;
+    epicsTimeStamp                  scanStart_;
+    epicsTimeStamp                  scanCurrent_;
+
 
     std::map<int, EAVariable*>      paramMap;
     int                             getParamIndex(std::string paramName);
@@ -182,6 +193,10 @@ protected:
     int ADMBAnalyserStepNumber_;
     int ADMBAnalyserScanNumber_;
     int ADMBAnalyserCompletedScans_;
+    int ADMBAnalyserAbortAfterScan_;
+    int ADMBAnalyserScanTime_;
+    int ADMBAnalyserLastScanTime_;
+    int ADMBAnalyserAcquireTime_;
 
     int AcqMode;
     #define FIRST_SIM_DETECTOR_PARAM AcqMode

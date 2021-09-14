@@ -1023,3 +1023,39 @@ record(bi, "$(P)$(R)DetectorOffOverride_RBV")
   field(ZNAM, "Auto")
   field(ONAM, "Override")
 }
+
+record(ai, "$(P)$(R)ScanTime_RBV")
+{
+  field(DESC, "ScanTime")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ScanTime")
+  field(SCAN, "I/O Intr")
+  field(PREC, "1")
+}
+
+record(ai, "$(P)$(R)LastScanTime_RBV")
+{
+  field(DESC, "LastScanTime")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_LastScanTime")
+  field(SCAN, "I/O Intr")
+  field(PREC, "1")
+}
+
+record(ai, "$(P)$(R)TotalTime_RBV")
+{
+  field(DESC, "AcquireTime")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_TotalTime")
+  field(SCAN, "I/O Intr")
+  field(PREC, "1")
+}
+
+# Abort after the current scan
+record(longout, "$(P)$(R)AbortAfterScan")
+{
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_AbortAfterScan")
+  field(VAL,  "0")
+}
+

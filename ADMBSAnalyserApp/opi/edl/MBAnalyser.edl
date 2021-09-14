@@ -3,8 +3,8 @@ beginScreenProperties
 major 4
 minor 0
 release 1
-x 679
-y 151
+x 887
+y 104
 w 390
 h 820
 font "arial-bold-r-12.0"
@@ -31,9 +31,9 @@ major 4
 minor 0
 release 0
 x 0
-y 460
+y 450
 w 390
-h 370
+h 380
 lineColor index 5
 fill
 fillColor index 5
@@ -46,7 +46,7 @@ major 4
 minor 0
 release 0
 x 5
-y 525
+y 505
 w 175
 h 135
 lineColor index 14
@@ -61,7 +61,7 @@ major 4
 minor 0
 release 0
 x 5
-y 670
+y 650
 w 380
 h 90
 lineColor index 14
@@ -78,7 +78,7 @@ release 0
 x 0
 y 0
 w 390
-h 470
+h 450
 fgColor index 14
 bgColor index 3
 topShadowColor index 1
@@ -100,7 +100,7 @@ major 4
 minor 0
 release 0
 x 185
-y 525
+y 505
 w 200
 h 135
 lineColor index 14
@@ -115,7 +115,7 @@ major 4
 minor 1
 release 1
 x 185
-y 520
+y 500
 w 53
 h 13
 font "arial-medium-r-12.0"
@@ -135,7 +135,7 @@ major 4
 minor 1
 release 1
 x 190
-y 560
+y 540
 w 80
 h 20
 font "arial-bold-r-12.0"
@@ -154,7 +154,7 @@ major 4
 minor 0
 release 0
 x 265
-y 560
+y 540
 w 115
 h 20
 fgColor index 25
@@ -174,7 +174,7 @@ major 4
 minor 0
 release 0
 x 265
-y 535
+y 515
 w 115
 h 20
 fgColor index 25
@@ -194,7 +194,7 @@ major 4
 minor 1
 release 1
 x 190
-y 535
+y 515
 w 80
 h 20
 font "arial-bold-r-12.0"
@@ -213,9 +213,9 @@ major 4
 minor 0
 release 0
 x 5
-y 770
+y 750
 w 380
-h 45
+h 65
 lineColor index 14
 fill
 fillColor index 3
@@ -227,7 +227,7 @@ beginObjectProperties
 major 4
 minor 1
 release 1
-x 85
+x 55
 y 800
 w 205
 h 10
@@ -248,9 +248,9 @@ beginObjectProperties
 major 10
 minor 0
 release 0
-x 20
+x 10
 y 795
-w 60
+w 40
 h 15
 controlPv "$(P)$(R)ProgressCounter_RBV"
 fgColor index 14
@@ -266,16 +266,16 @@ beginObjectProperties
 major 4
 minor 1
 release 1
-x 175
-y 770
-w 43
+x 10
+y 765
+w 48
 h 13
 font "arial-bold-r-12.0"
 fgColor index 14
 bgColor index 3
 useDisplayBg
 value {
-  "Overall"
+  "Time (s)"
 }
 autoSize
 endObjectProperties
@@ -286,10 +286,10 @@ beginObjectProperties
 major 10
 minor 0
 release 0
-x 295
-y 790
-w 70
-h 25
+x 265
+y 795
+w 55
+h 15
 controlPv "$(P)$(R)TotSteps_RBV"
 fgColor index 14
 fgAlarm
@@ -304,7 +304,7 @@ major 4
 minor 1
 release 1
 x 5
-y 765
+y 745
 w 66
 h 13
 font "arial-medium-r-12.0"
@@ -324,7 +324,7 @@ major 4
 minor 1
 release 1
 x 10
-y 690
+y 670
 w 38
 h 13
 font "arial-bold-r-12.0"
@@ -344,7 +344,7 @@ major 10
 minor 0
 release 0
 x 70
-y 685
+y 665
 w 55
 h 20
 controlPv "$(P)$(R)NumScans"
@@ -362,7 +362,7 @@ major 10
 minor 0
 release 0
 x 130
-y 685
+y 665
 w 50
 h 20
 controlPv "$(P)$(R)NumScans_RBV"
@@ -381,7 +381,7 @@ major 4
 minor 1
 release 1
 x 5
-y 665
+y 645
 w 116
 h 13
 font "arial-medium-r-12.0"
@@ -401,7 +401,7 @@ major 4
 minor 0
 release 0
 x 5
-y 480
+y 460
 w 380
 h 35
 lineColor index 14
@@ -416,7 +416,7 @@ major 4
 minor 1
 release 1
 x 5
-y 475
+y 455
 w 45
 h 13
 font "arial-medium-r-12.0"
@@ -436,7 +436,7 @@ major 4
 minor 1
 release 1
 x 200
-y 710
+y 690
 w 75
 h 20
 font "arial-bold-r-12.0"
@@ -455,7 +455,7 @@ major 10
 minor 0
 release 0
 x 270
-y 710
+y 690
 w 45
 h 20
 controlPv "$(P)$(R)SpinOffs"
@@ -475,7 +475,7 @@ major 10
 minor 0
 release 0
 x 320
-y 710
+y 690
 w 55
 h 20
 controlPv "$(P)$(R)SpinOffs_RBV"
@@ -496,7 +496,7 @@ major 10
 minor 0
 release 0
 x 115
-y 590
+y 570
 w 60
 h 20
 controlPv "$(P)$(R)CentreKE_RBV"
@@ -517,7 +517,7 @@ major 10
 minor 0
 release 0
 x 115
-y 565
+y 545
 w 60
 h 20
 controlPv "$(P)$(R)EndKE_RBV"
@@ -538,7 +538,7 @@ major 10
 minor 0
 release 0
 x 115
-y 540
+y 520
 w 60
 h 20
 controlPv "$(P)$(R)StartKE_RBV"
@@ -559,7 +559,7 @@ major 10
 minor 0
 release 0
 x 55
-y 540
+y 520
 w 55
 h 20
 controlPv "$(P)$(R)StartKE"
@@ -579,7 +579,7 @@ major 10
 minor 0
 release 0
 x 55
-y 565
+y 545
 w 55
 h 20
 controlPv "$(P)$(R)EndKE"
@@ -599,7 +599,7 @@ major 10
 minor 0
 release 0
 x 55
-y 590
+y 570
 w 55
 h 20
 controlPv "$(P)$(R)CentreKE"
@@ -619,7 +619,7 @@ major 10
 minor 0
 release 0
 x 55
-y 615
+y 595
 w 120
 h 20
 controlPv "$(P)$(R)Width_RBV"
@@ -640,7 +640,7 @@ major 4
 minor 0
 release 0
 x 265
-y 585
+y 565
 w 115
 h 20
 fgColor index 25
@@ -660,7 +660,7 @@ major 4
 minor 1
 release 1
 x 190
-y 590
+y 570
 w 74
 h 13
 font "arial-bold-r-12.0"
@@ -680,7 +680,7 @@ major 4
 minor 1
 release 1
 x 10
-y 620
+y 600
 w 37
 h 13
 font "arial-bold-r-12.0"
@@ -700,7 +700,7 @@ major 4
 minor 1
 release 1
 x 10
-y 595
+y 575
 w 38
 h 13
 font "arial-bold-r-12.0"
@@ -720,7 +720,7 @@ major 4
 minor 1
 release 1
 x 10
-y 570
+y 550
 w 25
 h 13
 font "arial-bold-r-12.0"
@@ -740,7 +740,7 @@ major 4
 minor 1
 release 1
 x 10
-y 545
+y 525
 w 29
 h 13
 font "arial-bold-r-12.0"
@@ -760,7 +760,7 @@ major 4
 minor 1
 release 1
 x 5
-y 520
+y 500
 w 81
 h 13
 font "arial-medium-r-12.0"
@@ -780,7 +780,7 @@ major 4
 minor 1
 release 1
 x 190
-y 610
+y 590
 w 150
 h 20
 font "arial-bold-r-12.0"
@@ -799,7 +799,7 @@ major 10
 minor 0
 release 0
 x 325
-y 610
+y 590
 w 55
 h 20
 controlPv "$(P)$(R)DeflX_RBV"
@@ -820,7 +820,7 @@ major 10
 minor 0
 release 0
 x 265
-y 610
+y 590
 w 55
 h 20
 controlPv "$(P)$(R)DeflX"
@@ -840,7 +840,7 @@ major 4
 minor 0
 release 0
 x 10
-y 710
+y 690
 w 170
 h 20
 
@@ -853,7 +853,7 @@ major 4
 minor 1
 release 1
 x 10
-y 710
+y 690
 w 50
 h 20
 font "arial-bold-r-12.0"
@@ -872,7 +872,7 @@ major 10
 minor 0
 release 0
 x 70
-y 710
+y 690
 w 55
 h 20
 controlPv "$(P)$(R)NumSteps"
@@ -890,7 +890,7 @@ major 10
 minor 0
 release 0
 x 130
-y 710
+y 690
 w 50
 h 20
 controlPv "$(P)$(R)NumSteps_RBV"
@@ -916,7 +916,7 @@ major 4
 minor 0
 release 0
 x 10
-y 735
+y 715
 w 170
 h 20
 
@@ -929,7 +929,7 @@ major 10
 minor 0
 release 0
 x 130
-y 735
+y 715
 w 50
 h 20
 controlPv "$(P)$(R)StepSize_RBV"
@@ -950,7 +950,7 @@ major 10
 minor 0
 release 0
 x 70
-y 735
+y 715
 w 55
 h 20
 controlPv "$(P)$(R)StepSize"
@@ -970,7 +970,7 @@ major 4
 minor 1
 release 1
 x 10
-y 735
+y 715
 w 80
 h 20
 font "arial-bold-r-12.0"
@@ -996,7 +996,7 @@ major 4
 minor 0
 release 0
 x 200
-y 735
+y 715
 w 175
 h 20
 
@@ -1009,7 +1009,7 @@ major 10
 minor 0
 release 0
 x 320
-y 735
+y 715
 w 55
 h 20
 controlPv "$(P)$(R)DithSteps_RBV"
@@ -1029,7 +1029,7 @@ major 10
 minor 0
 release 0
 x 270
-y 735
+y 715
 w 45
 h 20
 controlPv "$(P)$(R)DithSteps"
@@ -1048,7 +1048,7 @@ major 4
 minor 1
 release 1
 x 200
-y 735
+y 715
 w 65
 h 20
 font "arial-bold-r-12.0"
@@ -1074,7 +1074,7 @@ major 4
 minor 0
 release 0
 x 190
-y 635
+y 615
 w 190
 h 20
 
@@ -1087,7 +1087,7 @@ major 4
 minor 1
 release 1
 x 190
-y 635
+y 615
 w 150
 h 20
 font "arial-bold-r-12.0"
@@ -1106,7 +1106,7 @@ major 10
 minor 0
 release 0
 x 325
-y 635
+y 615
 w 55
 h 20
 controlPv "$(P)$(R)DeflY_RBV"
@@ -1127,7 +1127,7 @@ major 10
 minor 0
 release 0
 x 265
-y 635
+y 615
 w 55
 h 20
 controlPv "$(P)$(R)DeflY"
@@ -1151,7 +1151,7 @@ major 4
 minor 1
 release 1
 x 200
-y 690
+y 670
 w 37
 h 13
 font "arial-bold-r-12.0"
@@ -1171,7 +1171,7 @@ major 10
 minor 0
 release 0
 x 270
-y 685
+y 665
 w 45
 h 20
 controlPv "$(P)$(R)NumSlice"
@@ -1189,7 +1189,7 @@ major 10
 minor 0
 release 0
 x 320
-y 685
+y 665
 w 55
 h 20
 controlPv "$(P)$(R)NumSlice_RBV"
@@ -1207,7 +1207,7 @@ beginObjectProperties
 major 4
 minor 1
 release 1
-x 85
+x 55
 y 785
 w 205
 h 10
@@ -1229,7 +1229,7 @@ major 4
 minor 4
 release 0
 x 320
-y 490
+y 470
 w 60
 h 20
 fgColor index 43
@@ -1252,7 +1252,7 @@ major 10
 minor 0
 release 0
 x 70
-y 490
+y 470
 w 135
 h 20
 controlPv "$(P)$(R)PsuMode_RBV"
@@ -1271,7 +1271,7 @@ major 4
 minor 1
 release 1
 x 10
-y 490
+y 470
 w 35
 h 20
 font "arial-bold-r-12.0"
@@ -1290,7 +1290,7 @@ major 10
 minor 0
 release 0
 x 340
-y 770
+y 750
 w 45
 h 20
 controlPv "$(P)$(R)CompletedScans_RBV"
@@ -1309,7 +1309,7 @@ major 4
 minor 1
 release 1
 x 295
-y 775
+y 755
 w 38
 h 13
 font "arial-bold-r-12.0"
@@ -1318,6 +1318,126 @@ bgColor index 3
 useDisplayBg
 value {
   "Scans"
+}
+autoSize
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 340
+y 775
+w 45
+h 20
+controlPv "$(P)$(R)LastScanTime_RBV"
+precision 1
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Static Text)
+object activeXTextClass
+beginObjectProperties
+major 4
+minor 1
+release 1
+x 275
+y 780
+w 58
+h 13
+font "arial-bold-r-12.0"
+fgColor index 14
+bgColor index 3
+useDisplayBg
+value {
+  "Last Time"
+}
+autoSize
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 125
+y 760
+w 45
+h 20
+controlPv "$(P)$(R)ScanTime_RBV"
+precision 1
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Textupdate)
+object TextupdateClass
+beginObjectProperties
+major 10
+minor 0
+release 0
+x 210
+y 760
+w 45
+h 20
+controlPv "$(P)$(R)TotalTime_RBV"
+precision 1
+fgColor index 16
+fgAlarm
+bgColor index 10
+fill
+font "arial-bold-r-12.0"
+fontAlign "center"
+endObjectProperties
+
+# (Static Text)
+object activeXTextClass
+beginObjectProperties
+major 4
+minor 1
+release 1
+x 90
+y 765
+w 31
+h 13
+font "arial-bold-r-12.0"
+fgColor index 14
+bgColor index 3
+useDisplayBg
+value {
+  "Scan"
+}
+autoSize
+endObjectProperties
+
+# (Static Text)
+object activeXTextClass
+beginObjectProperties
+major 4
+minor 1
+release 1
+x 175
+y 765
+w 30
+h 15
+font "arial-bold-r-12.0"
+fgColor index 14
+bgColor index 3
+useDisplayBg
+value {
+  "Total"
 }
 autoSize
 endObjectProperties
