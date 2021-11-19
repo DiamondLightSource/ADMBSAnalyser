@@ -82,6 +82,7 @@ public:
     asynStatus                      writeOctet(asynUser *pasynUser, const char *value, size_t nChars, size_t *nActual);
     void                            ADMBAnalyserTask();
     void                            setEnergyScales();
+    asynStatus                      setMBSValue(int param, double value);
     void                            ADMBAnalyserLiveDataTask();
     asynStatus                      makeConnection();
     asynStatus                      disconnect();

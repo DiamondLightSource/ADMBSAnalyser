@@ -44,6 +44,8 @@ static const char *driverName = "ADMBAnalyser";
 #define MAX_ENERGY_SCALE 100000
 #define MAX_LENS_SCALE 2000
 
+#define MAX_NO_OF_STEPS 2000
+
 static void ADMBAnalyserTaskC(void *drvPvt)
 {
     ADMBAnalyser *pPvt = (ADMBAnalyser *)drvPvt;
@@ -1276,7 +1278,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 
   std::string sstr(sendString);
   if (sstr.find(std::string("{\"cmd\":\"GET\""))){
-    DEBUG(1, "Writing: "<<sendString);
+    DEBUG(0, "Writing: "<<sendString);
   }
 
   epicsTimeStamp ts;
@@ -1290,7 +1292,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
   epicsTimeGetCurrent(&ts);
 
   if (sstr.find(std::string("{\"cmd\":\"GET\""))){
-    DEBUG(1, "Reply: "<<replyArray);
+    DEBUG(0, "Reply: "<<replyArray);
   }
 
   status = tryWriteReadCommand(*jg, replyArray);
@@ -2035,6 +2037,29 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value) {
 
     sprintf(cmd, jsonOut3.c_str() );
     status = asynWriteRead(cmd, EA_MAX_STRING);
+
+  } else if (varIndex == AcqMode){
+    std::vector<EAVariable*> v;
+
+    setEAParam(varIndex, value);
+    v.push_back(getEAParam(varIndex));
+    std::string jsonOut2(jg->put(v));
+    sprintf(cmd, jsonOut2.c_str() );
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+
+    if (mode != "Swept" && getEAParam("acqMode")->getStringValue() == "Swept"){
+      epicsThreadSleep(0.1);
+
+      DEBUG(0, "Mode has been changed to swept mode, setting step size to 0.01");
+      // In swept mode set the default step size to 0.01
+      setEAParam(StepSize, 0.01);
+      v.clear();
+      v.push_back(getEAParam(StepSize));
+      std::string jsonOut(jg->put(v));
+      sprintf(cmd, jsonOut.c_str() );
+      status = asynWriteRead(cmd, EA_MAX_STRING);
+    }
+
   } else if (!setEAParam(varIndex, value)) {
     setIntegerParam(varIndex, value);
     if (ADMBAnalyserParamsInstatiated_) {
@@ -2379,11 +2404,19 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     getDoubleParam(EndKE, &end_ke);
     getDoubleParam(CentreKE, &centre_ke);
 
+    DEBUG(0, "Setting CentreKE to: "<<value);
+    DEBUG(0, "StartKE: "<<start_ke);
+    DEBUG(0, "EndKE: "<<end_ke);
+    DEBUG(0, "Original CentreKE: "<<centre_ke);
+
     // Calculate the delta
     double delta = value - centre_ke;
+    DEBUG(0, "Calculated delta: "<<delta);
     // Now apply the delta to start and end
     start_ke += delta;
     end_ke += delta;
+    DEBUG(0, "New StartKE: "<<start_ke);
+    DEBUG(0, "New EndKE: "<<end_ke);
 
     std::vector<EAVariable*> v;
 
@@ -2405,6 +2438,49 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
     status = readStatus();
+  } else if (varIndex == StartKE){
+    double start_ke = value;
+    double end_ke = 0.0;
+    double step_size = 1.0;
+    getDoubleParam(EndKE, &end_ke);
+    getDoubleParam(StepSize, &step_size);
+    double no_of_steps = (end_ke - start_ke) / step_size;
+
+    if (no_of_steps > MAX_NO_OF_STEPS){
+      step_size = (end_ke - start_ke) / MAX_NO_OF_STEPS;
+
+      // First adjust the number of steps
+      this->setMBSValue(StepSize, step_size);
+      epicsThreadSleep(0.1);
+
+      // Next re-apply the end KE
+      this->setMBSValue(EndKE, end_ke);
+      epicsThreadSleep(0.1);
+    }
+    // Finally set the start KE
+    status = this->setMBSValue(StartKE, start_ke);
+
+  } else if (varIndex == EndKE){
+    double start_ke = 0.0;
+    double end_ke = value;
+    double step_size = 1.0;
+    getDoubleParam(StartKE, &start_ke);
+    getDoubleParam(StepSize, &step_size);
+    double no_of_steps = (end_ke - start_ke) / step_size;
+    if (no_of_steps > MAX_NO_OF_STEPS){
+      step_size = (end_ke - start_ke) / MAX_NO_OF_STEPS;
+
+      // First adjust the number of steps
+      this->setMBSValue(StepSize, step_size);
+      epicsThreadSleep(0.1);
+
+      // Next re-apply the start KE
+      this->setMBSValue(StartKE, start_ke);
+      epicsThreadSleep(0.1);
+    }
+    // Finally set the start KE
+    status = this->setMBSValue(EndKE, end_ke);
+
   } else if (varIndex == StepSize){
     // This variable results in changes to start and end KE
     // which does not seem very intuitive, so record the values
@@ -2414,7 +2490,15 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     getDoubleParam(StartKE, &start_ke);
     getDoubleParam(EndKE, &end_ke);
 
-    setEAParam(varIndex, value);
+    double step_size = value;
+    // We need to ensure there will be no more than 2000 steps
+    // Check if we need to alter the requested step size
+    double no_of_steps = (end_ke - start_ke) / step_size;
+    if (no_of_steps > MAX_NO_OF_STEPS){
+      step_size = (end_ke - start_ke) / MAX_NO_OF_STEPS;
+    }
+
+    setEAParam(varIndex, step_size);
 
     std::vector<EAVariable*> v;
     v.push_back(getEAParam(varIndex));
@@ -2519,6 +2603,22 @@ asynStatus writeEnum(asynUser *pasynUser, char *strings[], int values[], int sev
   return status;
 }
 
+asynStatus ADMBAnalyser::setMBSValue(int param, double value)
+{
+  char cmd[EA_MAX_STRING];
+
+  // First set the Parameter value
+  setEAParam(param, value);
+
+  // Now setup the JSON message
+  std::vector<EAVariable*> v;
+  v.push_back(getEAParam(param));
+  std::string jsonOut(jg->put(v));
+
+  // Send the message and return the response
+  sprintf(cmd, jsonOut.c_str() );
+  return asynWriteRead(cmd, EA_MAX_STRING);
+}
 
 asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements, size_t *nIn)
 {
