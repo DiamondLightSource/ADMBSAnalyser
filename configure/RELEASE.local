@@ -1,6 +1,6 @@
 # Variables and paths to dependent modules
 SUPPORT=/dls_sw/prod/R3.14.12.7/support
 
-ASYN=$(SUPPORT)/asyn/4-34
-ADCORE=$(SUPPORT)/ADCore/3-6dls1
+ASYN=$(SUPPORT)/asyn/4-41
+ADCORE=$(SUPPORT)/ADCore/3-11dls3
 
