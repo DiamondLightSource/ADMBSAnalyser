@@ -1,5 +1,5 @@
 SUPPORT = /dls_sw/prod/R3.14.12.7/support
 
-FFMPEG = $(SUPPORT)/ffmpegServer/3-1dls2-5/
+FFMPEG = $(SUPPORT)/ffmpegServer/3-1dls11/
 
-ADUTIL = $(SUPPORT)/adUtil/2-24/
+ADUTIL = $(SUPPORT)/adUtil/2-36/
