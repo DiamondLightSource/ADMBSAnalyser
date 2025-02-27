@@ -51,7 +51,7 @@ record(ao, "$(P)$(R)AcquirePeriod")
 
 record(ao, "$(P)$(R)AcquireTime")
 {
-  field(DRVL, "0.1")
+  field(DRVL, "0.01")
   field(DRVH, "10000.0")
 }
 

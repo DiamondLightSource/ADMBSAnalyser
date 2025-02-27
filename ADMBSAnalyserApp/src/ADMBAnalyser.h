@@ -21,7 +21,7 @@
 #define ADMB_UPDATE_RATE 0.001
 
 #define DRIVER_VERSION      1
-#define DRIVER_REVISION     0
+#define DRIVER_REVISION     193
 #define DRIVER_MODIFICATION 0
 
 #define EA_TRIGGER_INT 0
@@ -52,11 +52,11 @@
 #define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
 #define ADMBAnalyserDetOffOverrideString    "ADMBAnalyser_DET_OFF_OVERRIDE"
 
-extern unsigned int debug_level;
+extern int debug_level;
 
 void set_debug_level(unsigned int level){
   debug_level = level;
-}
+};
 
 #define DEBUG(level, message) { \
   if (debug_level >= level) { \
@@ -69,55 +69,43 @@ void set_debug_level(unsigned int level){
 class epicsShareClass ADMBAnalyser : public ADDriver {
 
 public:
-	// ADMBAnalyser();
-	                ADMBAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort, NDDataType_t dataType,
-                        int maxBuffers, size_t maxMemory,
-                        int priority, int stackSize);
+    ADMBAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort,
+        int maxBuffers, size_t maxMemory, int priority, int stackSize, int debugLevel);
 
 	virtual                         ~ADMBAnalyser();
-	virtual void                    setShutter(int open);
+
     asynStatus                      readEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements, size_t *nIn);
 	asynStatus                      writeInt32(asynUser *pasynUser, epicsInt32 value);
 	asynStatus                      writeFloat64(asynUser *pasynUser, epicsFloat64 value);
     asynStatus                      writeOctet(asynUser *pasynUser, const char *value, size_t nChars, size_t *nActual);
     void                            ADMBAnalyserTask();
+    void                            ADMBAnalyserLiveDataTask();
     void                            setEnergyScales();
     asynStatus                      setMBSValue(int param, double value);
-    void                            ADMBAnalyserLiveDataTask();
+    asynStatus                      hardcodeDefaults();
     asynStatus                      makeConnection();
     asynStatus                      disconnect();
     asynStatus                      connect();
     asynStatus                      connectData();
     asynStatus                      connectLiveData();
-    // asynStatus readDeviceVisibleName();
-    // asynStatus setupEPICSParameters();
     asynStatus                      asynPortConnect(const char *port, int addr, asynUser **ppasynUser, const char *inputEos, const char *outputEos);
     asynStatus                      asynPortDisconnect(asynUser *pasynUser);
-    // asynStatus                      asynWriteRead(const char *command, char *response);
-    // asynStatus                      asynWriteRead(const char *command);
     asynStatus                      flushData();
     asynStatus                      flushLiveData();
     asynStatus                      readStatus();
+    asynStatus                      asynDataStatsWriteRead(int *receivedStatus, int *receivedIndex, int *receivedActScan);
     asynStatus                      asynDataWriteRead(int requestedIndex, int *receivedIndex);
     asynStatus                      asynLiveDataRead();
     asynStatus                      asynWriteRead(const char *command, int bufferSize);
     asynStatus                      tryWriteReadCommand(JsonGenerator &jg, char replyArray[EA_MAX_STRING]);
     asynStatus                      doJsonCommand(JsonGenerator &jg);
+
 private:
-    // asynStatus      setEAParam(int index, int i);
-    // asynStatus      setEAParam(int index, double d);
-    // asynStatus      setEAParam(int index, std::string s); //string + enum method
-
-
     EAVariable*                     getEAParam(std::string name);
     EAVariable*                     getEAParam(int index);
-    // void                            setEAParam(std::string name, std::string v);
     asynStatus                      getAll();
     template <class T1> int         setEAParam(int index, T1 v);
     template <class T1> int         setEAParam(std::string index, T1 v);
-    // int                             setEAParam(int index, std::string v);
-    // int                             setEAParam(int index, int v);
-    // int                             setEAParam(int index, double v);
 
     asynUser                        *portUser_;
     asynUser                        *portDataUser_;
@@ -125,8 +113,6 @@ private:
     char                            driverPort_[EA_MAX_STRING];
     char                            driverDataPort_[EA_MAX_STRING];
     char                            driverLiveDataPort_[EA_MAX_STRING];
-    // char                            driverPortSpec1_[EA_MAX_STRING];
-    // char                            driverPortSpec2_[EA_MAX_STRING];
     epicsEventId                    startEventId_;
     epicsEventId                    stopEventId_;
     epicsMutexId                    liveMutex_;
@@ -137,50 +123,51 @@ private:
     epicsTimeStamp                  scanStart_;
     epicsTimeStamp                  scanCurrent_;
 
-
     std::map<int, EAVariable*>      paramMap;
     int                             getParamIndex(std::string paramName);
-
-    // int             action(std::string);
     void                            printParams();
     void                            createEAParams();
-    // const std::string     triggerValues[];
     void                            createEAParam(int &i, EAVariable &v);
-    void                            pushParams(); //send param list to json gen (to work out if string/number)
+    void                            pushParams();
     asynStatus                      pushParam(EAVariable *ea);
 
     std::string                     makePutRandoms();
     std::string                     makeGetRandoms();
-//    asynStatus                      dataCallback(const std::vector<int> pData);
     asynStatus                      dataCallback(char *pData, int width, int height, int index); //byteStream
-    asynStatus                      liveDataCallback(char *pData, int width, int height); //byteStream
+    asynStatus                      liveDataCallback(char *pData, int width, int height, int index); //byteStream
     asynStatus                      specCallback(EASpectrum spec);
     asynStatus                      updateParameters();
     asynStatus                      getSpectra();
     asynStatus                      startAcquisition();
     asynStatus                      stopAcquisition();
+    asynStatus                      getAcquisitionStats();
+    asynStatus                      getAcquisitionImage();
     asynStatus                      detectorAutoOff();
     asynStatus                      detectorOff();
     asynStatus                      getImageSize();
-
     asynStatus                      validateImageSize();
-    asynStatus                      updateADParams();
 
     double                          *energy_scale;
     double                          *lens_scale;
-    
-    void                            debugMsg(std::string msg, int priority);
-    int                             debug_priority;
-    // void            setupParameters();
-    // std::map<std::string, std::string> paramMap_;
-    // std::map<int, std::string>         paramIndexes_;
+
+    // Required as temporary fix to Image32Main = 0 for last scan in fixed mode
+    enum ImageDataType {
+        t_ImageBuff = 0,        // Accumulated image
+        t_ImageMain32 = 1,      // Single acquisition image
+    };
+    ImageDataType                   t_Image;
+    bool                            last_scan_;
+    epicsInt32                      byteArrayToInt32(const char* byteArray);
+    void                            int32ToByteArray(epicsInt32 value, char* byteArray);
+    char*                           substract_images(const char* image1, const char* image2, int length, int dataSize);
+
 protected:
     int ADMBAnalyserPauseAcq_;
     int ADMBAnalyserConnect_;
     int ADMBAnalyserConnected_;
     int ADMBAnalyserDataConnected_;
     int ADMBAnalyserLiveDataConnected_;
-    bool ADMBAnalyserParamsInstatiated_;
+    bool ADMBAnalyserParamsInstantiated_;
     int ADMBAnalyserTotalProgress_;
     int ADMBAnalyserPreProgress_;
     int ADMBAnalyserProgressCounter_;
@@ -205,7 +192,6 @@ protected:
     int DithSteps;
     int Fitting;
     int Frames;
-    // int KEIncrement;
     int LensMode;
     int NameString;
     int PassEnergy;
@@ -269,7 +255,6 @@ protected:
 
     int Progress;
 
-    // int rawInput;
 };
 
 #endif

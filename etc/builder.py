@@ -20,7 +20,8 @@ class ADMBSAnalyser(AsynPort):
     # This tells xmlbuilder to use PORT instead of name as the row ID
     UniqueName = "PORT"
     _SpecificTemplate = ADMBSAnalyserTemplate
-    def __init__(self, PORT, IPDRIVER, IPDATADRIVER, IPLIVEDATADRIVER, BUFFERS = 50, MEMORY = 0, **args):
+    def __init__(self, PORT, IPDRIVER, IPDATADRIVER, IPLIVEDATADRIVER,
+                 BUFFERS=50, MEMORY=0, PRIORITY=0, STACKSIZE=100000, DEBUG=0, **args):
         # Init the superclass (AsynPort)
         self.__super.__init__(PORT)
         # Update the attributes of self from the commandline args
@@ -35,14 +36,18 @@ class ADMBSAnalyser(AsynPort):
         IPDATADRIVER = Ident('Asyn IP driver to connect to for data', AsynIP),
         IPLIVEDATADRIVER = Ident('Asyn IP driver to connect to for live data', AsynIP),
         BUFFERS = Simple('Maximum number of NDArray buffers to be created for plugin callbacks', int),
-        MEMORY = Simple('Max memory to allocate, should be maxw*maxh*nbuffer for driver and all attached plugins', int))
+        MEMORY = Simple('Max memory to allocate, should be maxw*maxh*nbuffer for driver and all attached plugins', int),
+        PRIORITY = Simple('The thread priority for the asyn port driver thread', int),
+        STACKSIZE = Simple('The stack size for the asyn port driver thread', int),
+        DEBUG = Simple('Debug level used to display trace messages (0-5)', int))
 
     # Device attributes
     LibFileList = ['ADMBSAnalyser']
     DbdFileList = ['ADMBSAnalyser']
 
+    # Template instance initialisation parameters
     def Initialise(self):
-        print '# ADMBAnalyserConfig(portName, AsynIPPort, ?, ?, ?, ?, ?, ?, ?)'
-        print 'ADMBAnalyserConfig("%(PORT)s", "%(IPDRIVER)s", "%(IPDATADRIVER)s", "%(IPLIVEDATADRIVER)s", 0, 0, 0, 0, 0, 0, 0)' % self.__dict__
-
+        print('# ADMBAnalyserConfig(portName, AsynIPPort, AsynIPDataPort, AsynIPLivePort, buffers, memory, priority, stackSize, debug)')
+        print('ADMBAnalyserConfig("%(PORT)s", "%(IPDRIVER)s", "%(IPDATADRIVER)s", "%(IPLIVEDATADRIVER)s", \
+                                %(BUFFERS)d, %(MEMORY)d, %(PRIORITY)d, %(STACKSIZE)d, %(DEBUG)d)' % self.__dict__)
 

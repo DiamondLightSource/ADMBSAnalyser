@@ -121,6 +121,7 @@ int JsonGenerator::parseResponse(std::string s) {
         // if (DEBUG) {std::cout << "response: "<<s<<std::endl;}
         if ((*document)["id"].IsInt()) {reply_index = (*document)["id"].GetInt();}
         else if ((*document)["id"].IsString()) {reply_index = std::atoi((*document)["id"].GetString());}        
+        
         std::string det_response = (*document)["response"].GetString();
         if (det_response == "OK"){
             rpnse = OK;           
@@ -145,185 +146,188 @@ int JsonGenerator::parseResponse(std::string s) {
             }
         }  
 
+        if ((*document).HasMember("msgLength")) {
+            cmd = DATA;
+            const rapidjson::Value& vIndex = (*document)["index"];
+            if (vIndex.IsInt()) {image_index = vIndex.GetInt();}
+            else if (vIndex.IsString()) {image_index = std::atoi(vIndex.GetString());}                
+            std::cout<<"Read image index = "<<image_index<<std::endl;
+            const rapidjson::Value& vMsgLen = (*document)["msgLength"];
+            if (vMsgLen.IsInt()) {image_msg_length = vMsgLen.GetInt();}
+            else if (vMsgLen.IsString()) {image_msg_length = std::atoi(vMsgLen.GetString());}                
+            std::cout<<"Read image message length = "<<image_msg_length<<std::endl;
+            frame_available = true;
+            // ADParamSet.ADMaxSizeX = (*document)["width"].GetInt();
+            // ADParamSet.ADMaxSizeY = (*document)["height"].GetInt();
+        }
 
-if ((*document).HasMember("msgLength")) {
-                cmd = DATA;
-                const rapidjson::Value& vIndex = (*document)["index"];
-                if (vIndex.IsInt()) {image_index = vIndex.GetInt();}
-                else if (vIndex.IsString()) {image_index = std::atoi(vIndex.GetString());}                
-                std::cout<<"Read image index = "<<image_index<<std::endl;
-                const rapidjson::Value& vMsgLen = (*document)["msgLength"];
-                if (vMsgLen.IsInt()) {image_msg_length = vMsgLen.GetInt();}
-                else if (vMsgLen.IsString()) {image_msg_length = std::atoi(vMsgLen.GetString());}                
-                std::cout<<"Read image message length = "<<image_msg_length<<std::endl;
-                frame_available = true;
-                // ADParamSet.ADMaxSizeX = (*document)["width"].GetInt();
-                // ADParamSet.ADMaxSizeY = (*document)["height"].GetInt();
-            }
-
+        // std::cout<<__LINE__<<std::endl;
+        if ((*document).HasMember("Value")) {
+            cmd = ACTION;
             // std::cout<<__LINE__<<std::endl;
-            if ((*document).HasMember("Value")) {
-                cmd = ACTION;
-                // std::cout<<__LINE__<<std::endl;
-                const rapidjson::Value& cmd_value = (*document)["Value"];
-                // std::cout<<__LINE__<<std::endl;
-                std::string act_value_string = cmd_value.GetString();
-                if (act_value_string == "START") {act = START;return 0;}
-                else if (act_value_string == "STOP") {act = END;return 0;}
-                else if (act_value_string == "MONITOR_ON") {act = MONITOR_ON;return 0;}
-                else if (act_value_string == "MONITOR_OFF") {act = MONITOR_OFF;return 0;}
-                else if (act_value_string == "DETECTOR_OFF") {act = DETECTOR_OFF;return 0;}
-                else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
-            }
+            const rapidjson::Value& cmd_value = (*document)["Value"];
+            // std::cout<<__LINE__<<std::endl;
+            std::string act_value_string = cmd_value.GetString();
+            if (act_value_string == "START") {act = START;return 0;}
+            else if (act_value_string == "STOP") {act = END;return 0;}
+            else if (act_value_string == "GET_ACQ_STATS") {act = GET_ACQ_STATS;return 0;}
+            else if (act_value_string == "GET_IMAGE") {act = GET_IMG;return 0;}
+            else if (act_value_string == "MONITOR_ON") {act = MONITOR_ON;return 0;}
+            else if (act_value_string == "MONITOR_OFF") {act = MONITOR_OFF;return 0;}
+            else if (act_value_string == "DETECTOR_OFF") {act = DETECTOR_OFF;return 0;}
+            else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
+        }
 
-            if ((*document).HasMember("values")) {
-                rpnse = OK;
-                const rapidjson::Value& a = (*document)["values"];
-                if (!a.IsArray()) { 
+        if ((*document).HasMember("values")) {
+            rpnse = OK;
+            const rapidjson::Value& a = (*document)["values"];
+            if (!a.IsArray()) { 
 
-                    if (a.IsString()) {
-                        std::string act_value_string = a.GetString();
-                        if (act_value_string == "START") {act = START;return 0;}
-                        else if (act_value_string == "STOP") {act = END;return 0;}
-                        else if (act_value_string == "NYA") {
-                            cmd = DATA;
-                            frame_available=false;
-                            std::cout<<"Frame not yet available"<<std::endl;return 0;
-                        }
-                        else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
+                if (a.IsString()) {
+                    std::string act_value_string = a.GetString();
+                    if (act_value_string == "START") {act = START;return 0;}
+                    else if (act_value_string == "STOP") {act = END;return 0;}
+                    else if (act_value_string == "GET_ACQ_STATS") {act = GET_ACQ_STATS;return 0;}
+                    else if (act_value_string == "GET_IMAGE") {act = GET_IMG;return 0;}
+                    else if (act_value_string == "NYA") {
+                        cmd = DATA;
+                        frame_available=false;
+                        std::cout<<"Frame not yet available"<<std::endl;return 0;
                     }
-
-                    std::cout << "ERROR: did not understand values returned, aborting."<<std::endl;return 1;
-                // std::cout<<__LINE__<<std::endl;
-                // const rapidjson::Value& cmd_value = (*document)["Value"];
-                // std::cout<<__LINE__<<std::endl;
-                // if (!cmd_value.IsString()){std::cout << "ERROR: values not returned in array, aborting."<<std::endl;return 1;}
-                // else {
-                //     std::cout<<__LINE__<<std::endl;
-                //     std::string act_value_string = cmd_value.GetString();
-                //     if (act_value_string == "START") {act = START;return 0;}
-                //     else if (act_value_string == "STOP") {act = END;return 0;}
-                //     else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
-                // }
+                    else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
                 }
 
-                for (rapidjson::Value::ConstValueIterator itr = a.Begin(); itr != a.End(); ++itr) {                
-                    std::string valueType, valueName;
-                    if (itr->IsInt()) {
-                        cmd = DATA;
-                        data_array.push_back(itr->GetInt());
-                        isImage = true;                    
-                    }
-                    else if (itr->IsDouble()) {
-                        cmd = SPECTRUM;
-                        spectrum.spectrum_array.push_back(itr->GetDouble());
-                        isSpectrum = true;
-                    }
-                    else if (itr->IsArray()) {
-                        std::cout << "ERROR: values returned as array of array [[ ]], aborting."<<std::endl;
-                        return 1;
-                    }
-                    else {
+                std::cout << "ERROR: did not understand values returned, aborting."<<std::endl;return 1;
+            // std::cout<<__LINE__<<std::endl;
+            // const rapidjson::Value& cmd_value = (*document)["Value"];
+            // std::cout<<__LINE__<<std::endl;
+            // if (!cmd_value.IsString()){std::cout << "ERROR: values not returned in array, aborting."<<std::endl;return 1;}
+            // else {
+            //     std::cout<<__LINE__<<std::endl;
+            //     std::string act_value_string = cmd_value.GetString();
+            //     if (act_value_string == "START") {act = START;return 0;}
+            //     else if (act_value_string == "STOP") {act = END;return 0;}
+            //     else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
+            // }
+            }
+
+            for (rapidjson::Value::ConstValueIterator itr = a.Begin(); itr != a.End(); ++itr) {                
+                std::string valueType, valueName;
+                if (itr->IsInt()) {
+                    cmd = DATA;
+                    data_array.push_back(itr->GetInt());
+                    isImage = true;                    
+                }
+                else if (itr->IsDouble()) {
+                    cmd = SPECTRUM;
+                    spectrum.spectrum_array.push_back(itr->GetDouble());
+                    isSpectrum = true;
+                }
+                else if (itr->IsArray()) {
+                    std::cout << "ERROR: values returned as array of array [[ ]], aborting."<<std::endl;
+                    return 1;
+                }
+                else {
                     cmd = GET; //Or PUT... same thing to driver
                     for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin();
                         itr2 != itr->MemberEnd(); ++itr2)    {
                         std::string s = itr2->name.GetString();
-                    if (s == std::string("type")) {valueType = itr2->value.GetString();}   
-                    if (s == std::string("name")) {valueName = itr2->value.GetString();}                                                                
-                }                
-                if (valueType == "Int") {
-                    int v_value, v_min, v_max;
-                    v_value = 0;
-                    v_min = 0;
-                    v_max = 0;
-                    for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin(); itr2 != itr->MemberEnd(); ++itr2)    {
-                        if (itr2->name.GetString() == std::string("value")) {
-                            if      (itr2->value.IsInt()) {v_value = itr2->value.GetInt();}
-                            else if (itr2->value.IsString()) {v_value = std::atoi(itr2->value.GetString());}
-                        }
-                        if (itr2->name.GetString() == std::string("limits")){
-                            const rapidjson::Value& limits = itr2->value;
-                            v_min = limits[0].GetInt();
-                            v_max = limits[1].GetInt();
-                        }
-                    }
-                    EAInt *ea_i = new EAInt(valueName, v_value, v_min, v_max);
-                    returnVariables.push_back(ea_i);
-                }
-                else if (valueType == "Double") {
-                    double v_value, v_min, v_max;
-                    v_value = 0.0;
-                    v_min = 0.0;
-                    v_max = 0.0;
-                    for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin(); itr2 != itr->MemberEnd(); ++itr2)    {
-                        if (itr2->name.GetString() == std::string("value")) {
-                            if      (itr2->value.IsDouble()) {v_value = itr2->value.GetDouble();}
-                            else if (itr2->value.IsString()) {v_value = std::atof(itr2->value.GetString());}
-                        }
-
-                        if (itr2->name.GetString() == std::string("limits")){
-                            const rapidjson::Value& limits = itr2->value;
-                            v_min = limits[0].GetDouble();
-                            v_max = limits[1].GetDouble();
-                        }
-                    }
-                    EADouble *ea_d = new EADouble(valueName, v_value, v_min, v_max);
-                    returnVariables.push_back(ea_d);
-                }
-                else if (valueType == "Enum") {
-                    int v_value = 0;
-                    std::string v_str_value;
-                    std::vector<std::string> v_allowedValues;
-                    for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin(); itr2 != itr->MemberEnd(); ++itr2)    
-                    {
-                        if (itr2->name.GetString() == std::string("value")) {v_str_value = itr2->value.GetString();}
-                        if (itr2->name.GetString() == std::string("allowed values")) {
-                            for (rapidjson::Value::ConstValueIterator itr3 = itr2->value.Begin(); itr3 != itr2->value.End(); ++itr3) {
-                                v_allowedValues.push_back(itr3->GetString());
+                        if (s == std::string("type")) {valueType = itr2->value.GetString();}   
+                        if (s == std::string("name")) {valueName = itr2->value.GetString();}                                                                
+                    }                
+                    if (valueType == "Int") {
+                        int v_value, v_min, v_max;
+                        v_value = 0;
+                        v_min = 0;
+                        v_max = 0;
+                        for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin(); itr2 != itr->MemberEnd(); ++itr2)    {
+                            if (itr2->name.GetString() == std::string("value")) {
+                                if      (itr2->value.IsInt()) {v_value = itr2->value.GetInt();}
+                                else if (itr2->value.IsString()) {v_value = std::atoi(itr2->value.GetString());}
                             }
-                        }     
-                        for (unsigned i=0;i<v_allowedValues.size();i++){
-                            if (v_allowedValues.at(i) == v_str_value) {v_value = i;break;}
-                        }                                                 
-                    }             
-                    EAEnum *ea_e = new EAEnum(valueName, v_value, v_allowedValues);
-                    returnVariables.push_back(ea_e);  
-                }
-                else if (valueType == "String") {
-                    std::string v_value;
-                    for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin(); itr2 != itr->MemberEnd(); ++itr2)    {
-                        if (itr2->name.GetString() == std::string("value")) {v_value = itr2->value.GetString();}
+                            if (itr2->name.GetString() == std::string("limits")){
+                                const rapidjson::Value& limits = itr2->value;
+                                v_min = limits[0].GetInt();
+                                v_max = limits[1].GetInt();
+                            }
+                        }
+                        EAInt *ea_i = new EAInt(valueName, v_value, v_min, v_max);
+                        returnVariables.push_back(ea_i);
                     }
-                    EAString *ea_s = new EAString(valueName, v_value);
-                    returnVariables.push_back(ea_s);
-                }                 
+                    else if (valueType == "Double") {
+                        double v_value, v_min, v_max;
+                        v_value = 0.0;
+                        v_min = 0.0;
+                        v_max = 0.0;
+                        for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin(); itr2 != itr->MemberEnd(); ++itr2)    {
+                            if (itr2->name.GetString() == std::string("value")) {
+                                if      (itr2->value.IsDouble()) {v_value = itr2->value.GetDouble();}
+                                else if (itr2->value.IsString()) {v_value = std::atof(itr2->value.GetString());}
+                            }
+
+                            if (itr2->name.GetString() == std::string("limits")){
+                                const rapidjson::Value& limits = itr2->value;
+                                v_min = limits[0].GetDouble();
+                                v_max = limits[1].GetDouble();
+                            }
+                        }
+                        EADouble *ea_d = new EADouble(valueName, v_value, v_min, v_max);
+                        returnVariables.push_back(ea_d);
+                    }
+                    else if (valueType == "Enum") {
+                        int v_value = 0;
+                        std::string v_str_value;
+                        std::vector<std::string> v_allowedValues;
+                        for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin(); itr2 != itr->MemberEnd(); ++itr2)    
+                        {
+                            if (itr2->name.GetString() == std::string("value")) {v_str_value = itr2->value.GetString();}
+                            if (itr2->name.GetString() == std::string("allowed values")) {
+                                for (rapidjson::Value::ConstValueIterator itr3 = itr2->value.Begin(); itr3 != itr2->value.End(); ++itr3) {
+                                    v_allowedValues.push_back(itr3->GetString());
+                                }
+                            }     
+                            for (unsigned i=0;i<v_allowedValues.size();i++){
+                                if (v_allowedValues.at(i) == v_str_value) {v_value = i;break;}
+                            }                                                 
+                        }             
+                        EAEnum *ea_e = new EAEnum(valueName, v_value, v_allowedValues);
+                        returnVariables.push_back(ea_e);  
+                    }
+                    else if (valueType == "String") {
+                        std::string v_value;
+                        for (rapidjson::Value::ConstMemberIterator itr2 = itr->MemberBegin(); itr2 != itr->MemberEnd(); ++itr2)    {
+                            if (itr2->name.GetString() == std::string("value")) {v_value = itr2->value.GetString();}
+                        }
+                        EAString *ea_s = new EAString(valueName, v_value);
+                        returnVariables.push_back(ea_s);
+                    }                 
+                }
+            }
+            if (isImage) {
+                image_index = (*document)["index"].GetInt();
+                ADParamSet.ADMaxSizeX = (*document)["width"].GetInt();
+                ADParamSet.ADMaxSizeY = (*document)["height"].GetInt();
+            }
+            if (isSpectrum) {
+                std::cout<<"It's a spectrum..."<<std::endl;
+                std::string spec_type = (*document)["type"].GetString();
+                if (spec_type == "EDC") {spectrum.type = EDC;}
+                else if (spec_type == "Y_DISTRIBUTION") {spectrum.type = Y_DISTRIBUTION;}
+                else {spectrum.type = UNKNOWN_SPC;}
+                spectrum.index = (*document)["index"].GetInt();
             }
         }
-        if (isImage) {
-            image_index = (*document)["index"].GetInt();
-            ADParamSet.ADMaxSizeX = (*document)["width"].GetInt();
-            ADParamSet.ADMaxSizeY = (*document)["height"].GetInt();
+
+        if ((*document).HasMember("acqState")) {
+            cmd = ACTION;
+            int stateIndex = 0;
+            if ((*document)["acqState"].IsInt()) {
+                stateIndex = (*document)["acqState"].GetInt();
+                if (stateIndex) {act = START;}
+                else {act = END;}
+            }
+            else {act = UNKNOWN_ACT;}
         }
-        if (isSpectrum) {
-            std::cout<<"It's a spectrum..."<<std::endl;
-            std::string spec_type = (*document)["type"].GetString();
-            if (spec_type == "EDC") {spectrum.type = EDC;}
-            else if (spec_type == "Y_DISTRIBUTION") {spectrum.type = Y_DISTRIBUTION;}
-            else {spectrum.type = UNKNOWN_SPC;}
-            spectrum.index = (*document)["index"].GetInt();
-        }
-    }
-    if ((*document).HasMember("acqState")) {
-        cmd = ACTION;
-        int stateIndex = 0;
-        if ((*document)["acqState"].IsInt()) {
-            stateIndex = (*document)["acqState"].GetInt();
-            if (stateIndex) {act = START;}
-            else {act = END;}
-        }
-        else {act = UNKNOWN_ACT;}
-                // std::cout<<"acqState detected!"<<std::endl;
-    }
 
         // else {std::cout<<"Received unknown response ("<<det_response<<")"<<std::endl;return 1;}
     }
@@ -356,7 +360,7 @@ void JsonGenerator::printResponse() {
 }
 
 int JsonGenerator::parseCommand(std::string s) {
-if (!parse(s)){
+    if (!parse(s)){
     // command_index
         std::string det_command = (*document)["cmd"].GetString();
         if ((*document)["id"].IsInt()) {command_index = (*document)["id"].GetInt();}
@@ -414,6 +418,8 @@ if (!parse(s)){
             // action_response = (*document)["value"].GetString();
             if ((*document)["values"].GetString() == std::string("START")) {act = START;}
             else if ((*document)["values"].GetString() == std::string("STOP")) {act = END;}
+            else if ((*document)["values"].GetString() == std::string("GET_ACQ_STATS")) {act = GET_ACQ_STATS;}
+            else if ((*document)["values"].GetString() == std::string("GET_IMAGE")) {act = GET_IMG;}
             else {act = UNKNOWN_ACT;return 1;}
 
         }  
@@ -433,9 +439,11 @@ if (!parse(s)){
             
             //spectrum.spectrum = ...
         }
-        else {std::cout<<"Received unknown command ("<<det_command<<")"<<std::endl;
-        return 1;}
-    return 0;
+        else {
+            std::cout<<"Received unknown command ("<<det_command<<")"<<std::endl;
+            return 1;
+        }
+        return 0;
     }
     std::cout<<"ERROR parsing json"<<std::endl;
     cmd = UNKNOWN_CMD;
@@ -883,6 +891,11 @@ std::string JsonGenerator::ok(actionType action, int index) {
     switch (action) {
         case (START):writer.String("START");break;
         case (END):writer.String("STOP");break;
+        case (GET_ACQ_STATS):writer.String("GET_ACQ_STATS");break;
+        case (GET_IMG):writer.String("GET_IMAGE");break;
+        case (MONITOR_ON):writer.String("MONITOR_ON");break;
+        case (MONITOR_OFF):writer.String("MONITOR_OFF");break;
+        case (DETECTOR_OFF):writer.String("DETECTOR_OFF");break;
         default:writer.String("UNKNOWN_ACT");break;
     }
     writer.EndObject();
@@ -942,6 +955,38 @@ std::string JsonGenerator::stopAcq(int index) {
     writer.Int(index);
     writer.Key("values");
     writer.String("STOP");
+    writer.EndObject();
+    rpnse = BAD;
+    return s.GetString();
+}
+
+std::string JsonGenerator::getAcqStats(int index) {
+    command_index++;
+    rapidjson::StringBuffer s;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
+    writer.StartObject();
+    writer.Key("cmd");
+    writer.String("ACTION");
+    writer.Key("id");
+    writer.Int(index);
+    writer.Key("values");
+    writer.String("GET_ACQ_STATS");
+    writer.EndObject();
+    rpnse = BAD;
+    return s.GetString();
+}
+
+std::string JsonGenerator::getImg(int index) {
+    command_index++;
+    rapidjson::StringBuffer s;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
+    writer.StartObject();
+    writer.Key("cmd");
+    writer.String("ACTION");
+    writer.Key("id");
+    writer.Int(index);
+    writer.Key("values");
+    writer.String("GET_IMAGE");
     writer.EndObject();
     rpnse = BAD;
     return s.GetString();
