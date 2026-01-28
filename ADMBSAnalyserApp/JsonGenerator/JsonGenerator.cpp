@@ -285,10 +285,10 @@ int JsonGenerator::parseResponse(std::string s) {
                                 for (rapidjson::Value::ConstValueIterator itr3 = itr2->value.Begin(); itr3 != itr2->value.End(); ++itr3) {
                                     v_allowedValues.push_back(itr3->GetString());
                                 }
-                            }     
-                            for (unsigned i=0;i<v_allowedValues.size();i++){
-                                if (v_allowedValues.at(i) == v_str_value) {v_value = i;break;}
-                            }                                                 
+                            }                                                     
+                        }
+                        for (unsigned i=0;i<v_allowedValues.size();i++){
+                            if (v_allowedValues.at(i) == v_str_value) {v_value = i;break;}
                         }             
                         EAEnum *ea_e = new EAEnum(valueName, v_value, v_allowedValues);
                         returnVariables.push_back(ea_e);  

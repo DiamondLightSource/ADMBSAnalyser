@@ -14,6 +14,7 @@
 #include <arpa/inet.h>
 #include <vector>
 #include <ctime>
+#include <utility>
 
 #include <epicsTime.h>
 #include <epicsThread.h>
@@ -358,6 +359,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
                 currentIndex = 0;
                 currentScanStepNumber = -1;
             }
+            DEBUG(2, "Current index reset to value " << currentIndex << " for acquisition mode " << mode );
 
             setIntegerParam(ADNumExposuresCounter, imageAcqCounter);
             setIntegerParam(ADNumImagesCounter, imageCounter);
@@ -380,9 +382,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
             if (!pauseAcquire && ADMBAnalyserParamsInstantiated_) {
                 setStringParam(ADStatusMessage, "Acquiring data...");
-                DEBUG(4, "Acquiring data... attempting to read image index " << currentIndex << std::endl);
-                DEBUG(4, "\tprevious scan=" << previousScanNumber << ", current scan=" << currentScanNumber << ", current scan step=" << currentScanStepNumber << std::endl);
-                DEBUG(4, "\timage counter=" << imageCounter << ", acquisition counter=" << imageAcqCounter << ", array counter=" << arrayCounter << std::endl);
+                DEBUG(2, "Acquiring data... attempting to read image index " << currentIndex);
+                DEBUG(2, "\tprevious scan=" << previousScanNumber << ", current scan=" << currentScanNumber << ", current scan step=" << currentScanStepNumber);
+                DEBUG(2, "\timage counter=" << imageCounter << ", acquisition counter=" << imageAcqCounter << ", array counter=" << arrayCounter);
 
                 if ((previousScanNumber == currentScanNumber) && (numScans != 0)) {
                     imageCounter++;
@@ -433,11 +435,11 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
                             if (receivedIndex != lastIndex) {
                                 DEBUG(1, "Image index has been updated; index " << receivedIndex << " has been received.");
-                                DEBUG(4, "\treceivedIndex=" << receivedIndex << ", currentIndex=" << currentIndex << ", lastIndex=" << lastIndex);
+                                DEBUG(2, "\treceivedIndex=" << receivedIndex << ", currentIndex=" << currentIndex << ", lastIndex=" << lastIndex);
                                 if (mode == "Swept") {
-                                    DEBUG(4, "Swept mode loop: activeScan=" << receivedActScan << ", imageIndex=" << receivedIndex << ", statusFlag=" << acquisitionState);
+                                    DEBUG(2, "Swept mode loop: activeScan=" << receivedActScan << ", imageIndex=" << receivedIndex << ", statusFlag=" << acquisitionState);
                                 } else {
-                                    DEBUG(4, "Fixed/Dither mode loop: activeScan=" << receivedActScan << ", imageIndex=" << receivedIndex << ", statusFlag=" << acquisitionState);
+                                    DEBUG(2, "Fixed/Dither mode loop: activeScan=" << receivedActScan << ", imageIndex=" << receivedIndex << ", statusFlag=" << acquisitionState);
                                 }
 
                                 if (receivedIndex < currentIndex) {
@@ -467,13 +469,32 @@ void ADMBAnalyser::ADMBAnalyserTask()
                                     // TO DO: Check whether it could also happen in sweep mode?
                                     if (receivedIndex > currentIndex) {
                                         DEBUG(0, "ERROR: the image index received from Labview is somehow above what is expected.");
-                                        int skip = receivedIndex - currentIndex;
-                                        DEBUG(1, "Missing " << skip << " frame(s) at index " << currentIndex << " in " << mode << " mode.");
+                                        
+                                        // Try to overcome bug where last index from previous scan is received before first expected index
+                                        if (currentIndex == 0) {
+                                            DEBUG(0, "Ignoring Labview image with index " << receivedIndex << " as probably last scan's frame!");
+                                            continue;
+                                        }
+                                        else if ((currentIndex + 1) % numSteps == 0)  // last frame of the scan
+                                        {
+                                            DEBUG(0, "Labview scan failed on last image of scan " << currentScanNumber << " by returning wrong index.")
+                                            if (receivedIndex == (lastIndex + numSteps)) {
+                                                DEBUG(0, "Received index " << receivedIndex << " from Labview, expected " << currentIndex);
+                                                DEBUG(0, "Labview bug where frame index is shifted by an entire scan of " << numSteps << " frames.");
+                                            }
+                                            nextIndex = currentIndex + 1;
+                                            receivedIndex = currentIndex;
+                                        }
+                                        
+                                        else {
+                                            int skip = receivedIndex - currentIndex;
+                                            DEBUG(0, "Missing " << skip << " frame(s) at index " << currentIndex << " in " << mode << " mode.");
 
-                                        // Correct expected index for next frame.
-                                        currentIndex = receivedIndex;
-                                        nextIndex = receivedIndex + 1;
-                                        if (mode != "Swept") { currentScanNumber = receivedIndex; }
+                                            // Correct expected index for next frame.
+                                            currentIndex = receivedIndex;
+                                            nextIndex = receivedIndex + 1;
+                                            if (mode != "Swept") { currentScanNumber = receivedIndex; }
+                                        }
                                     }
 
                                     // Case we're interested in, i.e. (receivedIndex == currentIndex)
@@ -638,9 +659,9 @@ void ADMBAnalyser::ADMBAnalyserLiveDataTask()
         if (connected) {
             status = asynLiveDataRead();
             if (!status){
-                DEBUG(2, "Live image data read was successful.");
+                DEBUG(3, "Live image data read was successful.");
             } else {
-                DEBUG(2, "Live image data read failed.");
+                DEBUG(3, "Live image data read failed.");
                 epicsThreadSleep(0.1);
             }
         } else {
@@ -1393,8 +1414,8 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 
         sprintf(sendString, "%s", command);
         std::string sstr(sendString);
-        if (sstr.find(std::string("{\"cmd\":\"GET\""))) {
-            DEBUG(1, "Writing: " << sendString);
+        if (sstr.find(std::string("{\"cmd\":\"GET\"")) != std::string::npos) {
+            DEBUG(1, "Message sent to Labview: " << sendString);
         }
 
         status = pasynOctetSyncIO->writeRead(portUser_ ,
@@ -1404,8 +1425,8 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
             &nwrite, &nread, &eomReason );
         replyArray[nread]='\0';
 
-        if (sstr.find(std::string("{\"cmd\":\"GET\""))) {
-            DEBUG(1, "Reply: " << replyArray);
+        if (sstr.find(std::string("{\"cmd\":\"GET\"")) != std::string::npos) {
+            DEBUG(1, "Response received from Labview: " << replyArray);
         }
 
         status |= tryWriteReadCommand(*jg, replyArray);
@@ -1433,6 +1454,7 @@ asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[
         return asynError;
     }
     else if (jg.currentReplyIndex() == jg.currentCommandIndex()) {
+        DEBUG(4, "Reply index matches current command index: " << jg.currentReplyIndex());
         asynStatus status = doJsonCommand(jg);
         if (!status){
             // Check for error response
@@ -1477,8 +1499,9 @@ asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
         }
     }
     else {
+        DEBUG(3, "Received Json Command: " << jg.cmd);
         if (jg.rpnse == OK) {
-            DEBUG(2, "Importing " << jg.returnVariables.size() << " variables");
+            DEBUG(2, "Importing " << jg.returnVariables.size() << " variables from json document.");
             status = updateParameters();
         }
     }
@@ -1837,6 +1860,7 @@ asynStatus ADMBAnalyser::getAll()
     char cmd[EA_MAX_STRING];
     sprintf(cmd, jsonOut.c_str() );
     status = asynWriteRead(cmd, EA_MAX_STRING);
+    // jg->printJson();
     
     return status;
 }
@@ -1848,6 +1872,7 @@ asynStatus ADMBAnalyser::updateParameters()
 
     asynStatus status = asynSuccess;
     bool updateImageSize = false;
+    DEBUG(2, "Updating " << jg->returnVariables.size() << " parameter map variables with their latest values");
 
     for (std::vector<EAVariable*>::iterator varIt=jg->returnVariables.begin(); varIt<jg->returnVariables.end(); varIt++) {  
         EAVariable *newParam = *varIt;
@@ -1858,9 +1883,11 @@ asynStatus ADMBAnalyser::updateParameters()
             switch(newParam->getType()) {
                 case EAVariable::EATypeDouble :
                     setDoubleParam(varIndex, newParam->getDoubleValue());
+                    DEBUG(4, "Double Parameter '" << newParam->name << "' has been updated to value " << newParam->getDoubleValue())
                     break;
                 case EAVariable::EATypeInteger :
                     setIntegerParam(varIndex, newParam->getIntValue());
+                    DEBUG(4, "Int Parameter '" << newParam->name << "' has been updated to value " << newParam->getIntValue())
                     if (newParam->name == "frames") {
                         double exp_time = ((double)newParam->getIntValue())/1000.0;
                         setDoubleParam(ADAcquireTime, exp_time);
@@ -1880,9 +1907,11 @@ asynStatus ADMBAnalyser::updateParameters()
                     break;
                 case EAVariable::EATypeString :
                     setStringParam(varIndex, newParam->getStringValue());
+                    DEBUG(4, "String Parameter '" << newParam->name << "' has been updated to value " << newParam->getStringValue())
                     break;
                 case EAVariable::EATypeEnum :      
                     setIntegerParam(varIndex, newParam->getIntValue());
+                    DEBUG(4, "Enum Parameter '" << newParam->name << "' has been updated to value " << newParam->getIntValue())
                     break;
                 default:
                     DEBUG(0, "WARNING: param type not recognised (" << newParam->name << ")");
@@ -1904,7 +1933,7 @@ int ADMBAnalyser::getParamIndex(std::string paramName)
 {
     DEBUG(5, "ADMBAnalyser::getParamIndex(std::string) has been called.");
 
-    DEBUG(3, "Getting index associated with parameter '" << paramName << "'");
+    DEBUG(4, "Getting index associated with parameter '" << paramName << "'");
     std::map<int, EAVariable*>::iterator it = paramMap.begin();
     while (it != paramMap.end()){
         if(it->second->name == paramName) {
@@ -1924,9 +1953,6 @@ void ADMBAnalyser::createEAParams()
     DEBUG(0, "Creating MBS EA parameters...");
 
     std::vector<std::string> vec_AcqMode;
-    vec_AcqMode.push_back("Fixed");
-    vec_AcqMode.push_back("Swept");
-    vec_AcqMode.push_back("Dither");
     EAVariable *v_AcqMode = new EAEnum("acqMode", 0, vec_AcqMode);
     createEAParam(AcqMode, *v_AcqMode);
     EAVariable *v_CenterKE = new EADouble("centreKe", 0.0,  -10000.0, 10000.0);
@@ -1944,25 +1970,11 @@ void ADMBAnalyser::createEAParams()
     EAVariable *v_NoSteps = new EAInt("numSteps", 0, 0, 500);
     createEAParam(NumSteps, *v_NoSteps);
     std::vector<std::string> vec_LensMode;
-    vec_LensMode.push_back("L4Ang0d6");
-    vec_LensMode.push_back("L4Ang0d8");
-    vec_LensMode.push_back("L4Ang1d6");
-    vec_LensMode.push_back("L4Ang3d9");
-    vec_LensMode.push_back("L4Spat5");
     EAVariable *v_LensMode = new EAEnum("lensMode", 0, vec_LensMode);
     createEAParam(LensMode, *v_LensMode);
     EAVariable *v_NameString = new EAString("nameString", "");
     createEAParam(NameString, *v_NameString);
     std::vector<std::string> vec_PassEnergy;
-    vec_PassEnergy.push_back("PE001");
-    vec_PassEnergy.push_back("PE002");
-    vec_PassEnergy.push_back("PE005");
-    vec_PassEnergy.push_back("PE010");
-    vec_PassEnergy.push_back("PE020");
-    vec_PassEnergy.push_back("PE030");
-    vec_PassEnergy.push_back("PE050");
-    vec_PassEnergy.push_back("PE100");
-    vec_PassEnergy.push_back("PE200");
     EAVariable *v_PassEnergy = new EAEnum("passEnergy", 0, vec_PassEnergy);
     createEAParam(PassEnergy, *v_PassEnergy);
     std::vector<std::string> vec_Presentation;
@@ -2125,10 +2137,11 @@ int ADMBAnalyser::setEAParam(int index, T1 v)
     
     std::map<int,EAVariable*>::iterator it = paramMap.find(index);
     if(it != paramMap.end()) {
-        DEBUG(1, "Setting EA Param, index = "<<index<<", value = "<<v);
+        std::string name = (*paramMap[index]).name;
+        DEBUG(1, "Setting EA Param, name = " << name << ", index = "<< index <<", value = "<< v);
         rv = paramMap[index]->setValue(v);
     }
-    else {DEBUG(1, "Param, index "<<index<<" not in parameter map.");}
+    else { DEBUG(1, "Param, index " << index << " not in parameter map."); }
     return rv;
 }
 
@@ -2137,8 +2150,14 @@ template <class T1>
 int ADMBAnalyser::setEAParam(std::string index, T1 v)
 {
     int rv = 0;
-    std::map<int,EAVariable*>::iterator it = paramMap.find(getParamIndex(index));
-    if( (it != paramMap.end()) && (getParamIndex(index) != -1) ) {rv = paramMap[getParamIndex(index)]->setValue(v);}
+    int idx = getParamIndex(index);
+    std::map<int,EAVariable*>::iterator it = paramMap.find(idx);
+    if( (it != paramMap.end()) && (idx != -1) ) {
+        std::string name = (*paramMap[idx]).name;
+        DEBUG(1, "Setting EAParam " << index << ", name = " << name << ", index = "<< idx <<", value = "<< v);
+        rv = paramMap[idx]->setValue(v);
+    }
+    else { DEBUG(1, "Param '" << index << "' not in parameter map."); }
     return rv;
 }
 
@@ -2290,6 +2309,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         }
     }
     else if (varIndex == ADReadStatus) {
+        DEBUG(4, "Querying ADReadStatus...");
         status = readStatus();
     }
     else if (varIndex == ADMBAnalyserPauseAcq_) {
@@ -2515,7 +2535,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     }
 
     callParamCallbacks();
-    DEBUG(2, "WriteInt32 completed");
+    DEBUG(3, "WriteInt32 completed for parameter " << reasonName);
 
     return status;
 }
@@ -2819,11 +2839,11 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
 }
 
 
-// asynStatus writeEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements)
-// {
-//     asynStatus status = asynSuccess;
-//     return status;
-// }
+asynStatus writeEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements)
+{
+    asynStatus status = asynSuccess;
+    return status;
+}
 
 
 asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements, size_t *nIn)
@@ -3000,7 +3020,7 @@ asynStatus ADMBAnalyser::startAcquisition()
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->startAcq(jg->currentCommandIndex()+1));
     sprintf(cmd, jsonOut.c_str() );
-    DEBUG(1, "Start Acquisition Command: " << cmd);
+    DEBUG(3, "Start Acquisition Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
     return status;
@@ -3018,7 +3038,7 @@ asynStatus ADMBAnalyser::stopAcquisition()
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->stopAcq(jg->currentCommandIndex() + 1));
     sprintf(cmd, jsonOut.c_str());
-    DEBUG(1, "Stop Acquisition Command: " << cmd);
+    DEBUG(3, "Stop Acquisition Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
     setIntegerParam(ADStatus, ADStatusIdle);
@@ -3043,7 +3063,7 @@ asynStatus ADMBAnalyser::getAcquisitionStats()
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->getAcqStats(jg->currentCommandIndex()+1));
     sprintf(cmd, jsonOut.c_str() );
-    DEBUG(1, "Get Acquisition Status Command: " << cmd);
+    DEBUG(3, "Get Acquisition Status Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
     return status;
@@ -3061,7 +3081,7 @@ asynStatus ADMBAnalyser::getAcquisitionImage()
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->getImg(jg->currentCommandIndex()+1));
     sprintf(cmd, jsonOut.c_str() );
-    DEBUG(1, "Get Image Acquisition Command: " << cmd);
+    DEBUG(3, "Get Image Acquisition Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
     return status;
@@ -3079,7 +3099,7 @@ asynStatus ADMBAnalyser::detectorOff()
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->detectorOff(jg->currentCommandIndex()+1));
     sprintf(cmd, jsonOut.c_str() );
-    DEBUG(1, "Detector Off Command: " << cmd);
+    DEBUG(3, "Detector Off Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
     return status;
@@ -3130,7 +3150,7 @@ asynStatus ADMBAnalyser::pushParam(EAVariable *ea)
     v.push_back(ea);
     std::string jsonOut(jg->put(v));
     sprintf(cmd, jsonOut.c_str() );
-    DEBUG(1, "Pushing EA Parameter command: " << cmd);
+    DEBUG(3, "Pushing EA Parameter command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
     return status;

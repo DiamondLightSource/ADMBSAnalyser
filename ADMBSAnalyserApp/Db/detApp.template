@@ -240,30 +240,30 @@ record(longout, "$(P)$(R)Frames")
   field(VAL,  "100")
 }
 
-
-# Select lens mode
+# Select acquisition mode (fixed, dither, swept)
 record(mbbo, "$(P)$(R)AcqMode") 
 {
-  field(DESC, "Lens Mode")
+  field(DESC, "Acquisition Mode")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)AcqMode")
   field(VAL,  "0")  
 }
 
-# Report back current lens mode
+# Report back current acquisition mode
 record(mbbi, "$(P)$(R)AcqMode_RBV") 
 {
-  field(DESC, "Lens Mode Readback")
+  field(DESC, "Acquisition Mode Readback")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)AcqMode")
   field(SCAN, "I/O Intr")
 }
 
+# Select lens mode
 record(mbbo, "$(P)$(R)LensMode") 
 {
   field(DESC, "LensMode")
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)LENSMODE")
+  field(OUT,  "@asyn($(PORT) 0)LensMode")
   field(VAL,  "0")  
 }
 
@@ -272,7 +272,7 @@ record(mbbi, "$(P)$(R)LensMode_RBV")
 {
   field(DESC, "LensMode Readback")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)LENSMODE")
+  field(INP,  "@asyn($(PORT) 0)LensMode")
   field(SCAN, "I/O Intr")
 }
 
