@@ -465,10 +465,10 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
                                 else {
 
-                                    // This may happen in the fixed/dither mode at high acquistition rates (<=0.1s).
-                                    // TO DO: Check whether it could also happen in sweep mode?
+                                    // This may happen in the fixed/dither/swept mode, often at high acquisition rates (<=0.1s).
                                     if (receivedIndex > currentIndex) {
                                         DEBUG(0, "ERROR: the image index received from Labview is somehow above what is expected.");
+                                        DEBUG(0, "Received index " << receivedIndex << " from Labview, expected index " << currentIndex);
                                         
                                         // Try to overcome bug where last index from previous scan is received before first expected index
                                         if (currentIndex == 0) {
@@ -479,7 +479,6 @@ void ADMBAnalyser::ADMBAnalyserTask()
                                         {
                                             DEBUG(0, "Labview scan failed on last image of scan " << currentScanNumber << " by returning wrong index.")
                                             if (receivedIndex == (lastIndex + numSteps)) {
-                                                DEBUG(0, "Received index " << receivedIndex << " from Labview, expected " << currentIndex);
                                                 DEBUG(0, "Labview bug where frame index is shifted by an entire scan of " << numSteps << " frames.");
                                             }
                                             nextIndex = currentIndex + 1;

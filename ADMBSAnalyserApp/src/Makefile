@@ -3,7 +3,7 @@ TOP=../..
 include $(TOP)/configure/CONFIG
 #----------------------------------------
 
-# # Additional debug flags
+# Additional debug flags
 # USR_CXXFLAGS += -g -rdynamic -std=c++11
 
 # Build the LIBRARY

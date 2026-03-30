@@ -2,5 +2,5 @@
 SUPPORT=/dls_sw/prod/R3.14.12.7/support
 
 ASYN=$(SUPPORT)/asyn/4-41dls2
-ADCORE=$(SUPPORT)/ADCore/3-13dls1
+ADCORE=$(SUPPORT)/ADCore/3-14dls1
 
