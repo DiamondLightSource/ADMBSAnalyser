@@ -75,6 +75,7 @@ struct DataFrame {
         Timeout,         ///< No bytes arrived (keep polling)
         PartialHeader,   ///< Incomplete 44-byte header
         InvalidMarker,   ///< Header marker was not 0xF0F0
+        InvalidBodyLength, ///< A body length was negative, implausibly large, or didn't match width*height*4
         BodyReadError    ///< Could not read pixel body
     };
     Status status       = Timeout;
@@ -112,6 +113,7 @@ struct LiveFrame {
         Timeout,         ///< No bytes arrived
         PartialHeader,   ///< Incomplete 44-byte header
         InvalidMarker,   ///< Header marker was not 0xF0F0
+        InvalidBodyLength, ///< Body length was negative, implausibly large, or didn't match width*height*4
         BodyReadError    ///< Could not read pixel body
     };
     Status status  = Timeout;

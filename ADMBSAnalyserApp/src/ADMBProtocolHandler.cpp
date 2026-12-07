@@ -111,7 +111,13 @@ asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[
         return asynError;
     }
 
-    if ((jg.currentReplyIndex() != jg.currentCommandIndex()) && (jg.currentReplyIndex() != 0)) {
+    // A reply id of 0 is a legitimate value, not just the "no reply yet" default, so
+    // it must not be exempted from the out-of-order check on every single reply --
+    // only on the very first one, before any sequence has been established.
+    bool firstReply = !firstReplySeen_;
+    firstReplySeen_ = true;
+
+    if ((jg.currentReplyIndex() != jg.currentCommandIndex()) && !firstReply) {
         DEBUG(0, "ERROR: Received out of order reply. Sent #" << jg.currentCommandIndex() << ", received #" << jg.currentReplyIndex());
         doJsonCommand(jg);
         return asynError;
@@ -204,6 +210,7 @@ asynStatus ADMBAnalyser::flushLiveData()
         liveDataTransport_->read(buf.data(), RETURN_BUFFER_DATA, 0, &nread);
         if (nread > 0) {
             DEBUG(2, "Live image channel flushed " << nread << " bytes");
+            epicsThreadSleep(0.01);
         }
     }
 
@@ -278,6 +285,13 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *received
     }
     if (frame.status == DataFrame::InvalidMarker) {
         DEBUG(0, "Corruption in data messages: incorrect header marker (expected 0xF0F0).");
+        this->flushData();
+        return asynError;
+    }
+    if (frame.status == DataFrame::InvalidBodyLength) {
+        // The length field itself is corrupt/untrustworthy, so there is no way to know
+        // how many bytes to drain to resynchronise -- same recovery as InvalidMarker.
+        DEBUG(0, "Corruption in data messages: invalid body length in frame header.");
         this->flushData();
         return asynError;
     }
@@ -356,6 +370,14 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
             return asynTimeout;
         case LiveFrame::InvalidMarker:
             DEBUG(0, "Corruption in live data messages: incorrect header marker (expected 0xF0F0).");
+            this->lock();
+            getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
+            this->unlock();
+            if (connected) { this->flushLiveData(); }
+            return asynError;
+        case LiveFrame::InvalidBodyLength:
+            // Length field itself is corrupt/untrustworthy -- same recovery as InvalidMarker.
+            DEBUG(0, "Corruption in live data messages: invalid body length in frame header.");
             this->lock();
             getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
             this->unlock();

@@ -44,6 +44,11 @@ public:
     /** Number of bytes still queued for reading. */
     size_t queueSize() const { return readQueue_.size(); }
 
+    /** Cap how many bytes a single read() call returns, regardless of maxBytes or
+     *  how much is queued -- simulates a TCP stream delivering data fragmented
+     *  across multiple reads. 0 (the default) means no cap. */
+    void setMaxBytesPerRead(size_t n) { maxBytesPerRead_ = n; }
+
     // --- ITransport ---
 
     virtual TransportStatus read(char *buf, size_t maxBytes, double /*timeout*/,
@@ -58,7 +63,8 @@ public:
             *nread = 0;
             return TransportTimeout;
         }
-        size_t n = std::min(maxBytes, readQueue_.size());
+        size_t cap = (maxBytesPerRead_ > 0) ? std::min(maxBytes, maxBytesPerRead_) : maxBytes;
+        size_t n = std::min(cap, readQueue_.size());
         for (size_t i = 0; i < n; i++) {
             buf[i] = readQueue_.front();
             readQueue_.pop_front();
@@ -87,6 +93,7 @@ private:
     std::deque<char> readQueue_;
     std::string      lastWritten_;
     bool             nextReadError_ = false;
+    size_t           maxBytesPerRead_ = 0;
 };
 
 #endif /* MOCK_TRANSPORT_H */

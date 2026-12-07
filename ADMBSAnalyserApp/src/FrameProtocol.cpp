@@ -31,8 +31,10 @@ void setFrameProtocolDebugLevel(int level)
 #define FP_DEBUG(level, fmt, ...) do { \
     if (g_debugLevel >= (level)) { \
         std::time_t fp_now = std::time(nullptr); \
+        struct tm fp_tm; \
+        localtime_r(&fp_now, &fp_tm); \
         char fp_ts[20]; \
-        std::strftime(fp_ts, sizeof(fp_ts), "%Y-%m-%d %H:%M:%S", std::localtime(&fp_now)); \
+        std::strftime(fp_ts, sizeof(fp_ts), "%Y-%m-%d %H:%M:%S", &fp_tm); \
         fprintf(stderr, "%s " fmt "\n", fp_ts, ##__VA_ARGS__); \
     } \
 } while (0)
@@ -108,20 +110,34 @@ static DataFrame::Status readOneHeader(ITransport &transport, double timeout,
                                        const char *context, RawHeader &outHeader)
 {
     std::vector<char> hdrBuf(DATA_HEADER_BYTES, 0);
-    size_t nread = 0;
+    size_t total = 0;
 
-    TransportStatus s = transport.read(hdrBuf.data(), DATA_HEADER_BYTES, timeout, &nread);
-
-    if (nread > 0) {
-        dumpRawBuffer(context, hdrBuf.data(), nread);
+    // Accumulate across multiple read() calls instead of giving up on the first short
+    // read: a slow or fragmented TCP stream can legitimately deliver the 44-byte header
+    // split across several reads, and discarding a partial read desynchronises the
+    // stream (the remaining bytes of this header get misparsed as the start of the next
+    // one). Bounded retry count, each using the same per-call timeout budget.
+    static const int maxPartialRetries = 5;
+    for (int attempt = 0; attempt <= maxPartialRetries && total < DATA_HEADER_BYTES; ++attempt) {
+        size_t nread = 0;
+        TransportStatus s = transport.read(hdrBuf.data() + total, DATA_HEADER_BYTES - total,
+                                           timeout, &nread);
+        if (nread > 0) {
+            dumpRawBuffer(context, hdrBuf.data() + total, nread);
+            total += nread;
+            continue;
+        }
+        if (total == 0) {
+            // Nothing at all arrived on the very first attempt -- normal "not ready yet"
+            // polling condition, not a partial read.
+            FP_DEBUG(2, "%s: read timed out (0 bytes, transport status=%d)", context, (int)s);
+            return (s == TransportTimeout) ? DataFrame::Timeout : DataFrame::PartialHeader;
+        }
+        break;  // had some bytes already, but nothing more arrived this attempt
     }
 
-    if (nread == 0) {
-        FP_DEBUG(2, "%s: read timed out (0 bytes, transport status=%d)", context, (int)s);
-        return (s == TransportTimeout) ? DataFrame::Timeout : DataFrame::PartialHeader;
-    }
-    if (nread != DATA_HEADER_BYTES) {
-        FP_DEBUG(1, "%s: partial header, got %zu/%zu bytes", context, nread, DATA_HEADER_BYTES);
+    if (total != DATA_HEADER_BYTES) {
+        FP_DEBUG(1, "%s: partial header, got %zu/%zu bytes", context, total, DATA_HEADER_BYTES);
         return DataFrame::PartialHeader;
     }
 
@@ -195,6 +211,33 @@ static bool readBody(ITransport &transport, int n, double timeout,
     return (nread == (size_t)n);
 }
 
+// Generous upper bound on a single image body; real frames are a few MB at most.
+// Guards against a corrupt/adversarial length field triggering a huge allocation.
+static const int MAX_PLAUSIBLE_BODY_BYTES = 64 * 1024 * 1024;
+static const int BYTES_PER_PIXEL = 4;  // wire format: big-endian Int32 pixels
+
+// Validate a body length before trusting it enough to read/allocate that many bytes.
+// Rejects negative or implausibly large lengths outright, and (when dimensions are
+// non-zero) cross-checks against width*height*BYTES_PER_PIXEL so a corrupted length
+// field that happens to be positive and small is still caught.
+static bool validateBodyLength(int len, int width, int height, const char *label)
+{
+    if (len < 0 || len > MAX_PLAUSIBLE_BODY_BYTES) {
+        FP_DEBUG(0, "%s: implausible body length %d (negative or over %d bytes), treating as corrupt",
+                 label, len, MAX_PLAUSIBLE_BODY_BYTES);
+        return false;
+    }
+    if (len > 0 && width > 0 && height > 0) {
+        long long expected = (long long)width * height * BYTES_PER_PIXEL;
+        if ((long long)len != expected) {
+            FP_DEBUG(0, "%s: body length %d does not match declared dimensions %dx%d (expected %lld bytes)",
+                     label, len, width, height, expected);
+            return false;
+        }
+    }
+    return true;
+}
+
 // Build a DataFrame from a parsed header and two pixel bodies.
 static DataFrame makeDataFrame(const RawHeader &h,
                                 std::vector<char> pixels1,
@@ -219,6 +262,11 @@ static DataFrame makeDataFrame(const RawHeader &h,
 static DataFrame readFrameBodies(ITransport &transport, const RawHeader &h, double bodyTimeout)
 {
     DataFrame result;
+    if (!validateBodyLength(h.len1, h.width1, h.height1, "readDataFrame: image1") ||
+        !validateBodyLength(h.len2, h.width2, h.height2, "readDataFrame: image2")) {
+        result.status = DataFrame::InvalidBodyLength;
+        return result;
+    }
     std::vector<char> p1, p2;
     if (!readBody(transport, h.len1, bodyTimeout, p1)) {
         FP_DEBUG(1, "readDataFrame: body1 read failed (expected %d bytes)", h.len1);
@@ -240,6 +288,15 @@ static DataFrame readFrameBodies(ITransport &transport, const RawHeader &h, doub
 // Read one full data frame (header + bodies), resolving zero-dim placeholders.
 // Does not know about msgId correlation -- readDataFrame() below wraps this to
 // discard stale (already-superseded) frames and try again.
+//
+// Note: an earlier version of this function checked msgId right after the header
+// and skipped the body read entirely for a stale frame, to avoid the cost of
+// reading a frame that would just be discarded. That is unsafe on a stream
+// transport (TCP): the body bytes are still sitting in the stream and *must* be
+// consumed to keep the next header read aligned -- skipping them desynchronises
+// every subsequent read (confirmed by test_Data_StaleMsgIdDiscardedUntilMatch
+// failing when this was tried). The full read-then-check-msgId approach below is
+// therefore necessary, not merely cautious.
 static DataFrame readOneDataFrame(ITransport &transport,
                                   double headerTimeout,
                                   double bodyTimeout,
@@ -350,6 +407,11 @@ LiveFrame readLiveFrame(ITransport &transport, double timeout)
     result.width    = h.width1;
     result.height   = h.height1;
     int len         = h.len1;
+
+    if (!validateBodyLength(len, result.width, result.height, "readLiveFrame: image")) {
+        result.status = LiveFrame::InvalidBodyLength;
+        return result;
+    }
 
     if (len > 0) {
         result.pixels.resize((size_t)len, 0);

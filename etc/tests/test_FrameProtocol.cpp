@@ -368,8 +368,8 @@ static void test_Data_BodyReadError_Body2()
 {
     const char *testName = __func__;
     MockTransport t;
-    // Header says body2 = 80 bytes, but we only queue 40
-    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 0, 4, 4, 64, 4, 4, 80));
+    // Header says body2 = 80 bytes (consistent with 4x5 Int32 pixels), but we only queue 40
+    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 0, 4, 4, 64, 4, 5, 80));
     t.queueBytes(makeBody(64, '\xAA'));  // body1 complete
     t.queueBytes(makeBody(40, '\xBB')); // body2 truncated
 
@@ -519,6 +519,18 @@ static void test_Live_LargeBody()
     CHECK(t.queueSize() == 0);
 }
 
+static void test_Live_NegativeLenRejected()
+{
+    // Phase 9 items 9.1/9.2 apply equally to the live channel.
+    const char *testName = __func__;
+    MockTransport t;
+    t.queueBytes(makeLiveHeader(1, 0, 0, -5));
+
+    LiveFrame f = readLiveFrame(t);
+
+    CHECK(f.status == LiveFrame::InvalidBodyLength);
+}
+
 // ============================================================================
 // MockTransport self-tests
 // ============================================================================
@@ -626,9 +638,10 @@ static void test_Data_OKOnlyBody2()
     CHECK(t.queueSize()         == 0);
 }
 
-static void test_Data_NegativeLen1TreatedAsZeroBody()
+static void test_Data_NegativeLen1RejectedAsInvalid()
 {
-    // Negative len values should be treated as zero-length (readBody n<=0 path).
+    // Phase 9 item 9.1: a negative length must be rejected as corrupt, not silently
+    // treated as a valid zero-length body (the previous, buggy behaviour).
     const char *testName = __func__;
     MockTransport t;
     t.queueBytes(makeDataHeader(0xF0F0, 3, 1, 0, 0, 0, -1, 2, 2, 16));
@@ -636,17 +649,44 @@ static void test_Data_NegativeLen1TreatedAsZeroBody()
 
     DataFrame f = readDataFrame(t);
 
-    CHECK(f.status              == DataFrame::OK);
-    CHECK(f.pixels1.empty());   // negative len treated as zero
-    CHECK((int)f.pixels2.size() == 16);
+    CHECK(f.status == DataFrame::InvalidBodyLength);
+}
+
+static void test_Data_ImplausiblyLargeLenRejected()
+{
+    // Phase 9 item 9.1: a length far beyond any real frame must be rejected
+    // outright rather than attempting to read/allocate that many bytes.
+    const char *testName = __func__;
+    MockTransport t;
+    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 0, 0, 0, 200000000, 0, 0, 0));
+
+    DataFrame f = readDataFrame(t);
+
+    CHECK(f.status == DataFrame::InvalidBodyLength);
+}
+
+static void test_Data_LengthMismatchedWithDimensionsRejected()
+{
+    // Phase 9 item 9.2: a positive, plausible length that doesn't match
+    // width*height*4 must still be rejected (e.g. a corrupted length field
+    // that happens to decode to a small positive number).
+    const char *testName = __func__;
+    MockTransport t;
+    // 4x4 Int32 pixels should be 64 bytes, not 60.
+    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 0, 4, 4, 60, 0, 0, 0));
+    t.queueBytes(makeBody(60, '\xCC'));
+
+    DataFrame f = readDataFrame(t);
+
+    CHECK(f.status == DataFrame::InvalidBodyLength);
 }
 
 static void test_Data_LargeBody()
 {
     const char *testName = __func__;
-    const int len = 4096;
+    const int len = 4096;  // 32x32 Int32 pixels
     MockTransport t;
-    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 1, 64, 64, len, 64, 64, len));
+    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 1, 32, 32, len, 32, 32, len));
     t.queueBytes(makeBody(len, '\x01'));
     t.queueBytes(makeBody(len, '\x02'));
 
@@ -656,6 +696,26 @@ static void test_Data_LargeBody()
     CHECK((int)f.pixels1.size() == len);
     CHECK((int)f.pixels2.size() == len);
     CHECK(t.queueSize()         == 0);
+}
+
+static void test_Data_FragmentedHeaderAccumulated()
+{
+    // Phase 9 item 9.3: a 44-byte header delivered across several short reads
+    // (simulating TCP fragmentation) must still be parsed correctly, not
+    // discarded as PartialHeader on the first short read. The body (8 bytes,
+    // 2x1 Int32 pixels) is kept within the same per-read cap since readBody()
+    // itself does not retry/accumulate -- only the header does (9.3's scope).
+    const char *testName = __func__;
+    MockTransport t;
+    t.setMaxBytesPerRead(10);  // forces the 44-byte header across 5 reads
+    t.queueBytes(makeDataHeader(0xF0F0, 7, 3, 0, 2, 1, 8, 0, 0, 0));
+    t.queueBytes(makeBody(8, '\x42'));
+
+    DataFrame f = readDataFrame(t);
+
+    CHECK(f.status             == DataFrame::OK);
+    CHECK(f.index              == 7);
+    CHECK((int)f.pixels1.size() == 8);
 }
 
 static void test_Data_TransportErrorGivesPartialHeader()
@@ -732,6 +792,7 @@ int main()
     test_Live_InvalidMarker();
     test_Live_BodyReadError();
     test_Live_LargeBody();
+    test_Live_NegativeLenRejected();
 
     // MockTransport self-tests
     test_Mock_FlushClearsQueue();
@@ -745,7 +806,10 @@ int main()
 
     // Additional Data tests
     test_Data_OKOnlyBody2();
-    test_Data_NegativeLen1TreatedAsZeroBody();
+    test_Data_NegativeLen1RejectedAsInvalid();
+    test_Data_ImplausiblyLargeLenRejected();
+    test_Data_LengthMismatchedWithDimensionsRejected();
+    test_Data_FragmentedHeaderAccumulated();
     test_Data_LargeBody();
     test_Data_TransportErrorGivesPartialHeader();
     test_Data_PartialFollowUpContinues();

@@ -106,6 +106,17 @@ asynStatus ADMBAnalyser::connect()
 
     int status = 0;
 
+    // Characterised, not fixed: neither this call nor pasynCommonSyncIO->connect() below
+    // bounds the time the initial TCP connect() can take. Confirmed by reading asyn's
+    // drvAsynIPPort.c: the socket connect() syscall is made directly, with no select()/poll()
+    // wrapper and no non-blocking-with-timeout handling -- pasynUser->timeout (and the
+    // waitConnect(0.5) calls below) only bound *subsequent* reads/writes, not this initial
+    // connect. If the LabVIEW host is routable but unresponsive (as opposed to actively
+    // refusing the connection), this call can block the calling thread for the OS's default
+    // TCP connect timeout (commonly tens of seconds to a few minutes on Linux), not 0.5s.
+    // A real fix would require either patching the vendored asyn module (out of scope for
+    // this driver) or a bounded-connect wrapper (e.g. a watchdog thread) -- not attempted
+    // speculatively here.
     // Connect our Asyn user to the low level port that is a parameter to this constructor
     status = asynPortConnect(driverPort_, 0, &portUser_, "\r\n", "\r\n");
 

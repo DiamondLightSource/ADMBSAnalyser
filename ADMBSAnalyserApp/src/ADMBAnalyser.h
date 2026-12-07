@@ -185,6 +185,11 @@ private:
     int                             lastAcqStatsMsgId_;
     int                             lastImgMsgId_;
 
+    // Whether tryWriteReadCommand() has processed at least one reply yet. A reply
+    // id of 0 is a legitimate value (e.g. after a LabVIEW-side restart resets its
+    // own id counter), so it must not double as a "no reply seen yet" sentinel.
+    bool                            firstReplySeen_;
+
     epicsTimeStamp                  acquireStart_;
     epicsTimeStamp                  scanStart_;
     epicsTimeStamp                  scanCurrent_;

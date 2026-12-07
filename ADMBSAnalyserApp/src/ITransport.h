@@ -15,10 +15,20 @@
 // Status codes that mirror the relevant asynStatus enum values.
 // Defined here independently so ITransport (and FrameProtocol) can be
 // used without including asynDriver.h.
+//
+// Known limitation: TransportError collapses every non-timeout asyn failure
+// (lost connection, bad port, I/O error, ...) into one value. Callers cannot
+// distinguish "the connection dropped" from "a configuration/driver error" from
+// this status alone. Widening this enum would require updating every switch/if
+// over TransportStatus in this driver plus MockTransport in etc/tests, for a
+// benefit that is marginal while the only two real callers (FrameProtocol.cpp
+// and ADMBProtocolHandler.cpp) already treat all such errors the same way
+// (flush and/or reconnect) -- left as a documented limitation rather than
+// widened speculatively.
 enum TransportStatus {
     TransportSuccess  = 0,   // maps to asynSuccess
     TransportTimeout  = 1,   // maps to asynTimeout
-    TransportError    = 3    // maps to asynError
+    TransportError    = 3    // maps to asynError (and everything else)
 };
 
 class ITransport {

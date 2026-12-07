@@ -3,9 +3,17 @@
 // Production implementation of ITransport wrapping pasynOctetSyncIO.
 // Thin delegation: every method converts between asynStatus and TransportStatus.
 
+#include <cassert>
+#include <iostream>  // the DEBUG() macro pulled in via ADMBAnalyser.h uses std::cout
 #include "AsynTransport.h"
+#include "ADMBAnalyser.h"  // DEBUG() macro only; this file is never compiled into etc/tests
 
-AsynTransport::AsynTransport(asynUser *pUser) : pUser_(pUser) {}
+AsynTransport::AsynTransport(asynUser *pUser) : pUser_(pUser)
+{
+    // pUser must already be connected by the caller (see header); fail fast here
+    // rather than crash later on the first read()/writeRead() against a null pointer.
+    assert(pUser_ != nullptr);
+}
 
 TransportStatus AsynTransport::read(char *buf, size_t maxBytes, double timeout,
                                     size_t *nread)
@@ -13,6 +21,9 @@ TransportStatus AsynTransport::read(char *buf, size_t maxBytes, double timeout,
     int eomReason = 0;
     asynStatus s = pasynOctetSyncIO->read(pUser_, buf, maxBytes, timeout,
                                           nread, &eomReason);
+    if (eomReason != 0) {
+        DEBUG(3, "AsynTransport::read: eomReason=" << eomReason);
+    }
     return fromAsyn(s);
 }
 
@@ -27,6 +38,9 @@ TransportStatus AsynTransport::writeRead(const char *cmd, size_t cmdLen,
                                                reply, replySize,
                                                timeout,
                                                nwrite, nread, &eomReason);
+    if (eomReason != 0) {
+        DEBUG(3, "AsynTransport::writeRead: eomReason=" << eomReason);
+    }
     return fromAsyn(s);
 }
 

@@ -85,6 +85,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     totStepsSeeded_ = false;
     lastAcqStatsMsgId_ = -1;
     lastImgMsgId_ = -1;
+    firstReplySeen_ = false;
 
     portUser_  = NULL;
     portDataUser_ = NULL;
