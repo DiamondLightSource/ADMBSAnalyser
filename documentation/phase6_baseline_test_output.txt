@@ -1,0 +1,112 @@
+ADMBSAnalyser — Phase 6 baseline (REFACTORING_PLAN.md)
+Captured: 2026-09-30
+Git branch/commit at capture time: refactoring @ 1458341
+
+Purpose: reference point to diff against after each later phase (6 action item 4).
+Re-run the three commands below and compare before trusting a later phase's "Validation" step.
+
+=============================================================================
+1. Production build with -Wall -Wextra (ADMBSAnalyserApp/src/Makefile)
+=============================================================================
+Command: make -C ADMBSAnalyserApp clean && make -C ADMBSAnalyserApp
+
+Before enabling -Wall -Wextra in src/Makefile: 0 warnings (flag was absent).
+After enabling -Wall -Wextra (first build):   12 warnings, 0 errors, all -Wunused-parameter:
+  - ADMBAnalyser.cpp:1005        free function writeEnum() — 5 unused parameters
+                                 (NOTE: this function is NOT ADMBAnalyser::writeEnum and is
+                                 never called by asyn or anything else in this repo — dead code,
+                                 flagged for the Phase 13 obsolete-code review, not removed here)
+  - EAVariable.cpp:47-49         base-class setValue(string/int/double) stubs — 3 unused params
+  - ADMBProtocolHandler.cpp:249  asynDataWriteRead() — unused 'requestedIndex'
+  - ADMBAcquisitionController.cpp:434-435  handleAbortAfterScan() — unused 'acquire', 'numScans'
+  - ADMBAcquisitionController.cpp:456      handleImageDataReading() — unused 'imageMode'
+
+Fix applied in the same Phase 6 pass (mechanical, behaviour-preserving: parameter names dropped
+from .cpp definitions only, header declarations unchanged):
+After fix: 0 warnings, 0 errors. Full build succeeds (libJsonGenerator.so + libADMBSAnalyser.so).
+
+NEW FINDING surfaced during this pass, NOT yet fixed (see below, "Additional findings"):
+  handleAbortAfterScan()'s unused 'acquire'/'numScans' reference parameters are suspicious —
+  the function sets ADAcquire via setIntegerParam() directly instead of updating the 'acquire'
+  reference the caller passed in. Flagged for Phase 11/12 investigation; not changed in Phase 6.
+
+=============================================================================
+2. Unit tests (etc/tests) — custom lightweight framework, no EPICS required
+=============================================================================
+Command: cd etc/tests && make clean && make run
+
+Result: all passing, same before and after the src/Makefile change (etc/tests already built
+with -Wall -Wextra before Phase 6).
+
+  test_AcquisitionCounters : All 206 checks passed.
+  test_EAVariable          : 249/249 tests passed.
+  test_JsonGenerator       : 184/184 tests passed.
+  test_FrameProtocol       : 123 passed, 0 failed.
+  test_ImageArithmetic     : 21 passed, 0 failed.
+  TOTAL                    : 783 individual checks passed, 0 failed.
+
+Pre-existing compiler warnings (NOT introduced by Phase 6, already present before this plan;
+logged here as newly-catalogued findings):
+  - test_EAVariable.cpp:432,471        )
+  - test_JsonGenerator.cpp:61,67       ) "deleting object of polymorphic class type 'EAVariable'
+                                          which has non-virtual destructor might cause undefined
+                                          behavior" [-Wdelete-non-virtual-dtor]
+    ROOT CAUSE (significant finding): EAVariable.h declares ~EAVariable() as NON-virtual even
+    though the class has many other virtual methods and is used polymorphically everywhere
+    (paramMap is std::map<int, std::unique_ptr<EAVariable>> holding EAInt/EADouble/EAEnum/
+    EAString instances). Deleting a derived object through a std::unique_ptr<EAVariable> (or a
+    raw EAVariable*) is undefined behaviour and skips derived-class member destructors (e.g.
+    EAEnum's std::vector<std::string> allowed_values) — a real, currently-latent memory-cleanup
+    bug in production code, not just a test-code issue. Recommend adding this as a new Phase 8
+    item ("mark ~EAVariable() virtual") and prioritising it — it is a one-line, near-zero-risk
+    fix. Not applied in this Phase 6 pass because it was only incidentally discovered while
+    validating Phase 6, and Phase 6 is scoped to warnings/tooling only; flagging for explicit
+    sign-off rather than silently expanding scope.
+  - JsonGenerator.cpp:715 (unused parameter 'action' in JsonGenerator::bad()) — pre-existing,
+    only visible because etc/tests compiles JsonGenerator.cpp with -Wextra; the production
+    JsonGenerator/Makefile does not yet have -Wextra (out of Phase 6's declared scope, which was
+    specifically the src/Makefile — noted here for a future consistency pass).
+
+=============================================================================
+3. Simulator regression suite (etc/simulator) — Python, drives the simulator directly
+=============================================================================
+Command: cd etc/simulator && python3.11 -m venv .venv && .venv/bin/pip install numpy pytest pytest-cov
+         .venv/bin/python -m pytest test_labview_simulator.py -q
+
+Environment note: system default `python3` in this environment is 3.6.8, which cannot parse this
+suite (`from __future__ import annotations` / PEP 604 syntax requires 3.10+, per
+documentation/simulator.md). Used /usr/bin/python3.11 instead, per that document's own guidance.
+A working venv now exists at etc/simulator/.venv (git-ignored, matches documented setup steps).
+
+Result: 72 passed in 8.64s. 0 failures, 0 warnings.
+
+=============================================================================
+4. Sanitizer build target (new in Phase 6) — environment limitation
+=============================================================================
+Added an opt-in `make SANITIZE=1` variant to both etc/tests/Makefile and
+ADMBSAnalyserApp/src/Makefile (default off, zero effect on normal builds).
+
+Could NOT be executed end-to-end in this sandboxed environment: gcc 8.5.0 is installed with
+ASan/UBSan *headers/instrumentation* support, but the actual runtime shared objects
+(/usr/lib64/libasan.so.5.0.0, /usr/lib64/libubsan.so.1.0.0) are not installed on this machine
+(libasan.so under the gcc lib dir is a linker script pointing at a file that does not exist here).
+This is a missing system package, not a code or Makefile problem — the target should work as-is
+on a normal developer workstation or CI image that has libasan/libubsan installed. Did not attempt
+to install system packages (requires sudo).
+
+=============================================================================
+Summary
+=============================================================================
+- Production build: 0 errors, 0 warnings (12 pre-existing -Wunused-parameter warnings fixed).
+- etc/tests:         783/783 checks passed (168 named test cases across 5 executables).
+- etc/simulator:      72/72 pytest cases passed.
+- New findings for later phases (not fixed here, flagged for explicit review):
+    1. Free function `writeEnum()` in ADMBAnalyser.cpp is dead code (Phase 13 candidate).
+    2. `handleAbortAfterScan()`'s unused reference parameters suggest a caller/callee state
+       mismatch worth investigating (Phase 11/12).
+    3. `~EAVariable()` is not virtual despite polymorphic use via unique_ptr<EAVariable> —
+       real memory-cleanup bug, recommend prioritising as a new Phase 8 item.
+    4. JsonGenerator.cpp has one pre-existing -Wextra warning; JsonGenerator/Makefile does not
+       yet enable -Wextra (only etc/tests does, incidentally, when it recompiles that file).
+- Sanitizer tooling added but unvalidated here due to a missing OS-level runtime library;
+  validate on a full developer/CI environment before relying on it.

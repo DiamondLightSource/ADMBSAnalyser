@@ -254,7 +254,7 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
 }
 
 
-asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedIndex)
+asynStatus ADMBAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *receivedIndex)
 {
     DEBUG(3, "ADMBAnalyser::asynDataWriteRead(int, int*) has been called.");
 

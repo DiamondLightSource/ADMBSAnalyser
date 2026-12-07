@@ -1003,10 +1003,12 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
 }
 
 
-asynStatus writeEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements)
+asynStatus writeEnum(asynUser *, char *[], int[], int[], size_t)
 {
     // This method is required to be implemented by asynEnum interfaces but is not used in this driver.
     // We handle enum parameters as strings with corresponding list parameters for allowed values.
+    // NOTE: this is a free function, not ADMBAnalyser::writeEnum, so asyn never actually calls it;
+    // flagged for the Phase 13 dead-code review rather than removed here (Phase 6 is warnings-only).
     asynStatus status = asynSuccess;
     return status;
 }

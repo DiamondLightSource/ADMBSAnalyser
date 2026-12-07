@@ -1,6 +1,12 @@
 CXX      = g++
 CXXFLAGS = -std=c++11 -Wall -Wextra
 
+# Opt-in ASan+UBSan build: `make clean && make SANITIZE=1 run`
+ifeq ($(SANITIZE),1)
+CXXFLAGS += -fsanitize=address,undefined -fno-omit-frame-pointer -g
+LDFLAGS  += -fsanitize=address,undefined
+endif
+
 SRC_DIR  = ../../ADMBSAnalyserApp/src
 JG_DIR   = ../../ADMBSAnalyserApp/JsonGenerator
 
@@ -42,19 +48,19 @@ TARGETS = $(TARGET_AC) $(TARGET_EAV) $(TARGET_JG) $(TARGET_FP) $(TARGET_IA)
 all: $(TARGETS)
 
 $(TARGET_AC): $(SRCS_AC)
-	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -o $@ $(SRCS_AC)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -o $@ $(SRCS_AC) $(LDFLAGS)
 
 $(TARGET_EAV): $(SRCS_EAV)
-	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -I$(JG_DIR) -o $@ $(SRCS_EAV)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -I$(JG_DIR) -o $@ $(SRCS_EAV) $(LDFLAGS)
 
 $(TARGET_JG): $(SRCS_JG)
-	$(CXX) $(CXXFLAGS) -I$(JG_DIR) -I$(SRC_DIR) -o $@ $(SRCS_JG)
+	$(CXX) $(CXXFLAGS) -I$(JG_DIR) -I$(SRC_DIR) -o $@ $(SRCS_JG) $(LDFLAGS)
 
 $(TARGET_FP): $(SRCS_FP)
-	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -I. -o $@ $(SRCS_FP)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -I. -o $@ $(SRCS_FP) $(LDFLAGS)
 
 $(TARGET_IA): $(SRCS_IA)
-	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -o $@ $(SRCS_IA)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -o $@ $(SRCS_IA) $(LDFLAGS)
 
 run: $(TARGETS)
 	@echo "=== test_AcquisitionCounters ==="; ./$(TARGET_AC)

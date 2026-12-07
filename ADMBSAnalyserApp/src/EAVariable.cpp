@@ -44,9 +44,9 @@ void EAVariable::declareError(std::string msg) {
 std::vector<std::string> EAVariable::getAllowedValues() {declareError("sought allowed values for non-enum type");
     std::vector<std::string> v;
     return v;}
-int     EAVariable::setValue(std::string v) {declareError("Failed to set value of base EAVariable class");return 1;}
-int     EAVariable::setValue(int i) {declareError("Failed to set value of base EAVariable class");return 1;}
-int     EAVariable::setValue(double d) {declareError("Failed to set value of base EAVariable class");return 1;}
+int     EAVariable::setValue(std::string) {declareError("Failed to set value of base EAVariable class");return 1;}
+int     EAVariable::setValue(int) {declareError("Failed to set value of base EAVariable class");return 1;}
+int     EAVariable::setValue(double) {declareError("Failed to set value of base EAVariable class");return 1;}
 double  EAVariable::getDoubleMax() {declareError("sought double value (max) for non-double type");return 0.0;}
 double  EAVariable::getDoubleMin() {declareError("sought double value (min) for non-double type");return 0.0;}
 int     EAVariable::getIntMax()    {declareError("sought double value (max) for non-integer type");return 0;}

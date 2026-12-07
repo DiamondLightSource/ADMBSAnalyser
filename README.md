@@ -39,6 +39,7 @@
    - 9.2 [Phase 5: Subsystem separation into translation units](#92-phase-5-subsystem-separation-into-translation-units)
    - 9.3 [Fixes applied during refactoring](#93-fixes-applied-during-refactoring)
    - 9.4 [Remaining known issues](#94-remaining-known-issues)
+   - 9.5 [Phase 6 onward: supervised refactoring plan](#95-phase-6-onward-supervised-refactoring-plan)
 10. [Licence / Acknowledgements](#10-licence--acknowledgements)
 
 ---
@@ -663,6 +664,17 @@ In `EAVariable.cpp`, the `EADouble` constructor parameters are named `m_x` (max)
 | `EAEnum::setValue(int)` performs an unsigned comparison; negative `int` values silently wrap and pass | `EAVariable.cpp` | Add `if (v < 0) return 1;` before the cast |
 | Dead debug loop in `dataCallback()` iterates only 8 bytes (uses `sizeof(char*)` instead of array length) | `dataCallback()` | Remove or fix the loop bound |
 | RapidJSON headers duplicated in `JsonGenerator/` and `src/rapidjson/` | Build structure | Consolidate into one location |
+
+### 9.5 Phase 6 onward: supervised refactoring plan
+
+The issues above, plus a fresh full-codebase audit (logging-level consistency, thread-safety,
+additional memory-safety findings, dead-code candidates, and test-coverage gaps), have been
+organised into a numbered, independently-reviewable set of phases in
+[documentation/REFACTORING_PLAN.md](documentation/REFACTORING_PLAN.md). Apply one phase at a
+time; see that document for risk ratings and validation steps per phase. A companion document,
+[documentation/Architecture_And_Operations.md](documentation/Architecture_And_Operations.md),
+provides Mermaid sequence/state/component diagrams and a consolidated error-condition /
+usage-pattern reference.
 
 ---
 

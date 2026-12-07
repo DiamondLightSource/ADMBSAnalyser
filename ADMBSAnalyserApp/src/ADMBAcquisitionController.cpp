@@ -431,8 +431,8 @@ asynStatus ADMBAnalyser::readAcquisitionStats(int &acquisitionState, int &receiv
 
 
 // Helper method: Handle abort after scan logic
-void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumber, int &acquire,
-                                        std::string &mode, int completedScans, int numScans)
+void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumber, int &/*acquire*/,
+                                        std::string &mode, int completedScans, int /*numScans*/)
 {
     DEBUG(5, "ADMBAnalyser::handleAbortAfterScan() has been called.");
 
@@ -453,7 +453,7 @@ void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumbe
 
 
 // Helper method: Handle image data reading and processing
-asynStatus ADMBAnalyser::handleImageDataReading(int currentIndex, int &receivedIndex, int imageMode,
+asynStatus ADMBAnalyser::handleImageDataReading(int currentIndex, int &receivedIndex, int /*imageMode*/,
                                                 int numSteps, int numScans, int totSteps, std::string &mode,
                                                 int &currentScanNumber, int &previousScanNumber, int &currentScanStepNumber,
                                                 int &imageAcqCounter)
