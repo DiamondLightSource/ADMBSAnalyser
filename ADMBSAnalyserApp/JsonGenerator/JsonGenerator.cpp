@@ -1045,7 +1045,7 @@ void JsonGenerator::flushStringList() {
 }
 
 void JsonGenerator::addToStringList(std::string name, bool isString) {
-    EAVarStringList.insert(std::make_pair<std::string, bool>(name, isString));
+    EAVarStringList.insert(std::make_pair(name, isString));
 }
 
 std::vector< EAVariable* > JsonGenerator::getReturnVariables() {

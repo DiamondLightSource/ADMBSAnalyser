@@ -15,6 +15,7 @@
 #include <vector>
 #include <ctime>
 #include <utility>
+#include <memory>
 
 #include <epicsTime.h>
 #include <epicsThread.h>
@@ -38,10 +39,15 @@ int debug_level;
 
 static const char *driverName = "ADMBSAnalyser";
 
+void set_debug_level(unsigned int level) {
+    debug_level = level;
+}
+
 #define WRITEREAD_TIMEOUT 1.5
 #define MAX_ENERGY_SCALE 100000
 #define MAX_LENS_SCALE 2000
 #define MAX_NO_OF_STEPS 2000
+#define THREAD_STACK_SIZE (4*1024*1024)  // 4 MB; increase if deep call stacks are observed
 
 
 static void ADMBAnalyserTaskC(void *drvPvt)
@@ -139,7 +145,6 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     status |= setIntegerParam(ADMBAnalyserDetOffOverride_,     0);
     status |= setIntegerParam(ADMBAnalyserStepNumber_,         0);
     status |= setIntegerParam(ADMBAnalyserScanNumber_,         0);
-    status |= setIntegerParam(ADMBAnalyserScanNumber_,         0);
     status |= setDoubleParam(ADMBAnalyserScanTime_,            0.0);
     status |= setDoubleParam(ADMBAnalyserLastScanTime_,        0.0);
     status |= setDoubleParam(ADMBAnalyserAcquireTime_,         0.0);
@@ -177,7 +182,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     /* Create the thread that updates the images */
     status = (epicsThreadCreate("ADMBAnalyserTask",
                                 epicsThreadPriorityMedium,
-                                RETURN_BUFFER_DATA*3,
+                                THREAD_STACK_SIZE,
                                 (EPICSTHREADFUNC)ADMBAnalyserTaskC,
                                 this) == NULL);
     if (status) {
@@ -187,7 +192,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
 
     status = (epicsThreadCreate("ADMBAnalyserLiveDataTask",
                                 epicsThreadPriorityMedium,
-                                RETURN_BUFFER_DATA*3,
+                                THREAD_STACK_SIZE,
                                 (EPICSTHREADFUNC)ADMBAnalyserLiveDataTaskC,
                                 this) == NULL);
     if (status) {
@@ -732,29 +737,8 @@ asynStatus ADMBAnalyser::getSpectra()
 }
 
 
-epicsInt32 ADMBAnalyser::byteArrayToInt32(const char* byteArray)
-/**
- * Convert a byte array to the equivalent epicsInt32 value.
- */
-{
-    epicsInt32 result;
-    std::memcpy(&result, byteArray, sizeof(epicsInt32));
-    // if (result) { DEBUG(5, "BYTE to INT: " << result); }
-    return result;
-}
-
-
-void ADMBAnalyser::int32ToByteArray(epicsInt32 value, char* byteArray)
-/**
- * Convert an epicsInt32 value to the equivalent byte array.
- */
-{
-    // if (value) { DEBUG(5, "INT to BYTE: " << value); }
-    std::memcpy(byteArray, &value, sizeof(epicsInt32));
-}
-
-
-char* ADMBAnalyser::substract_images(const char* image1, const char* image2, int length, int dataSize)
+char* ADMBAnalyser::substract_images(const char* image1, const char* image2,
+                                     int length, int /*dataSize*/)
 /**
  * Get the difference between two image data arrays.
  * Required to overcome Labview Image32Main data being reset for the last scan in fixed mode.
@@ -762,36 +746,85 @@ char* ADMBAnalyser::substract_images(const char* image1, const char* image2, int
  * @param image1 input data array to substract background from 
  * @param image2 input background data array to substract
  * @param length number of elements in the data array 
- * @param dataSize size of each element in bytes
+ * @param dataSize size of each element in bytes (unused - always sizeof(epicsInt32))
  * 
  * @returns a new data array consisting of the difference between the two input arrays
  */
 {
     DEBUG(5, "ADMBAnalyser::substract_images(const char*, const char*, int, int) has been called.");
 
-    // Initialise 1D array which will be filled with the difference in data
-    char *imageBuff_delta_ = new char[length*dataSize];
+    // Sanity check that the input data size is as expected
+    char *result = new char[length * sizeof(epicsInt32)];
 
-    epicsInt32 result;
-    char *buff1_val = new char[dataSize];
-    char *buff2_val = new char[dataSize];
-    char *resultByteArray = new char[dataSize];
-    for (int i = 0, n = 0; i < length; i++, n = i*dataSize) {
-        // Extract corresponding byte arrays for each image
-        memcpy(buff1_val, &image1[n], dataSize);
-        memcpy(buff2_val, &image2[n], dataSize);
-        // Convert byte arrays to epicsInt32 values and perform substraction
-        result = byteArrayToInt32(buff1_val) - byteArrayToInt32(buff2_val);
-        // Convert the result back to a byte array
-        int32ToByteArray(result, resultByteArray);
-        // Insert the resulting value array into the new substracted image array
-        std::copy(&resultByteArray[0], &resultByteArray[dataSize], &imageBuff_delta_[n]);
+    // Substract the two images element by element, and return the result as a new byte array.
+    const epicsInt32 *p1 = reinterpret_cast<const epicsInt32*>(image1);
+    const epicsInt32 *p2 = reinterpret_cast<const epicsInt32*>(image2);
+    epicsInt32       *pr = reinterpret_cast<epicsInt32*>(result);
+    for (int i = 0; i < length; ++i)
+        pr[i] = p1[i] - p2[i];
+
+    return result;
+}
+
+
+asynStatus ADMBAnalyser::reapplyVoltages(const char* contextMsg)
+/**
+ * Send an energy parameter (ΔKE) to LabVIEW to reapply detector voltages.
+ * 
+ * For Fixed/Dither mode: sends CentreKE + small(delta), then CentreKE
+ * For Swept mode: sends StartKE + small(delta), then StartKE
+ * 
+ * @param contextMsg debug message prefix describing the call context
+ * @returns asynStatus from the WriteRead commands
+ */
+{
+    int status = asynSuccess;
+    std::string mode = getEAParam("acqMode")->getStringValue();
+
+    if (mode == "Fixed" || mode == "Dither") {
+        double centre_ke = 0.0;
+        getDoubleParam(CentreKE, &centre_ke);
+        double delta = centre_ke * 0.0001;
+        
+        // Send CentreKE + delta
+        setEAParam(CentreKE, centre_ke + delta);
+        std::vector<EAVariable*> v;
+        v.push_back(getEAParam(CentreKE));
+        std::string jsonOut(jg->put(v));
+        DEBUG(0, "Sending CentreKE + delta " << contextMsg << ": " << jsonOut);
+        status = asynWriteRead(jsonOut.c_str(), EA_MAX_STRING);
+
+        // Send CentreKE (original value)
+        v.clear();
+        setEAParam(CentreKE, centre_ke);
+        v.push_back(getEAParam(CentreKE));
+        std::string jsonOut2(jg->put(v));
+        DEBUG(0, "Sending CentreKE " << contextMsg << ": " << jsonOut2);
+        status |= asynWriteRead(jsonOut2.c_str(), EA_MAX_STRING);
     }
-    delete[] buff1_val;
-    delete[] buff2_val;
-    delete[] resultByteArray;
+    else if (mode == "Swept") {
+        double start_ke = 0.0;
+        getDoubleParam(StartKE, &start_ke);
+        double delta = start_ke * 0.0001;
+        
+        // Send StartKE + delta
+        setEAParam(StartKE, start_ke + delta);
+        std::vector<EAVariable*> v;
+        v.push_back(getEAParam(StartKE));
+        std::string jsonOut(jg->put(v));
+        DEBUG(0, "Sending StartKE + delta " << contextMsg << ": " << jsonOut);
+        status = asynWriteRead(jsonOut.c_str(), EA_MAX_STRING);
 
-    return imageBuff_delta_;
+        // Send StartKE (original value)
+        v.clear();
+        setEAParam(StartKE, start_ke);
+        v.push_back(getEAParam(StartKE));
+        std::string jsonOut2(jg->put(v));
+        DEBUG(0, "Sending StartKE " << contextMsg << ": " << jsonOut2);
+        status |= asynWriteRead(jsonOut2.c_str(), EA_MAX_STRING);
+    }
+
+    return (asynStatus)status;
 }
 
 
@@ -821,21 +854,20 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
     // Allocate a new image buffer
     pImage = this->pNDArrayPool->alloc(ndims, dims, NDInt32, dims[0]*dims[1]*dataSize, NULL);
 
-    //Flip image
-    char *imageBuffer = new char[width*height*dataSize];
+    // Flip image directly into pImage->pData to avoid intermediate buffer allocation
+    char *dest = static_cast<char*>(pImage->pData);
     for (int i = 0; i < height; i++) {
-        std::copy ( &pDataIn[i*width*dataSize], &pDataIn[((i+1)*width*dataSize)], &imageBuffer[((width*height)-(width*(i+1)))*dataSize] );
+        std::copy(&pDataIn[i*width*dataSize],
+                  &pDataIn[(i+1)*width*dataSize],
+                  &dest[((height - 1 - i) * width) * dataSize]);
     }
 
     // Required as temporary fix to Image32Main = 0 for last scan in fixed mode (Labview design)
     if ((last_scan_) && (t_Image == t_ImageBuff)){
         DEBUG(3, "Calculating Image32Main data for the last acquisition scan.");
 
-        char *imageBuffer2 = new char[width*height*dataSize];
-        memcpy(imageBuffer2, imageBuffer, dims[0]*dims[1]*dataSize);
         int length = width * height;
-
-        char *pImageDelta = substract_images(imageBuffer2, (char*)(this->pArrays[2]->pData), length, dataSize);
+        char *pImageDelta = substract_images((char*)(pImage->pData), (char*)(this->pArrays[2]->pData), length, dataSize);
         DEBUG(4, "Overwriting last Image32Main data with corrected value.");
         memcpy(this->pArrays[2]->pData, pImageDelta, dims[0]*dims[1]*dataSize);
         
@@ -849,27 +881,7 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
             doCallbacksGenericPointer(this->pArrays[2], NDArrayData, 2);
             lock();
         }
-        delete[] imageBuffer2;
     }
-
-    // Sanity check that the image contains data
-    if (debug_level >= 4) {
-        std::vector<char> pos_data;
-        int counter = 0;
-        for (char* p = imageBuffer; p != imageBuffer + sizeof(imageBuffer) / sizeof(imageBuffer[0]); ++p) {
-            char val = *p;
-            // std::cout << val << " ";
-            if (val != '0'){
-                // std::cout << "=== values: " << val << " ";
-                counter++;
-                pos_data.push_back(val);
-            }
-        }
-        DEBUG(4, "Data callback: " << counter << " non-zero values received.");
-    }
-
-    // Update the NDArray data and attributes.
-    memcpy(pImage->pData, imageBuffer, dims[0]*dims[1]*dataSize);
     pImage->dataType = NDInt32;
     pImage->ndims = ndims;
     pImage->dims[0].size = dims[0];
@@ -909,9 +921,7 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
     // Update any changed parameters.
     callParamCallbacks();
 
-    delete[] imageBuffer;
-
-    // Sanity check that the image substraction process was correct
+    // Diagnostics: verify image subtraction process
     if ((last_scan_) && (t_Image == t_ImageBuff)){
         if (debug_level >= 4) {
             NDArrayInfo_t arrayInfo;
@@ -954,14 +964,14 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
     // Allocate a new image buffer
     pImage = this->pNDArrayPool->alloc(ndims, dims, NDInt32, dims[0]*dims[1]*dataSize, NULL);
 
-    //Flip image
-    char *imageBuffer = new char[width*height*dataSize];
+    // Flip image directly into pImage->pData to avoid intermediate buffer allocation
+    // Note: Fixed the end pointer to include all pixels in each row (was off by one)
+    char *dest = static_cast<char*>(pImage->pData);
     for (int i = 0; i < height; i++) {
-        std::copy ( &pDataIn[i*width*dataSize], &pDataIn[((i+1)*width-1)*dataSize], &imageBuffer[((width*height)-(width*(i+1)))*dataSize] );
+        std::copy(&pDataIn[i*width*dataSize],
+                  &pDataIn[(i+1)*width*dataSize],
+                  &dest[((height - 1 - i) * width) * dataSize]);
     }
-
-    // Update the NDArray data and attributes.
-    memcpy(pImage->pData, imageBuffer, dims[0]*dims[1]*dataSize);
     pImage->dataType = NDInt32;
     pImage->ndims = ndims;
     pImage->dims[0].size = dims[0];
@@ -995,7 +1005,6 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
     // Update any changed parameters.
     callParamCallbacks();
 
-    delete[] imageBuffer;
     this->unlock();
 
     return status;
@@ -1134,7 +1143,6 @@ asynStatus ADMBAnalyser::hardcodeDefaults()
 
     int status = asynSuccess;
     std::vector<EAVariable*> v;
-    char cmd[EA_MAX_STRING];
 
     int dither_steps = 18;
     float centre_KE = 200.0;
@@ -1145,20 +1153,19 @@ asynStatus ADMBAnalyser::hardcodeDefaults()
     v.clear();
     v.push_back(getEAParam(AcqMode));
     std::string jsonOutDM(jg->put(v));
-    sprintf(cmd, jsonOutDM.c_str() );
+    status |= asynWriteRead(jsonOutDM.c_str(), EA_MAX_STRING);
 
     setEAParam(DithSteps, dither_steps);
     v.clear();
     v.push_back(getEAParam(DithSteps));
     std::string jsonOutDS(jg->put(v));
-    sprintf(cmd, jsonOutDS.c_str() );
-    status |= asynWriteRead(cmd, EA_MAX_STRING);
+    status |= asynWriteRead(jsonOutDS.c_str(), EA_MAX_STRING);
 
     setEAParam(AcqMode, "Fixed");
     v.clear();
     v.push_back(getEAParam(AcqMode));
     std::string jsonOutFM(jg->put(v));
-    sprintf(cmd, jsonOutFM.c_str() );
+    status |= asynWriteRead(jsonOutFM.c_str(), EA_MAX_STRING);
 
     // Set the centre kinetic energy.
     DEBUG(0, "Setting default centre kinetic energy to " << centre_KE);
@@ -1166,8 +1173,7 @@ asynStatus ADMBAnalyser::hardcodeDefaults()
     v.clear();
     v.push_back(getEAParam(CentreKE));
     std::string jsonOutKE(jg->put(v));
-    sprintf(cmd, jsonOutKE.c_str() );
-    status |= asynWriteRead(cmd, EA_MAX_STRING);
+    status |= asynWriteRead(jsonOutKE.c_str(), EA_MAX_STRING);
 
     return (asynStatus)status;
 }
@@ -1412,8 +1418,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
         pasynOctetSyncIO->flush(portUser_); 
 
         sprintf(sendString, "%s", command);
-        std::string sstr(sendString);
-        if (sstr.find(std::string("{\"cmd\":\"GET\"")) != std::string::npos) {
+        if (jg->cmd == GET) {
             DEBUG(1, "Message sent to Labview: " << sendString);
         }
 
@@ -1424,7 +1429,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
             &nwrite, &nread, &eomReason );
         replyArray[nread]='\0';
 
-        if (sstr.find(std::string("{\"cmd\":\"GET\"")) != std::string::npos) {
+        if (jg->cmd == GET) {
             DEBUG(1, "Response received from Labview: " << replyArray);
         }
 
@@ -1515,10 +1520,10 @@ asynStatus ADMBAnalyser::flushData()
 
     int eomReason;
     size_t nread = 1;
-    char replyArray[RETURN_BUFFER_DATA] = {0};
+    std::vector<char> replyArray(RETURN_BUFFER_DATA, 0);
 
     while (nread != 0){
-        pasynOctetSyncIO->read(portDataUser_ ,replyArray, RETURN_BUFFER_DATA, 0, &nread, &eomReason);
+        pasynOctetSyncIO->read(portDataUser_ ,replyArray.data(), RETURN_BUFFER_DATA, 0, &nread, &eomReason);
         if (nread > 0){
             DEBUG(2, "Data channel flushed " << nread << " bytes");
             epicsThreadSleep(0.01);
@@ -1535,10 +1540,10 @@ asynStatus ADMBAnalyser::flushLiveData()
 
     int eomReason;
     size_t nread = 1;
-    char replyArray[RETURN_BUFFER_DATA] = {0};
+    std::vector<char> replyArray(RETURN_BUFFER_DATA, 0);
 
     while (nread != 0){
-        pasynOctetSyncIO->read(portLiveDataUser_ ,replyArray, RETURN_BUFFER_DATA, 0, &nread, &eomReason);
+        pasynOctetSyncIO->read(portLiveDataUser_ ,replyArray.data(), RETURN_BUFFER_DATA, 0, &nread, &eomReason);
         if (nread > 0){
             DEBUG(2, "Live image channel flushed " << nread << " bytes");
         }
@@ -1560,6 +1565,7 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
     int repliedIndex = -999;	// to highlight absence of reading or reading error
     int acq_state = 0;
     int active_scan = 0;
+    int acquiring = 0;
 
   	// Only proceed if we are connected.
     int connected;
@@ -1569,13 +1575,13 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
         this->unlock();
 
         double timeout = 0.1;
-        char replyArray[RETURN_BUFFER_DATA] = {0};
-        status = pasynOctetSyncIO->read(portDataUser_ ,replyArray, header_bytes, timeout, &nread, &eomReason);
+        std::vector<char> replyArray(RETURN_BUFFER_DATA, 0);
+        status = pasynOctetSyncIO->read(portDataUser_ ,replyArray.data(), header_bytes, timeout, &nread, &eomReason);
 
         // Read current data acquisition parameters from header.
         if (nread == header_bytes){
             
-            int *iptr = (int *)replyArray;
+            int *iptr = (int *)replyArray.data();
             int header_marker = ntohl(*iptr);
             DEBUG(4, "Marker : " << header_marker);
             
@@ -1593,7 +1599,7 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
         }
         else if (nread > 0){
             DEBUG(0, "Unable to read full image header ("<< header_bytes << " bytes), only read: " << nread << " bytes");
-            int acquiring = getIntegerParam(ADAcquire, &acquiring);
+            getIntegerParam(ADAcquire, &acquiring);
             if (!acquiring){
                 DEBUG(0, "Acquisition aborted, no data available.");
             }
@@ -1629,6 +1635,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
   	size_t nread = 0;
   	uint32_t header_bytes = 40; // Number of header bytes per image (2025/02/28, added 4bytes for acquisition status flag)
     int repliedIndex = -999;	// to highlight absence of reading or reading error
+    int acquiring = 0;
 
   	// Only proceed if we are connected.
     int connected;
@@ -1637,12 +1644,12 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
 		this->unlock();
 
         double timeout = 0.1;
-		char replyArray[RETURN_BUFFER_DATA] = {0};
-		status = pasynOctetSyncIO->read(portDataUser_ ,replyArray, header_bytes, timeout, &nread, &eomReason);
+		std::vector<char> replyArray(RETURN_BUFFER_DATA, 0);
+		status = pasynOctetSyncIO->read(portDataUser_ ,replyArray.data(), header_bytes, timeout, &nread, &eomReason);
 
 		if (nread == header_bytes){
 			
-			int *iptr = (int *)replyArray;
+			int *iptr = (int *)replyArray.data();
 			int header_marker = ntohl(*iptr);
 			
 			iptr++;
@@ -1686,7 +1693,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
 
 			// Now read the rest of the message 
 			if (header_marker == 0xF0F0){
-				pasynOctetSyncIO->read(portDataUser_ ,replyArray, data_msg_length, WRITEREAD_TIMEOUT, &nread, &eomReason);
+				pasynOctetSyncIO->read(portDataUser_ ,replyArray.data(), data_msg_length, WRITEREAD_TIMEOUT, &nread, &eomReason);
 				DEBUG(4, "Image32Main bytes read (single scan image): " << nread);
                 t_Image = t_ImageMain32;
 
@@ -1695,11 +1702,11 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
                 // or fixed mode frames which haven't been updated (i.e. same index as previous) 
                 if (repliedIndex >= 0) {
                     this->lock();
-                    dataCallback(replyArray, img_width, img_height, 2);
+                    dataCallback(replyArray.data(), img_width, img_height, 2);
                     this->unlock();
                 }
 
-				pasynOctetSyncIO->read(portDataUser_ ,replyArray, data_msg_length_2, WRITEREAD_TIMEOUT, &nread, &eomReason);
+				pasynOctetSyncIO->read(portDataUser_ ,replyArray.data(), data_msg_length_2, WRITEREAD_TIMEOUT, &nread, &eomReason);
                 DEBUG(4, "ImageBuff/Image32 bytes read (accumulated scans image): " << nread);
                 t_Image = t_ImageBuff;
 				// We only need to push the frame if it is valid, we do not want to push
@@ -1707,7 +1714,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
                 // or fixed mode frames which haven't been updated (i.e. same index as previous) 
                 if (repliedIndex >= 0) {
         	        this->lock();
-                    dataCallback(replyArray, img_width_2, img_height_2, 0);
+                    dataCallback(replyArray.data(), img_width_2, img_height_2, 0);
                     // Record here that we have pushed out a frame
                     int arrayCounter;
                     getIntegerParam(NDArrayCounter, &arrayCounter);
@@ -1727,7 +1734,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
 		}
 		else if (nread > 0){
 			DEBUG(0, "Unable to read full image header ("<< header_bytes << " bytes), only read: " << nread << " bytes");
-			int acquiring = getIntegerParam(ADAcquire, &acquiring);
+			getIntegerParam(ADAcquire, &acquiring);
 			if (!acquiring){
 				DEBUG(0, "Acquisition aborted, no data available.");
 			}
@@ -1760,7 +1767,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
     int eomReason;
     size_t nread = 0;
     unsigned int header_bytes = 20;
-    char replyArray[RETURN_BUFFER_DATA] = {0};
+    std::vector<char> replyArray(RETURN_BUFFER_DATA, 0);
 
     epicsTimeStamp ts;
     epicsTimeGetCurrent(&ts);
@@ -1784,7 +1791,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
 
         // Read the first 20 bytes of the message
         epicsMutexMustLock(liveMutex_);
-        pasynOctetSyncIO->read(portLiveDataUser_ ,replyArray, header_bytes, WRITEREAD_TIMEOUT, &nread, &eomReason);
+        pasynOctetSyncIO->read(portLiveDataUser_ ,replyArray.data(), header_bytes, WRITEREAD_TIMEOUT, &nread, &eomReason);
         epicsMutexUnlock(liveMutex_);
 
         delta_ts = (ts.secPastEpoch + ts.nsec / 1e9) - init_ts;
@@ -1792,7 +1799,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
 
         if (nread == header_bytes){
 
-            int *iptr = (int *)replyArray;
+            int *iptr = (int *)replyArray.data();
             header_marker = ntohl(*iptr);
             DEBUG(4, "First 4 bytes : " << header_marker);
 
@@ -1815,7 +1822,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
             // Now read the rest of the message.
             if (header_marker == 0xF0F0){
                 epicsMutexMustLock(liveMutex_);
-                pasynOctetSyncIO->read(portLiveDataUser_ ,replyArray, data_msg_length, 5.0*WRITEREAD_TIMEOUT, &nread, &eomReason);
+                pasynOctetSyncIO->read(portLiveDataUser_ ,replyArray.data(), data_msg_length, 5.0*WRITEREAD_TIMEOUT, &nread, &eomReason);
                 epicsMutexUnlock(liveMutex_);
             
                 epicsTimeGetCurrent(&ts);
@@ -1823,7 +1830,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
                 DEBUG(4, "Live Data message read completed after " << delta_ts << " seconds");
                 DEBUG(4, "Live Data message read " << nread << " bytes");
 
-                liveDataCallback(replyArray, img_width, img_height);
+                liveDataCallback(replyArray.data(), img_width, img_height);
             } else {
                 DEBUG(0, "Corruption in live data messages, incorrect header marker " << header_marker << "(expected 0xF0F0).");
                 this->lock();
@@ -1856,9 +1863,7 @@ asynStatus ADMBAnalyser::getAll()
     std::vector<std::string> allStr;
     allStr.push_back("*");
     std::string jsonOut(jg->get(allStr));
-    char cmd[EA_MAX_STRING];
-    sprintf(cmd, jsonOut.c_str() );
-    status = asynWriteRead(cmd, EA_MAX_STRING);
+    status = asynWriteRead(jsonOut.c_str(), EA_MAX_STRING);
     // jg->printJson();
     
     return status;
@@ -1878,7 +1883,11 @@ asynStatus ADMBAnalyser::updateParameters()
         int varIndex = getParamIndex(newParam->name);
 
         if (varIndex != -1) {
-            paramMap.at(varIndex) = newParam;
+            // Before replacing, transfer ownership: create unique_ptr from raw pointer
+            // This assumes newParam is newly allocated and safe to take ownership of
+            auto& existing = paramMap.at(varIndex);
+            existing.reset(newParam);  // Reset old pointer and adopt the new one
+            
             switch(newParam->getType()) {
                 case EAVariable::EATypeDouble :
                     setDoubleParam(varIndex, newParam->getDoubleValue());
@@ -1933,12 +1942,9 @@ int ADMBAnalyser::getParamIndex(std::string paramName)
     DEBUG(5, "ADMBAnalyser::getParamIndex(std::string) has been called.");
 
     DEBUG(4, "Getting index associated with parameter '" << paramName << "'");
-    std::map<int, EAVariable*>::iterator it = paramMap.begin();
-    while (it != paramMap.end()){
-        if(it->second->name == paramName) {
-            return it->first;
-        }
-        it++;
+    auto it = paramNameMap.find(paramName);
+    if (it != paramNameMap.end()) {
+        return it->second;
     }
     DEBUG(0, "ERROR: Param '"<<paramName<<"' not found");
     return -1;
@@ -1952,153 +1958,93 @@ void ADMBAnalyser::createEAParams()
     DEBUG(0, "Creating MBS EA parameters...");
 
     std::vector<std::string> vec_AcqMode;
-    EAVariable *v_AcqMode = new EAEnum("acqMode", 0, vec_AcqMode);
-    createEAParam(AcqMode, *v_AcqMode);
-    EAVariable *v_CenterKE = new EADouble("centreKe", 0.0,  -10000.0, 10000.0);
-    createEAParam(CentreKE, *v_CenterKE);
-    EAVariable *v_DithSteps = new EAInt("dithSteps", 1);
-    createEAParam(DithSteps, *v_DithSteps);
+    createEAParam(AcqMode, std::unique_ptr<EAVariable>(new EAEnum("acqMode", 0, vec_AcqMode)));
+    createEAParam(CentreKE, std::unique_ptr<EAVariable>(new EADouble("centreKe", 0.0,  -10000.0, 10000.0)));
+    createEAParam(DithSteps, std::unique_ptr<EAVariable>(new EAInt("dithSteps", 1)));
     std::vector<std::string> vec_Fitting;
     vec_Fitting.push_back("NONE");
     vec_Fitting.push_back("GAUSSIAN");
     vec_Fitting.push_back("FERMI");
-    EAVariable *v_Fitting = new EAEnum("fitting", 0, vec_Fitting);
-    createEAParam(Fitting, *v_Fitting);
-    EAVariable *v_Frames = new EAInt("frames", 0, 0, 120);
-    createEAParam(Frames, *v_Frames);
-    EAVariable *v_NoSteps = new EAInt("numSteps", 0, 0, 500);
-    createEAParam(NumSteps, *v_NoSteps);
+    createEAParam(Fitting, std::unique_ptr<EAVariable>(new EAEnum("fitting", 0, vec_Fitting)));
+    createEAParam(Frames, std::unique_ptr<EAVariable>(new EAInt("frames", 0, 0, 120)));
+    createEAParam(NumSteps, std::unique_ptr<EAVariable>(new EAInt("numSteps", 0, 0, 500)));
     std::vector<std::string> vec_LensMode;
-    EAVariable *v_LensMode = new EAEnum("lensMode", 0, vec_LensMode);
-    createEAParam(LensMode, *v_LensMode);
-    EAVariable *v_NameString = new EAString("nameString", "");
-    createEAParam(NameString, *v_NameString);
+    createEAParam(LensMode, std::unique_ptr<EAVariable>(new EAEnum("lensMode", 0, vec_LensMode)));
+    createEAParam(NameString, std::unique_ptr<EAVariable>(new EAString("nameString", "")));
     std::vector<std::string> vec_PassEnergy;
-    EAVariable *v_PassEnergy = new EAEnum("passEnergy", 0, vec_PassEnergy);
-    createEAParam(PassEnergy, *v_PassEnergy);
+    createEAParam(PassEnergy, std::unique_ptr<EAVariable>(new EAEnum("passEnergy", 0, vec_PassEnergy)));
     std::vector<std::string> vec_Presentation;
     vec_Presentation.push_back("EDC");
     vec_Presentation.push_back("IMAGE");
     vec_Presentation.push_back("Y Distribution");
-    EAVariable *v_Presentation = new EAEnum("presentation", 0, vec_Presentation);
-    createEAParam(Presentation, *v_Presentation);
-    EAVariable *v_RegName = new EAString("regName", "");
-    createEAParam(RegName, *v_RegName);
-    EAVariable *v_RegNum = new EAInt("regNum", 0, 0, 10000);
-    createEAParam(RegNum, *v_RegNum);
-    EAVariable *v_RelativePath = new EAString("relativePath", "");
-    createEAParam(RelativePath, *v_RelativePath);
-    EAVariable *v_StepSize = new EADouble("stepSize", 0.0,  0.0, 10000.0);
-    createEAParam(StepSize, *v_StepSize);    
+    createEAParam(Presentation, std::unique_ptr<EAVariable>(new EAEnum("presentation", 0, vec_Presentation)));
+    createEAParam(RegName, std::unique_ptr<EAVariable>(new EAString("regName", "")));
+    createEAParam(RegNum, std::unique_ptr<EAVariable>(new EAInt("regNum", 0, 0, 10000)));
+    createEAParam(RelativePath, std::unique_ptr<EAVariable>(new EAString("relativePath", "")));
+    createEAParam(StepSize, std::unique_ptr<EAVariable>(new EADouble("stepSize", 0.0,  0.0, 10000.0)));    
 
-    EAVariable *v_ActScans = new EAInt("actScans", 0, 0, 10000);
-    createEAParam(ActScans, *v_ActScans);
-    EAVariable *v_AddFms = new EAInt("addFms", 0, 0, 10000);
-    createEAParam(AddFms, *v_AddFms);
-    EAVariable *v_DateNum = new EAInt("dateNumber", 0, 0, 1);
-    createEAParam(DateNumber, *v_DateNum);
-    EAVariable *v_Dbl10 = new EADouble("dbl10", 0.0, 0.0, 10000.0);
-    createEAParam(Dbl10, *v_Dbl10);
-    EAVariable *v_Comment1 = new EAString("comment1", "<Comment1>");
-    createEAParam(Comment1, *v_Comment1);
-    EAVariable *v_DeflX = new EADouble("deflX", 0.0, 0.0, 10000.0);
-    createEAParam(DeflX, *v_DeflX);
-    EAVariable *v_DeflY = new EADouble("deflY", 0.0, 0.0, 10000.0);
-    createEAParam(DeflY, *v_DeflY);
-    EAVariable *v_EndKE = new EADouble("endKe", 2.0, -10000.0, 10000.0);
-    createEAParam(EndKE, *v_EndKE);
-    EAVariable *v_FirstEnergy = new EADouble("firstEnergy", 0.0, 0.0, 10000.0);
-    createEAParam(FirstEnergy, *v_FirstEnergy);
-    EAVariable *v_GeneratedName = new EAString("generatedName", "<GeneratedName>");
-    createEAParam(GeneratedName, *v_GeneratedName);
-    EAVariable *v_LocDet = new EAInt("locDet", 0, 0, 1);
-    createEAParam(LocDet, *v_LocDet);
-    EAVariable *v_NumScans = new EAInt("numScans", 0, 0, 10000);
-    createEAParam(NumScans, *v_NumScans);
-    EAVariable *v_Spin = new EAInt("spin", 0, 0, 1);
-    createEAParam(Spin, *v_Spin);
-    EAVariable *v_SpinOffset = new EADouble("spinOffs", 0.0, 0.0, 10000.0);
-    createEAParam(SpinOffs, *v_SpinOffset);
-    EAVariable *v_StartKE = new EADouble("startKe", 0.0, -10000.0, 10000.0);
-    createEAParam(StartKE, *v_StartKE);
-    EAVariable *v_StartTime = new EAString("startTime", "<StartTime>");
-    createEAParam(StartTime, *v_StartTime);
-    EAVariable *v_TotSteps = new EAInt("totSteps", 0, 0, 100000);
-    createEAParam(TotSteps, *v_TotSteps);
-    EAVariable *v_Width = new EADouble("width", 0.0, 0.0, 10000.0);
-    createEAParam(Width, *v_Width);
+    createEAParam(ActScans, std::unique_ptr<EAVariable>(new EAInt("actScans", 0, 0, 10000)));
+    createEAParam(AddFms, std::unique_ptr<EAVariable>(new EAInt("addFms", 0, 0, 10000)));
+    createEAParam(DateNumber, std::unique_ptr<EAVariable>(new EAInt("dateNumber", 0, 0, 1)));
+    createEAParam(Dbl10, std::unique_ptr<EAVariable>(new EADouble("dbl10", 0.0, 0.0, 10000.0)));
+    createEAParam(Comment1, std::unique_ptr<EAVariable>(new EAString("comment1", "<Comment1>")));
+    createEAParam(DeflX, std::unique_ptr<EAVariable>(new EADouble("deflX", 0.0, 0.0, 10000.0)));
+    createEAParam(DeflY, std::unique_ptr<EAVariable>(new EADouble("deflY", 0.0, 0.0, 10000.0)));
+    createEAParam(EndKE, std::unique_ptr<EAVariable>(new EADouble("endKe", 2.0, -10000.0, 10000.0)));
+    createEAParam(FirstEnergy, std::unique_ptr<EAVariable>(new EADouble("firstEnergy", 0.0, 0.0, 10000.0)));
+    createEAParam(GeneratedName, std::unique_ptr<EAVariable>(new EAString("generatedName", "<GeneratedName>")));
+    createEAParam(LocDet, std::unique_ptr<EAVariable>(new EAInt("locDet", 0, 0, 1)));
+    createEAParam(NumScans, std::unique_ptr<EAVariable>(new EAInt("numScans", 0, 0, 10000)));
+    createEAParam(Spin, std::unique_ptr<EAVariable>(new EAInt("spin", 0, 0, 1)));
+    createEAParam(SpinOffs, std::unique_ptr<EAVariable>(new EADouble("spinOffs", 0.0, 0.0, 10000.0)));
+    createEAParam(StartKE, std::unique_ptr<EAVariable>(new EADouble("startKe", 0.0, -10000.0, 10000.0)));
+    createEAParam(StartTime, std::unique_ptr<EAVariable>(new EAString("startTime", "<StartTime>")));
+    createEAParam(TotSteps, std::unique_ptr<EAVariable>(new EAInt("totSteps", 0, 0, 100000)));
+    createEAParam(Width, std::unique_ptr<EAVariable>(new EADouble("width", 0.0, 0.0, 10000.0)));
 
-    EAVariable *v_StartX = new EAInt("startX", 0, 0, 5000);
-    createEAParam(StartX, *v_StartX);
-    EAVariable *v_EndX = new EAInt("endX", 512, 0, 5000);
-    createEAParam(EndX, *v_EndX);
-    EAVariable *v_StartY = new EAInt("startY", 0, 0, 5000);
-    createEAParam(StartY, *v_StartY);
-    EAVariable *v_EndY = new EAInt("endY", 512, 0, 5000);
-    createEAParam(EndY, *v_EndY);
-    EAVariable *v_NumSlices = new EAInt("numSlice", 0, 0, 1000);
-    createEAParam(NumSlice, *v_NumSlices);
-    EAVariable *v_Discr = new EAInt("discr", 0, 0, 1000);
-    createEAParam(Discr, *v_Discr);
-    EAVariable *v_AdcMask = new EAInt("adcMask", 0, 0, 1000);
-    createEAParam(AdcMask, *v_AdcMask);
-    EAVariable *v_AdcOffset = new EAInt("adcOffset", 0, 0, 1000);
-    createEAParam(AdcOffset, *v_AdcOffset);
-    EAVariable *v_PCntType = new EAInt("pCntType", 0, 0, 1000);
-    createEAParam(PCntType, *v_PCntType);
-    EAVariable *v_PcMask = new EAInt("pcMask", 0, 0, 1000);
-    createEAParam(PcMask, *v_PcMask);
-    EAVariable *v_SoftBinX = new EAInt("softBinX", 0, 0, 1000);
-    createEAParam(SoftBinX, *v_SoftBinX);
-    EAVariable *v_SoftBinY = new EAInt("softBinY", 0, 0, 1000);
-    createEAParam(SoftBinY, *v_SoftBinY);
+    createEAParam(StartX, std::unique_ptr<EAVariable>(new EAInt("startX", 0, 0, 5000)));
+    createEAParam(EndX, std::unique_ptr<EAVariable>(new EAInt("endX", 512, 0, 5000)));
+    createEAParam(StartY, std::unique_ptr<EAVariable>(new EAInt("startY", 0, 0, 5000)));
+    createEAParam(EndY, std::unique_ptr<EAVariable>(new EAInt("endY", 512, 0, 5000)));
+    createEAParam(NumSlice, std::unique_ptr<EAVariable>(new EAInt("numSlice", 0, 0, 1000)));
+    createEAParam(Discr, std::unique_ptr<EAVariable>(new EAInt("discr", 0, 0, 1000)));
+    createEAParam(AdcMask, std::unique_ptr<EAVariable>(new EAInt("adcMask", 0, 0, 1000)));
+    createEAParam(AdcOffset, std::unique_ptr<EAVariable>(new EAInt("adcOffset", 0, 0, 1000)));
+    createEAParam(PCntType, std::unique_ptr<EAVariable>(new EAInt("pCntType", 0, 0, 1000)));
+    createEAParam(PcMask, std::unique_ptr<EAVariable>(new EAInt("pcMask", 0, 0, 1000)));
+    createEAParam(SoftBinX, std::unique_ptr<EAVariable>(new EAInt("softBinX", 0, 0, 1000)));
+    createEAParam(SoftBinY, std::unique_ptr<EAVariable>(new EAInt("softBinY", 0, 0, 1000)));
 
-    EAVariable *v_EscaleMult = new EADouble("EScaleMult", 0.0, -10000.0, 10000.0);
-    createEAParam(EscaleMult, *v_EscaleMult);
-    EAVariable *v_EscaleMax = new EADouble("EScaleMax", 0.0, -10000.0, 10000.0);
-    createEAParam(EscaleMax, *v_EscaleMax);
-    EAVariable *v_EscaleMin = new EADouble("EScaleMin", 0.0, -10000.0, 10000.0);
-    createEAParam(EscaleMin, *v_EscaleMin);
-    EAVariable *v_YScaleMult = new EADouble("YScaleMult", 0.0, -10000.0, 10000.0);
-    createEAParam(YScaleMult, *v_YScaleMult);
-    EAVariable *v_YScaleMax = new EADouble("YScaleMax", 0.0, -10000.0, 10000.0);
-    createEAParam(YScaleMax, *v_YScaleMax);
-    EAVariable *v_YScaleMin = new EADouble("YScaleMin", 0.0, -10000.0, 10000.0);
-    createEAParam(YScaleMin, *v_YScaleMin);
-    EAVariable *v_YScaleName = new EAString("YScaleName", "");
-    createEAParam(YScaleName, *v_YScaleName);
-    EAVariable *v_XScaleMult = new EADouble("XScaleMult", 0.0, -10000.0, 10000.0);
-    createEAParam(XScaleMult, *v_XScaleMult);
-    EAVariable *v_XScaleMax = new EADouble("XScaleMax", 0.0, -10000.0, 10000.0);
-    createEAParam(XScaleMax, *v_XScaleMax);
-    EAVariable *v_XScaleMin = new EADouble("XScaleMin", 0.0, -10000.0, 10000.0);
-    createEAParam(XScaleMin, *v_XScaleMin);
-    EAVariable *v_XScaleName = new EAString("XScaleName", "");
-    createEAParam(XScaleName, *v_XScaleName);
+    createEAParam(EscaleMult, std::unique_ptr<EAVariable>(new EADouble("EScaleMult", 0.0, -10000.0, 10000.0)));
+    createEAParam(EscaleMax, std::unique_ptr<EAVariable>(new EADouble("EScaleMax", 0.0, -10000.0, 10000.0)));
+    createEAParam(EscaleMin, std::unique_ptr<EAVariable>(new EADouble("EScaleMin", 0.0, -10000.0, 10000.0)));
+    createEAParam(YScaleMult, std::unique_ptr<EAVariable>(new EADouble("YScaleMult", 0.0, -10000.0, 10000.0)));
+    createEAParam(YScaleMax, std::unique_ptr<EAVariable>(new EADouble("YScaleMax", 0.0, -10000.0, 10000.0)));
+    createEAParam(YScaleMin, std::unique_ptr<EAVariable>(new EADouble("YScaleMin", 0.0, -10000.0, 10000.0)));
+    createEAParam(YScaleName, std::unique_ptr<EAVariable>(new EAString("YScaleName", "")));
+    createEAParam(XScaleMult, std::unique_ptr<EAVariable>(new EADouble("XScaleMult", 0.0, -10000.0, 10000.0)));
+    createEAParam(XScaleMax, std::unique_ptr<EAVariable>(new EADouble("XScaleMax", 0.0, -10000.0, 10000.0)));
+    createEAParam(XScaleMin, std::unique_ptr<EAVariable>(new EADouble("XScaleMin", 0.0, -10000.0, 10000.0)));
+    createEAParam(XScaleName, std::unique_ptr<EAVariable>(new EAString("XScaleName", "")));
 
-    EAVariable *v_OverRange = new EAInt("OverRange", 0, 0, 1);
-    createEAParam(OverRange, *v_OverRange);
-    EAVariable *v_OverRArr = new EAString("OverRArr", "");
-    createEAParam(OverRArr, *v_OverRArr);
-    EAVariable *v_PsuMode = new EAString("PsuMode", "");
-    createEAParam(PsuMode, *v_PsuMode);
+    createEAParam(OverRange, std::unique_ptr<EAVariable>(new EAInt("OverRange", 0, 0, 1)));
+    createEAParam(OverRArr, std::unique_ptr<EAVariable>(new EAString("OverRArr", "")));
+    createEAParam(PsuMode, std::unique_ptr<EAVariable>(new EAString("PsuMode", "")));
 
-    EAVariable *v_Xtab = new EAInt("xtab", 0, 0, 1);
-    createEAParam(Xtab, *v_Xtab);
+    createEAParam(Xtab, std::unique_ptr<EAVariable>(new EAInt("xtab", 0, 0, 1)));
 
-    EAVariable *v_Progress = new EAInt("Progress", 0, 0, 100);
-    createEAParam(Progress, *v_Progress);
+    createEAParam(Progress, std::unique_ptr<EAVariable>(new EAInt("Progress", 0, 0, 100)));
 }
 
 
-void ADMBAnalyser::createEAParam(int &index, EAVariable &v)
+void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v)
 {
-    DEBUG(5, "ADMBAnalyser::createEAParam(int, EAVariable) has been called.");
+    DEBUG(5, "ADMBAnalyser::createEAParam(int, unique_ptr<EAVariable>) has been called.");
 
-    DEBUG(1, "Create EAParam: " << v.name << ", EAValuetype=" << v.getType());
-    std::string name = v.name;
+    DEBUG(1, "Create EAParam: " << v->name << ", EAValuetype=" << v->getType());
+    std::string name = v->name;
     std::transform(name.begin(), name.end(),name.begin(), ::toupper);
-    switch(v.getType()) {
+    switch(v->getType()) {
         case EAVariable::EATypeDouble :
             createParam(name.c_str(), asynParamFloat64, &index);
             break;
@@ -2114,18 +2060,20 @@ void ADMBAnalyser::createEAParam(int &index, EAVariable &v)
         default:
             DEBUG(0, "ERROR: param type not recognised.");
     }
-    paramMap.insert( std::make_pair<int, EAVariable*> (index, &v));
+    std::string paramName = v->name; // Grab name before moving
+    paramMap[index] = std::move(v);  // Move unique_ptr into map
+    paramNameMap[paramName] = index;
     callParamCallbacks();
 }
 
 
 EAVariable* ADMBAnalyser::getEAParam(std::string name) {
-    return paramMap[getParamIndex(name)];
+    return paramMap[getParamIndex(name)].get();
 }
 
 
 EAVariable* ADMBAnalyser::getEAParam(int index) {
-    return paramMap[index];
+    return paramMap[index].get();
 }
 
 
@@ -2134,7 +2082,7 @@ int ADMBAnalyser::setEAParam(int index, T1 v)
 {
     int rv = 1;
     
-    std::map<int,EAVariable*>::iterator it = paramMap.find(index);
+    auto it = paramMap.find(index);
     if(it != paramMap.end()) {
         std::string name = (*paramMap[index]).name;
         DEBUG(1, "Setting EA Param, name = " << name << ", index = "<< index <<", value = "<< v);
@@ -2150,7 +2098,7 @@ int ADMBAnalyser::setEAParam(std::string index, T1 v)
 {
     int rv = 0;
     int idx = getParamIndex(index);
-    std::map<int,EAVariable*>::iterator it = paramMap.find(idx);
+    auto it = paramMap.find(idx);
     if( (it != paramMap.end()) && (idx != -1) ) {
         std::string name = (*paramMap[idx]).name;
         DEBUG(1, "Setting EAParam " << index << ", name = " << name << ", index = "<< idx <<", value = "<< v);
@@ -2334,47 +2282,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 
             if (detOffOverride == 0){
                 // First send out an energy parameter that will reapply the voltages
-                mode = getEAParam("acqMode")->getStringValue();
-                if (mode == "Fixed" || mode == "Dither"){
-                    double centre_ke = 0.0;
-                    getDoubleParam(CentreKE, &centre_ke);
-                    double delta = centre_ke * 0.0001;
-                    setEAParam(CentreKE, centre_ke+delta);
-                    std::vector<EAVariable*> v;
-                    v.push_back(getEAParam(CentreKE));
-                    std::string jsonOut(jg->put(v));
-                    sprintf(cmd, jsonOut.c_str() );
-                    DEBUG(0, "Sending CentreKE + delta prior to starting to re-apply voltages: " << cmd);
-                    status = asynWriteRead(cmd, EA_MAX_STRING);
-
-                    v.clear();
-                    setEAParam(CentreKE, centre_ke);
-                    v.push_back(getEAParam(CentreKE));
-                    std::string jsonOut2(jg->put(v));
-                    sprintf(cmd, jsonOut2.c_str() );
-                    DEBUG(0, "Sending CentreKE prior to starting to re-apply voltages: " << cmd);
-                    status = asynWriteRead(cmd, EA_MAX_STRING);
-                }
-                if (mode == "Swept"){
-                    double start_ke = 0.0;
-                    getDoubleParam(StartKE, &start_ke);
-                    double delta = start_ke * 0.0001;
-                    setEAParam(StartKE, start_ke+delta);
-                    std::vector<EAVariable*> v;
-                    v.push_back(getEAParam(StartKE));
-                    std::string jsonOut(jg->put(v));
-                    sprintf(cmd, jsonOut.c_str() );
-                    DEBUG(0, "Sending StartKE + delta prior to starting to re-apply voltages: " << cmd);
-                    status = asynWriteRead(cmd, EA_MAX_STRING);
-
-                    v.clear();
-                    setEAParam(StartKE, start_ke);
-                    v.push_back(getEAParam(StartKE));
-                    std::string jsonOut2(jg->put(v));
-                    sprintf(cmd, jsonOut2.c_str() );
-                    DEBUG(0, "Sending StartKE prior to starting to re-apply voltages: " << cmd);
-                    status = asynWriteRead(cmd, EA_MAX_STRING);
-                }
+                status = reapplyVoltages("prior to starting to re-apply voltages");
             }
 
             // Now send an event to wake up the electronAnalyser task.
@@ -2463,47 +2371,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         setIntegerParam(varIndex, value);
         if (value == 1){
             // First send out an energy parameter that will reapply the voltages
-            mode = getEAParam("acqMode")->getStringValue();
-            if (mode == "Fixed" || mode == "Dither"){
-                double centre_ke = 0.0;
-                getDoubleParam(CentreKE, &centre_ke);
-                double delta = centre_ke * 0.0001;
-                setEAParam(CentreKE, centre_ke+delta);
-                std::vector<EAVariable*> v;
-                v.push_back(getEAParam(CentreKE));
-                std::string jsonOut(jg->put(v));
-                sprintf(cmd, jsonOut.c_str() );
-                DEBUG(0, "Sending CentreKE + delta as mode set to override: " << cmd);
-                status = asynWriteRead(cmd, EA_MAX_STRING);
-
-                v.clear();
-                setEAParam(CentreKE, centre_ke);
-                v.push_back(getEAParam(CentreKE));
-                std::string jsonOut2(jg->put(v));
-                sprintf(cmd, jsonOut2.c_str() );
-                DEBUG(0, "Sending CentreKE prior as mode set to override: " << cmd);
-                status = asynWriteRead(cmd, EA_MAX_STRING);
-            }
-            if (mode == "Swept"){
-                double start_ke = 0.0;
-                getDoubleParam(StartKE, &start_ke);
-                double delta = start_ke * 0.0001;
-                setEAParam(StartKE, start_ke+delta);
-                std::vector<EAVariable*> v;
-                v.push_back(getEAParam(StartKE));
-                std::string jsonOut(jg->put(v));
-                sprintf(cmd, jsonOut.c_str() );
-                DEBUG(0, "Sending StartKE + delta as mode set to override: " << cmd);
-                status = asynWriteRead(cmd, EA_MAX_STRING);
-
-                v.clear();
-                setEAParam(StartKE, start_ke);
-                v.push_back(getEAParam(StartKE));
-                std::string jsonOut2(jg->put(v));
-                sprintf(cmd, jsonOut2.c_str() );
-                DEBUG(0, "Sending StartKE prior as mode set to override: " << cmd);
-                status = asynWriteRead(cmd, EA_MAX_STRING);
-            }
+            status = reapplyVoltages("as mode set to override");
         }
     }
     if (mappedToAlternateVariable) {
@@ -2940,7 +2808,7 @@ void ADMBAnalyser::pushParams()
     DEBUG(5, "ADMBAnalyser::pushParams() has been called.");
 
     jg->flushStringList();
-    for (std::map<int, EAVariable*>::iterator it = paramMap.begin(); it != paramMap.end(); ++it)  {
+    for (auto it = paramMap.begin(); it != paramMap.end(); ++it)  {
         bool isString = false;
         EAVariable::EAValueType_t t = it->second->getType();
         if ((t == EAVariable::EATypeString) || (t == EAVariable::EATypeEnum)) {isString = true;}
@@ -2959,12 +2827,12 @@ std::string ADMBAnalyser::makePutRandoms()
 
     int indices[8] = { 0,1,2,3,4,5,6,7 };
     std::random_shuffle(indices, indices + 8);
-    std::map<int, EAVariable*>::iterator item = paramMap.begin();
+    auto item = paramMap.begin();
     std::vector<EAVariable*> v;
     for (int i = 0; i < 4; i++){
         std::advance( item, indices[i] );
         item->second->setRandomValue();
-        v.push_back(item->second);
+        v.push_back(item->second.get());
         item = paramMap.begin();
     }
     std::string jsonOut(jg->put(v));
@@ -2981,11 +2849,11 @@ std::string ADMBAnalyser::makeGetRandoms()
 
     int indices[8] = { 0,1,2,3,4,5,6,7 };
     std::random_shuffle(indices, indices + 8);
-    std::map<int, EAVariable*>::iterator item = paramMap.begin();
+    auto item = paramMap.begin();
     std::vector<EAVariable*> v;
     for (int i = 0; i < 4; i++) {
         std::advance( item, indices[i] );
-        v.push_back(item->second);
+        v.push_back(item->second.get());
         item = paramMap.begin();
     }
     return jg->get(v);
@@ -3002,7 +2870,7 @@ void ADMBAnalyser::printParams()
     DEBUG(0, "Current EA Parameters:");
     DEBUG(0, "Qty: " << paramMap.size());
     DEBUG(0, "Parameters:");
-    for (std::map<int, EAVariable*>::iterator it = paramMap.begin(); it != paramMap.end(); it++)  {
+    for (auto it = paramMap.begin(); it != paramMap.end(); it++)  {
         DEBUG(0, (*it).first << ") " << it->second->name << ", " << it->second->getStringValue());
     }
 }

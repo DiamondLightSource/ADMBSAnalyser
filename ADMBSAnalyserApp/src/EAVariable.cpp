@@ -94,8 +94,16 @@ int EAEnum::setValue(std::string v) {
 }
 
 int EAEnum::setValue(int v) {
-    // std::cout<<"setting enum, index="<<v<<" allowed values= 0-"<<allowed_values.size()<<std::endl;
-    unsigned int u_v = v;if(u_v < allowed_values.size()){value = v;return 0;}else{return 1;}}
+    // Check for negative values which would pass unsigned comparison
+    if (v < 0) return 1;
+    unsigned int u_v = v;
+    if(u_v < allowed_values.size()){
+        value = v;
+        return 0;
+    } else {
+        return 1;
+    }
+}
 
 std::vector<std::string> EAEnum::getAllowedValues() {return allowed_values;}
 
@@ -123,9 +131,9 @@ int EAInt::getIntMax() {return max;}
 
 /////////////////////////////////////
 
-EADouble::EADouble(std::string n, double v, double m_x, double m_n) : EAVariable(n, EAVariable::EATypeDouble), value(v), min(m_n), max(m_x) {}
+EADouble::EADouble(std::string n, double v, double m_min, double m_max) : EAVariable(n, EAVariable::EATypeDouble), value(v), min(m_min), max(m_max) {}
 
-EADouble::EADouble(std::string n, double v) : EAVariable(n, EAVariable::EATypeDouble), value(v) {}
+EADouble::EADouble(std::string n, double v) : EAVariable(n, EAVariable::EATypeDouble), value(v), min(0.0), max(0.0) {}
 
 EADouble::~EADouble() {}
 

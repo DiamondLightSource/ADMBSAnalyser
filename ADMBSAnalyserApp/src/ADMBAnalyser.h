@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <memory>
 
 // Asyn driver includes
 #include "asynOctetSyncIO.h"
@@ -54,9 +55,7 @@
 
 extern int debug_level;
 
-void set_debug_level(unsigned int level){
-  debug_level = level;
-};
+void set_debug_level(unsigned int level);
 
 #define DEBUG(level, message) { \
   if (debug_level >= level) { \
@@ -123,11 +122,12 @@ private:
     epicsTimeStamp                  scanStart_;
     epicsTimeStamp                  scanCurrent_;
 
-    std::map<int, EAVariable*>      paramMap;
+    std::map<int, std::unique_ptr<EAVariable>>  paramMap;
+    std::map<std::string, int>      paramNameMap;
     int                             getParamIndex(std::string paramName);
     void                            printParams();
     void                            createEAParams();
-    void                            createEAParam(int &i, EAVariable &v);
+    void                            createEAParam(int &i, std::unique_ptr<EAVariable> v);
     void                            pushParams();
     asynStatus                      pushParam(EAVariable *ea);
 
@@ -157,9 +157,8 @@ private:
     };
     ImageDataType                   t_Image;
     bool                            last_scan_;
-    epicsInt32                      byteArrayToInt32(const char* byteArray);
-    void                            int32ToByteArray(epicsInt32 value, char* byteArray);
     char*                           substract_images(const char* image1, const char* image2, int length, int dataSize);
+    asynStatus                      reapplyVoltages(const char* contextMsg);
 
 protected:
     int ADMBAnalyserPauseAcq_;
