@@ -179,6 +179,27 @@ private:
 };
 
 
+// Groups the acquisition-loop state threaded through processNewIndex() and
+// handleImageDataReading() in ADMBAcquisitionController.cpp, replacing what were previously
+// ~10 individual reference parameters on each. receivedIndex is deliberately NOT a member
+// here: processNewIndex() receives it by value from ADMBAnalyserTask() and only its own
+// local copy is passed on (by reference) to handleImageDataReading() -- folding it into this
+// shared, by-reference struct would let handleImageDataReading()'s internal correction of it
+// leak back to the caller, which is not the current behaviour.
+struct AcquisitionFrameState {
+    int lastIndex;
+    int currentIndex;
+    int nextIndex;
+    int currentScanNumber;
+    int previousScanNumber;
+    int currentScanStepNumber;
+    int currentPreImage;
+    int totPreImages;
+    int imageAcqCounter;
+    int acquire;
+};
+
+
 class epicsShareClass ADMBAnalyser : public ADDriver {
 
 public:
@@ -387,10 +408,8 @@ private:
     void                            handleAbortAfterScan(int &abortAfterScan, int &abortScanNumber, int &acquire,
                                                         std::string &mode, int completedScans, int numScans);
     asynStatus                      readAcquisitionStats(int &acquisitionState, int &receivedIndex, int &receivedActScan);
-    asynStatus                      handleImageDataReading(int currentIndex, int &receivedIndex, int imageMode,
-                                                          int numSteps, int numScans, int totSteps, std::string &mode,
-                                                          int &currentScanNumber, int &previousScanNumber, int &currentScanStepNumber,
-                                                          int &imageAcqCounter);
+    asynStatus                      handleImageDataReading(AcquisitionFrameState &frameState, int &receivedIndex,
+                                                          int numSteps, int numScans, int totSteps, std::string &mode);
     void                            handleAcquisitionEndSequence(int &acquire);
 
     // Methods extracted from ADMBAnalyserTask() to reduce function length
@@ -404,19 +423,15 @@ private:
                                                                    int numScans, std::string &mode,
                                                                    int &previousScanNumber, int currentScanNumber,
                                                                    int &stuckSentinelCount, int &acquire);
-    bool                            processNewIndex(int &lastIndex, int &currentIndex,
-                                                   int &nextIndex, int receivedIndex, int totSteps,
+    bool                            processNewIndex(AcquisitionFrameState &frameState, int receivedIndex, int totSteps,
                                                    int acquisitionState, int receivedActScan, int numScans,
-                                                   std::string &mode, int numSteps, int imageMode, int numImages,
-                                                   int &currentScanNumber, int &previousScanNumber,
-                                                   int &currentScanStepNumber, int &currentPreImage,
-                                                   int &totPreImages, int &imageAcqCounter, int &acquire);
+                                                   std::string &mode, int numSteps, int imageMode, int numImages);
 
     std::vector<double>             energy_scale;
     std::vector<double>             lens_scale;
 
     // A1Soft resets Image32Main to 0 for the last scan in fixed mode (LabVIEW-side bug, tracked
-    // as documentation/Interface_Improvement_Suggestions.md §1.3); this workaround must stay
+    // as documentation/Interface_Improvement_Suggestions.md); this workaround must stay
     // until that LabVIEW-side fix ships.
     enum ImageDataType {
         t_ImageBuff = 0,        // Accumulated image

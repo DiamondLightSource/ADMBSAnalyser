@@ -234,9 +234,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
       return;
     }
 
-    /* Setup flag to state this is our first connection, then attempt to establish TCP connections to the analyser
-    and create the threads for acquisition and live data handling.
-    If connection fails, the driver will keep trying to reconnect every time the user tries to write to a parameter. */
+    /* Establish the initial connection before creating the acquisition and live threads. */
     firstConnect_ = true;
     this->controlMutex_ = epicsMutexCreate();
     this->dataMutex_ = epicsMutexCreate();

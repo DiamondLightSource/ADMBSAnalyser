@@ -177,7 +177,7 @@ static void test_Stats_PartialRead()
 {
     const char *testName = __func__;
     MockTransport t;
-    // Queue only 20 bytes (half the 40-byte header)
+    // Queue only 20 bytes of the 44-byte header.
     std::vector<char> partial = makeStatsHeader(1, 1, 0);
     partial.resize(20);
     t.queueBytes(partial);
@@ -330,7 +330,7 @@ static void test_Data_PartialHeader()
 {
     const char *testName = __func__;
     MockTransport t;
-    // Queue only 20 bytes — not a complete 40-byte header
+    // Queue only 20 bytes — not a complete 44-byte header
     std::vector<char> partial = makeDataHeader(0xF0F0, 1, 1, 0, 0, 0, 0, 0, 0, 0);
     partial.resize(20);
     t.queueBytes(partial);
@@ -734,7 +734,7 @@ static void test_Data_TransportErrorGivesPartialHeader()
 
 static void test_Data_PartialFollowUpContinues()
 {
-    // Zero-dim placeholder; the follow-up slot has only 20 bytes (< 40).
+    // Zero-dim placeholder; the follow-up slot has only 20 bytes (< 44).
     // The partial read must trigger the `continue` branch, not crash or error.
     // With maxAttempts=1, the single attempt sees a partial and the loop exits
     // → Timeout.
@@ -742,12 +742,12 @@ static void test_Data_PartialFollowUpContinues()
     MockTransport t;
     // Zero-dim header
     t.queueBytes(makeDataHeader(0xF0F0, 5, 1, 2, 0, 0, 0, 0, 0, 0));
-    // Partial follow-up: only 20 bytes, not the full 40-byte header
+    // Partial follow-up: only 20 bytes, not the full 44-byte header
     std::vector<char> partial = makeDataHeader(0xF0F0, 5, 1, 2, 3, 3, 36, 3, 3, 36);
     partial.resize(20);
     t.queueBytes(partial);
 
-    // Attempt 0: reads 20 bytes (nread != 40) → continue; loop exhausted → Timeout
+    // Attempt 0: reads an incomplete header; loop exhausted → Timeout
     DataFrame f = readDataFrame(t, 0.0, 0.0, 0.0, /*maxAttempts=*/1);
 
     CHECK(f.status       == DataFrame::Timeout);

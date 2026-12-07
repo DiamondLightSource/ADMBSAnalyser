@@ -26,7 +26,7 @@
 void ADMBAnalyser::setEnergyScales()
 /**
  * Recompute and push the energy-scale and lens-scale waveform arrays (EScale_RBV/LScale_RBV)
- * from LabVIEW's current min/mult/count EA parameters; called whenever any of those change.
+ * from LabVIEW's current min/mult/count EA parameters.
  */
 {
     DEBUG(5, "ADMBAnalyser::setEnergyScales() has been called.");
@@ -62,7 +62,7 @@ std::vector<char> ADMBAnalyser::substract_images(const char* image1, const char*
 /**
  * Get the difference between two image data arrays.
  * Used to reconstruct Image32Main for the last fixed-mode scan (see the workaround note in
- * dataCallback() and documentation/Interface_Improvement_Suggestions.md §1.3).
+ * dataCallback() and documentation/Interface_Improvement_Suggestions.md).
  *
  * @param image1 input data array to substract background from
  * @param image2 input background data array to substract
@@ -132,7 +132,7 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
     }
 
     // A1Soft itself resets Image32Main to 0 for the last scan in fixed mode; this is a
-    // LabVIEW-side bug (documentation/Interface_Improvement_Suggestions.md §1.3), not a driver
+    // LabVIEW-side bug (documentation/Interface_Improvement_Suggestions.md), not a driver
     // design choice, and this reconstruction must stay until that LabVIEW-side fix ships.
     if ((last_scan_) && (t_Image == t_ImageBuff)) {
         DEBUG(3, "Calculating Image32Main data for the last acquisition scan.");
@@ -269,7 +269,7 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
 asynStatus ADMBAnalyser::getImageSize()
 /**
  * Update the Json generator and areaDetector parameters with the current image size values.
- * Image sizes cannot be modified in EPICS; values must be changed through Labview A1Soft.
+ * ROI and binning values are mapped to areaDetector dimensions.
  */
 {
     DEBUG(5, "ADMBAnalyser::getImageSize() has been called.");

@@ -1,0 +1,57 @@
+ADMBSAnalyser
+Copyright Diamond Light Source Ltd.
+
+This product includes third-party software, vendored (not fetched at build
+time) under ADMBSAnalyserApp/JsonGenerator/, for reasons explained in
+documentation/Architecture_And_Operations.md:
+
+--------------------------------------------------------------------------------
+
+RapidJSON
+Copyright (C) 2015 THL A29 Limited, a Tencent company, and Milo Yip.
+All rights reserved.
+(see https://github.com/Tencent/rapidjson/blob/master/license.txt)
+
+Licensed under the MIT License (the "License"); you may not use this file
+except in compliance with the License. You may obtain a copy of the License at
+
+    http://opensource.org/licenses/MIT
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+License for the specific language governing permissions and limitations
+under the License.
+
+Applies to: ADMBSAnalyserApp/JsonGenerator/*.h (excluding JsonGenerator.h),
+ADMBSAnalyserApp/JsonGenerator/error/, ADMBSAnalyserApp/JsonGenerator/internal/,
+ADMBSAnalyserApp/JsonGenerator/schema/.
+
+--------------------------------------------------------------------------------
+
+msinttypes (ISO C9x compliant stdint.h/inttypes.h for Microsoft Visual Studio)
+Copyright (c) 2006-2013 Alexander Chemeris. All rights reserved.
+(see https://github.com/conda-forge/msinttypes-feedstock/blob/main/LICENSE)
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice,
+     this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in the
+     documentation and/or other materials provided with the distribution.
+  3. Neither the name of the product nor the names of its contributors may
+     be used to endorse or promote products derived from this software
+     without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+
+Applies to: ADMBSAnalyserApp/JsonGenerator/msinttypes/*.
+
+--------------------------------------------------------------------------------
+
+All other files in this repository are original work licensed under the
+terms in LICENSE, unless stated otherwise in that file's own header.

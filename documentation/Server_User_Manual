@@ -20,7 +20,7 @@ Definitions
 ====================================
 Requirements
 ====================================
-The server has been written in 32-bit LabVIEW 2016 for Windows and is included with A1Soft. It therefore has the same requirements as A1Soft. This document is written for A1Soft v20250227.
+The server has been written in 32-bit LabVIEW 2016 for Windows and is included with A1Soft. It therefore has the same requirements as A1Soft. This document is written for A1Soft v20260924.
 The included test client requires python3, numpy, and matplotlib.
 
 

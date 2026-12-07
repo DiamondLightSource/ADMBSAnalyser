@@ -74,7 +74,7 @@ static void dumpRawBuffer(const char *label, const char *buf, size_t nread)
 }
 
 // ---------------------------------------------------------------------------
-// Internal: parse all 10 fields of a 44-byte header into a RawHeader.
+// Internal: parse all 11 fields of a 44-byte header into a RawHeader.
 // ---------------------------------------------------------------------------
 
 struct RawHeader {

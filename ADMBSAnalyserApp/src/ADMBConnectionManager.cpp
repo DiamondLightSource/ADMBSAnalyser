@@ -28,8 +28,8 @@
 asynStatus ADMBAnalyser::makeConnection()
 /**
  * Establish connection to the analyser. This includes connecting to the control,
- * data, and live-data channels. If this is the first connection, it also pulls 
- * all EA parameters from LabVIEW via JSON, initializes parameters and sets default values.
+ * data, and live-data channels. On initialisation it imports EA parameters
+ * from LabVIEW and validates image dimensions.
  */
 {
     DEBUG(5, "ADMBAnalyser::makeConnection() has been called.");

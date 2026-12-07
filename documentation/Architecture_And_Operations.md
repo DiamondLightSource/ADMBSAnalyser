@@ -1,301 +1,313 @@
-# ADMBSAnalyser — Architecture & Operations Reference
+# Architecture and operations
 
-This document supplements [README.md](../README.md) (which already covers source-code
-organisation, protocol details, build instructions, and the PV reference table in depth) with:
-diagrams of the driver's control flow and concurrency model, a consolidated public-API /
-error-condition / usage-pattern summary, and the concurrency model referenced by
-[REFACTORING_PLAN.md](REFACTORING_PLAN.md) Phase 10 (thread-safety) and Phase 9
-(protocol/transport robustness).
+This guide describes the checked-in implementation. For wire fields see the
+[LabVIEW interface](LabVIEW_Interface_Requirements.md); for test scope and
+open work see [development status](Development_Status.md).
 
-Read this alongside README.md §§1–8 rather than as a replacement for it.
-
----
-
-## 1. Purpose and scope (one paragraph)
-
-`ADMBSAnalyser` is an EPICS areaDetector driver (`ADDriver` subclass) that operates an **MB
-Scientific hemispherical electron energy analyser** by acting as a TCP client to a proprietary
-LabVIEW server application ("A1Soft", VI `GenAcqTE`). It translates EPICS record writes into
-line-delimited JSON commands (`GET`/`SET`/`ACTION`) over a control socket, drives a Fixed/Swept/
-Dither acquisition state machine, and republishes binary image frames received over two further
-TCP sockets (data + live-preview) as standard areaDetector `NDArray`s, so that the full
-areaDetector plugin chain (file writers, ROI, statistics, PVAccess) works unmodified.
-
-## 2. Supported hardware / software versions
-
-| Component | Version / identity |
-|---|---|
-| Analyser | MB Scientific hemispherical electron analyser |
-| Control software | LabVIEW "A1Soft", VI `GenAcqTE`, v20250227 (32-bit LabVIEW 2016 for Windows) — see README header |
-| EPICS base | R3.14.12.7 |
-| Base classes | `asyn`, `areaDetector`/`ADCore` (`ADDriver`) |
-| Transport | 3 independent TCP/IP sockets: control (JSON), data, live-data — default ports 1234/1235/1236 |
-
-## 3. Configuration and input requirements
-
-- **Constructor / IOC-shell arguments** (`ADMBAnalyserConfig`): `portName`, three asyn port names
-  (already configured via `drvAsynIPPortConfigure` pointing at the LabVIEW host:port), asynPort
-  I/O buffer sizing (`maxBuffers`, `maxMemory`), thread `priority`/`stackSize`, and `debugLevel`
-  (0–5, see the logging policy table in [REFACTORING_PLAN.md](REFACTORING_PLAN.md) Phase 7).
-- **Network reachability**: the IOC host must be able to reach the LabVIEW host on all three
-  ports simultaneously; LabVIEW must accept reconnects on all three at any time (README §1.2 in
-  the original interface requirements doc — see `LabVIEW_Interface_Requirements.md`).
-- **EPICS database**: `db/ADMBSAnalyser_detail.template` + `db/detApp.template`, loaded with the
-  usual `$(P)$(R)` macros.
-- **`EPICS_CA_MAX_ARRAY_BYTES`** must be raised (example startup script uses 20,000,000) to
-  accommodate full-resolution image arrays.
-
-## 4. Main public API surface
-
-| Surface | Entry points |
-|---|---|
-| IOC-shell function | `ADMBAnalyserConfig(portName, ctrlPort, dataPort, livePort, maxBuffers, maxMemory, priority, stackSize, debugLevel)` |
-| asyn parameter interfaces implemented | `asynInt32`, `asynFloat64`, `asynOctet`, `asynEnum`, `asynFloat64Array` (energy/lens scale waveforms), plus everything inherited from `ADDriver`/`asynNDArrayDriver` |
-| Key write entry points (override `ADDriver`) | `writeInt32`, `writeFloat64`, `writeOctet`, `readEnum` |
-| Key EPICS PVs (control) | `Acquire`, `AcqMode`, `NumScans`, `NumSteps`, `Frames`, `AbortAfterScan`, `PAUSE`, `CONNECT`, `DetectorOff` — full table in README §8 |
-| Key EPICS PVs (readback / data) | `EScale_RBV`, `LensScale_RBV`, `Progress_RBV`, `ProgressPct_RBV`, `CompletedScans_RBV`, image data via the standard `NDArray`/`NDStdArrays` plugin chain |
-
-## 5. Expected outputs
-
-- One `NDArray` callback per acquired frame, containing **two images** side by side in the
-  driver's internal accounting (Image1 = single-acquisition frame, Image2 = accumulated frame —
-  see `LabVIEW_Interface_Requirements.md` §3.2), delivered to the standard areaDetector plugin
-  chain (`NDStdArrays`, `NDFileHDF5`, etc. as configured downstream).
-- A continuous stream of live-preview `NDArray` callbacks (~3 Hz by default) independent of
-  whether an acquisition is running, while `ADMBAnalyser_LIVEDATA_ENABLE` is set.
-- Progress/timing PVs updated throughout an acquisition (`CurrentStepNumber_RBV`,
-  `CurrentScanNumber_RBV`, `ScanTime_RBV`, etc.).
-- Energy (`EScale_RBV`) and lens (`LensScale_RBV`) axis waveforms recomputed whenever the
-  relevant parameters change.
-
-## 6. Error conditions and operator-visible signals
-
-| Condition | Detection | Operator-visible signal | Recovery |
-|---|---|---|---|
-| LabVIEW unreachable / connection lost | `asynStatus` from connect calls, or heartbeat (`readStatus`) failure | `ADMBAnalyser_CONNECTED=0`, `ADStatus=ADStatusError`, `ADStatusMessage="Disconnected from the LabVIEW application"` | Write any value to `CONNECT` PV, or driver's own reconnect-on-write-attempt logic |
-| JSON reply `id` mismatch (out-of-order reply) | `ADMBProtocolHandler::tryWriteReadCommand` | Logged at ERROR (level 0); command treated as failed | Next command attempt; if persistent, indicates a LabVIEW-side desync — reconnect |
-| JSON reply `response:"ERROR"` | `doJsonCommand` | `ADStatusMessage` set to LabVIEW's error string | Depends on cause (usually an out-of-range SET); operator corrects the value |
-| Corrupt/unexpected frame marker (≠ `0xF0F0`) | `asynDataStatsWriteRead`/`asynDataWriteRead`/`asynLiveDataRead` | Logged at ERROR; frame discarded, `flushData()` invoked (data channel) | Automatic; if marker errors recur, the data socket may be desynchronised — reconnect |
-| Parameter write rejected due to acquisition/mode state | `writeInt32`/`writeFloat64` gatekeeping (see README §5, `Interface_Improvement_Suggestions.md`) | `asynError` return + explanatory `ADStatusMessage` (e.g. "Cannot set NumSteps in fixed mode") | Change mode/stop acquisition first, then retry |
-| Stuck acquisition (frame index not advancing) | Watchdog counter (`stuckSentinelCount`) in the acquisition task | Logged at WARNING once the threshold is hit; acquisition eventually errors out rather than hanging forever | Investigate LabVIEW-side state; reconnect/restart acquisition |
-| Out-of-range parameter value | LabVIEW's own SET validation (driver does not currently pre-validate — see Phase 15.2 of the refactoring plan) | LabVIEW returns `ERROR`; surfaced as above | Correct the value |
-
-## 7. Typical usage patterns
-
-1. **Startup**: configure the three asyn IP ports, instantiate `ADMBAnalyserConfig(...)`, load
-   the database, `iocInit`. The driver performs its first connection and parameter sync
-   automatically (`makeConnection()` → `getAll()`).
-2. **Configure an acquisition**: set `AcqMode`, then mode-specific energy parameters in the
-   documented order for Swept mode (`StepSize` → `StartKE` → `NumSteps`, see
-   `LabVIEW_Interface_Requirements.md` §5.3), then `NumScans`, `Frames`.
-3. **Run**: set `Acquire=1`; monitor `Progress_RBV`/`ProgressPct_RBV`/`CurrentScanNumber_RBV`;
-   images arrive via the configured `NDArray` plugin chain (file writer, PVAccess viewer, etc.).
-4. **Pause/resume**: set `PAUSE=1` to stop requesting new images while continuing to poll status;
-   clear it to resume.
-5. **Abort**: set `Acquire=0` to stop immediately, or set `AbortAfterScan=N` beforehand to stop
-   cleanly after N scans complete.
-6. **Live preview outside acquisition**: enable `ADMBAnalyser_LIVEDATA_ENABLE` at any time
-   (independent of `Acquire`) to stream the live-preview channel to its own `NDArray` output.
-7. **Recover from a dropped connection**: write any value to `CONNECT`; the driver re-runs the
-   full connect/reconnect sequence for all three sockets and re-syncs parameters.
-
----
-
-## 8. Component / responsibility diagram
+## Components and ownership
 
 ```mermaid
-graph TB
-    subgraph EPICS["EPICS / areaDetector layer"]
-        Rec[EPICS Database Records]
-        Plugins[areaDetector Plugin Chain<br/>NDStdArrays, NDFileHDF5, NDPva, ...]
-    end
-
-    subgraph Driver["ADMBAnalyser driver (libADMBSAnalyser.so)"]
-        Main[ADMBAnalyser.cpp<br/>ctor, writeInt32/Float64/Octet]
-        Acq[ADMBAcquisitionController.cpp<br/>acquisition + live-data task loops]
-        Conn[ADMBConnectionManager.cpp<br/>connect/disconnect/heartbeat]
-        Data[ADMBDataProcessor.cpp<br/>image callbacks, energy/lens scales]
-        Param[ADMBParameterManager.cpp<br/>EA <-> EPICS parameter sync]
-        Proto[ADMBProtocolHandler.cpp<br/>asyn I/O, JSON dispatch]
-        EAV[EAVariable.cpp<br/>typed parameter values]
-        FP[FrameProtocol.cpp<br/>binary frame parsing]
-        AC[AcquisitionCounters.cpp<br/>scan/step arithmetic]
-        IA[ImageArithmetic.h]
-        JG[JsonGenerator<br/>JSON build/parse]
-        IT[ITransport.h / AsynTransport.cpp]
-    end
-
-    subgraph LV["LabVIEW A1Soft / GenAcqTE"]
-        JSONSock[(Control socket :1234<br/>JSON)]
-        DataSock[(Data socket :1235<br/>binary frames)]
-        LiveSock[(Live-data socket :1236<br/>binary frames)]
-    end
-
-    Rec <--> Main
-    Main --> Param
-    Main --> Conn
-    Acq --> Proto
-    Acq --> Data
-    Acq --> AC
-    Conn --> Proto
-    Conn --> Param
-    Proto --> FP
-    Proto --> JG
-    Proto --> IT
-    Data --> IA
-    Data --> Plugins
-    Main --> EAV
-    Param --> EAV
-    IT <--> JSONSock
-    IT <--> DataSock
-    IT <--> LiveSock
+flowchart LR
+    PV[EPICS records] --> Driver[ADMBAnalyser : ADDriver]
+    Driver --> Params[Parameter manager / EAVariable]
+    Driver --> Acq[Acquisition controller]
+    Driver --> Conn[Connection manager]
+    Acq --> Protocol[Protocol handler]
+    Conn --> Protocol
+    Protocol --> JSON[JsonGenerator / RapidJSON]
+    Protocol --> Frame[FrameProtocol]
+    Protocol --> Transport[ITransport / AsynTransport]
+    Frame --> Transport
+    Transport <-->|JSON control| LV[LabVIEW server]
+    Transport <-->|binary data and live| LV
+    Protocol --> Data[Data processor]
+    Data --> Plugins[NDArray plugins]
 ```
 
-## 9. Connection / reconnection sequence
+The subsystem `.cpp` files implement methods of **one** `ADMBAnalyser` class,
+not independent manager objects. The headers beside them are navigation aids;
+the class and shared state are declared in
+[ADMBAnalyser.h](../ADMBSAnalyserApp/src/ADMBAnalyser.h).
+
+| Location | Responsibility |
+|---|---|
+| [ADMBAnalyser.cpp](../ADMBSAnalyserApp/src/ADMBAnalyser.cpp) | IOC configuration, construction, EPICS writes, validation and enum reads |
+| [ADMBAcquisitionController.cpp](../ADMBSAnalyserApp/src/ADMBAcquisitionController.cpp) | Acquisition and live threads, commands, index tracking and termination |
+| [ADMBConnectionManager.cpp](../ADMBSAnalyserApp/src/ADMBConnectionManager.cpp) | Three connections, heartbeat, standby polling and shutdown |
+| [ADMBParameterManager.cpp](../ADMBSAnalyserApp/src/ADMBParameterManager.cpp) | EA parameter registration, name lookup and JSON-to-EPICS import |
+| [ADMBProtocolHandler.cpp](../ADMBSAnalyserApp/src/ADMBProtocolHandler.cpp) | Control I/O, frame reads, error handling and callbacks |
+| [ADMBDataProcessor.cpp](../ADMBSAnalyserApp/src/ADMBDataProcessor.cpp) | Image conversion/callbacks, ROI sizing and axis waveforms |
+| [EAVariable.cpp](../ADMBSAnalyserApp/src/EAVariable.cpp), [JsonGenerator.cpp](../ADMBSAnalyserApp/JsonGenerator/JsonGenerator.cpp) | Typed EA values and JSON serialisation/parsing using vendored RapidJSON |
+| [FrameProtocol.cpp](../ADMBSAnalyserApp/src/FrameProtocol.cpp), [ITransport.h](../ADMBSAnalyserApp/src/ITransport.h), [AsynTransport.cpp](../ADMBSAnalyserApp/src/AsynTransport.cpp) | Binary parsing and transport abstraction; `MockTransport` supports standalone tests |
+| [AcquisitionCounters.cpp](../ADMBSAnalyserApp/src/AcquisitionCounters.cpp), [ModeRestriction.h](../ADMBSAnalyserApp/src/ModeRestriction.h), [ImageArithmetic.h](../ADMBSAnalyserApp/src/ImageArithmetic.h) | Testable counter, mode-restriction and pixel arithmetic helpers |
+| [Db](../ADMBSAnalyserApp/Db), [op](../ADMBSAnalyserApp/op), [etc](../etc) | Records, displays, example IOC definition, builder, simulator and tests |
+
+`paramMap` owns typed EA values by asyn parameter index; `paramNameMap` maps
+LabVIEW names to indices. A JSON GET/SET response replaces matching EA values
+and updates EPICS parameters. String-backed mode/lens/pass-energy/slit choices
+are mapped to indices from their comma-separated list parameters. Some ADBase
+parameters are aliases rather than independent LabVIEW values; see
+[readback classification](RBV_Import_Classification.md).
+
+### Protocol and test navigation
+
+| Entry point | Maintenance purpose |
+|---|---|
+| `doJsonCommand()` / `tryWriteReadCommand()` | Send a generated control request, parse its reply and check IDs |
+| `asynDataStatsWriteRead()` / `asynDataWriteRead()` / `asynLiveDataRead()` | Coordinate control requests, binary parsers, error handling and callbacks |
+| `readStatsFrame()` / `readDataFrame()` / `readLiveFrame()` | Parse frames via `ITransport`, returning status and parsed data without EPICS dependencies |
+| `AsynTransport` / `MockTransport` | Production asyn adapter / scripted transport for parser tests |
+| `dataCallback()` / `setEnergyScales()` | Publish acquired NDArrays / calculate axis waveforms |
+
+For parser changes, extend [test_FrameProtocol.cpp](../etc/tests/test_FrameProtocol.cpp)
+with fragmented input, malformed frames or response ordering as appropriate.
+Mock tests do not prove behaviour of the real asyn stack or LabVIEW server.
+
+## Connections and lifecycle
 
 ```mermaid
 sequenceDiagram
-    participant Op as Operator (write to CONNECT PV)
-    participant Main as ADMBAnalyser
-    participant CM as ADMBConnectionManager
-    participant Ctrl as Control socket :1234
-    participant DataS as Data socket :1235
-    participant LiveS as Live-data socket :1236
-
-    Op->>Main: writeInt32(CONNECT, x)
-    Main->>CM: makeConnection()
-    CM->>CM: new JsonGenerator() (first connect only)
-    CM->>Ctrl: pasynCommonSyncIO connect/reconnect
-    Ctrl-->>CM: connected
-    Note over CM: sleep(1) — LabVIEW must be<br/>ready before first message
-    CM->>DataS: connect (no forced reconnect on first connect)
-    DataS-->>CM: connected
-    CM->>LiveS: connect (liveMutex_ held)
-    LiveS-->>CM: connected
-    CM->>Ctrl: GET "*"  (getAll)
-    Ctrl-->>CM: full parameter set (JSON)
-    CM->>CM: updateParameters() -> EPICS PVs
-    CM->>Main: ADMBAnalyserParamsInstantiated_ = true
-    Main-->>Op: ADMBAnalyser_CONNECTED = 1
+    participant IOC
+    participant Driver
+    participant Server as LabVIEW
+    IOC->>Driver: ADMBAnalyserConfig (three asyn port names)
+    Driver->>Server: connect control, data, live
+    Note over Driver: Control connect waits 1 s
+    Driver->>Server: GET *
+    Server-->>Driver: parameter values
+    Driver->>Driver: import, size/validate ROI, initialise parameters
+    Driver->>Driver: start acquisition and live threads
+    Note over IOC,Driver: Idle ReadStatus record triggers GET * heartbeat
+    IOC->>Driver: CONNECT write after failure
+    Driver->>Server: reconnect channels
 ```
 
-## 10. Acquisition state machine (Fixed/Dither mode shown; Swept differs per README §5.2)
+First connection does not deliberately send STOP or DET_OFF: LabVIEW may
+still be acquiring after an IOC restart. The first successful parameter import
+performs image-size validation and `pushParams()`; subsequent
+`makeConnection()` calls do **not** explicitly perform a full `getAll()`.
+`pushParams()` populates the generator's type list; it is not a bulk hardware
+SET. ROI validation can send SETs if it finds invalid dimensions. Idle
+`ReadStatus` provides subsequent refreshes. If initial construction
+returns on connection failure, the two task threads and exit hook are not
+created; a later CONNECT can reconnect but does not create those threads.
+Start the server before the IOC and restart the IOC if initialisation failed.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> AwaitingReadiness: Acquire=1 -> ACTION START
-    AwaitingReadiness --> Running: data-socket header index=0 received<br/>(readiness signal, lastIndex -1 -> 0)
-    Running --> Running: new frame index received -> dataCallback() -> NDArray
-    Running --> Paused: PAUSE=1 (still polls GET_ACQ_STATS)
-    Paused --> Running: PAUSE=0
-    Running --> ScanBoundary: previousScanNumber != currentScanNumber
-    ScanBoundary --> Running: NumScans not reached
-    ScanBoundary --> Stopping: NumScans reached OR AbortAfterScan hit
-    Running --> Stopping: Acquire=0 (manual stop)
-    Running --> Stuck: frame index unchanged for stuckSentinelCount polls
-    Stuck --> Stopping: watchdog gives up (logged WARNING)
-    Stopping --> Idle: ACTION STOP acknowledged, stop event signalled
-```
+The idle heartbeat disconnects on GET failure. `CONNECT` is the explicit
+reconnection path; other writes are not a general automatic reconnect.
+`connectData()` also reconnects immediately before each START. Initial TCP
+connect can block on older asyn versions independently of `ControlTimeout`.
+At IOC exit the hook requests both threads to stop, wakes the acquisition
+thread and disconnects after a short wait; it does not join the threads.
 
-## 11. Per-frame data-acquisition sequence (steady-state polling loop)
+## Acquisition sequence
 
 ```mermaid
 sequenceDiagram
-    participant Task as ADMBAnalyserTask (acquisition thread)
-    participant Proto as ADMBProtocolHandler
-    participant Ctrl as Control socket
-    participant DataS as Data socket
-    participant Data as ADMBDataProcessor
-    participant NDA as NDArray plugin chain
-
-    loop every ACQ_STATS_POLL_INTERVAL while acquiring
-        Task->>Proto: getAcquisitionStats()
-        Proto->>Ctrl: ACTION GET_ACQ_STATS
-        Ctrl-->>Proto: OK
-        Proto->>DataS: read 40-byte stats header
-        DataS-->>Proto: marker, frame index, acqState, activeScan
-        alt marker invalid or timeout
-            Proto-->>Task: handleAcquisitionStatsError() (timeout = normal, else logged ERROR)
-        else frame index unchanged
-            Proto-->>Task: handleUnchangedIndexConditions() (watchdog, terminal-state checks)
-        else new frame index
-            Task->>Proto: getAcquisitionImage()
-            Proto->>Ctrl: ACTION GET_IMAGE
-            Ctrl-->>Proto: OK
-            Proto->>DataS: read 40-byte image header + Image1 + Image2
-            Note over Proto,DataS: zero-dim placeholder header<br/>(scan 2+) transparently skipped
-            DataS-->>Proto: header + pixel bodies
-            Proto->>Data: dataCallback(pData, w, h, index)
-            Data->>Data: vertical flip; Image32Main-zero<br/>workaround if last scan (Fixed mode)
-            Data->>NDA: doCallbacksGenericPointer(NDArray)
+    participant Op as EPICS client
+    participant Task as acquisition thread
+    participant Ctrl as control socket
+    participant Data as data socket
+    participant Plug as NDArray plugins
+    Op->>Task: Acquire=1 (start event)
+    Task->>Data: drain stale bytes
+    Task->>Task: reset counters; select mode; build axes
+    Task->>Data: reconnect; release old acquired arrays
+    Task->>Ctrl: ACTION START
+    Ctrl-->>Task: acknowledgement
+    Note over Task: optional AcqStartDelay; drain data again
+    loop while acquiring and not paused
+        Task->>Ctrl: ACTION GET_ACQ_STATS
+        Ctrl-->>Task: acknowledgement
+        Data-->>Task: 44-byte correlated stats header
+        alt accepted changed index
+            Task->>Ctrl: ACTION GET_IMAGE
+            Ctrl-->>Task: acknowledgement
+            Data-->>Task: 44-byte header and image bodies
+            Task->>Plug: eligible Image32Main and accumulated callbacks
+            Task->>Task: update counters, times and scan boundary
+        else unchanged, stale or not ready
+            Task->>Task: re-poll / check terminal conditions and watchdog
         end
     end
-```
-
-## 12. Live-data streaming sequence (runs independently of acquisition)
-
-```mermaid
-sequenceDiagram
-    participant LiveTask as ADMBAnalyserLiveDataTask (live-data thread)
-    participant Proto as ADMBProtocolHandler
-    participant LiveS as Live-data socket :1236
-    participant Data as ADMBDataProcessor
-    participant NDA as NDArray plugin chain
-
-    loop continuously while LIVEDATA_ENABLE=1
-        LiveTask->>Proto: asynLiveDataRead()
-        Proto->>LiveS: read 20-byte header + body
-        alt marker invalid
-            LiveS-->>Proto: corrupt frame
-            Proto-->>LiveTask: discard, no flush (see Phase 11 note on asymmetry)
-        else valid frame
-            LiveS-->>Proto: marker, index=-1, width, height, body
-            Proto->>Data: liveDataCallback(pData, w, h)
-            Data->>NDA: doCallbacksGenericPointer(NDArray)
-        end
+    opt worker observes Acquire=0 in its end sequence
+        Task->>Ctrl: ACTION STOP
     end
 ```
 
-## 13. Concurrency model (threads and shared state)
+`Acquire=1` signals the worker, which initialises from the imported EA values,
+not a bulk SET of all acquisition parameters. Individual EPICS writes send
+their SETs earlier. A 2 ms minimum stats-poll interval limits request rate;
+timeouts with no stats header normally cause another poll. A changed index is
+filtered for readiness, stale data and scan-boundary cases before GET_IMAGE.
+`ImageIndex_RBV` is the raw stats index; it is not proof that its image was
+published.
 
-```mermaid
-graph LR
-    subgraph Threads
-        T1[ADMBAnalyserTask<br/>acquisition thread]
-        T2[ADMBAnalyserLiveDataTask<br/>live-data thread]
-        T3[EPICS callback thread(s)<br/>writeInt32/Float64/Octet]
-    end
-
-    subgraph Shared["Shared mutable state"]
-        Lock["ADDriver asyn-port lock<br/>this->lock()/unlock()"]
-        LiveLock["liveMutex_"]
-        JG["jg (JsonGenerator*)"]
-        CT["controlTransport_"]
-        DT["dataTransport_"]
-        LT["liveDataTransport_"]
-        PM["paramMap / EPICS parameter library"]
-    end
-
-    T1 -- guarded by --> Lock
-    T3 -- guarded by --> Lock
-    Lock -.protects.-> PM
-    Lock -.intended to protect, currently partial - see Phase 10.-> JG
-    Lock -.intended to protect, currently partial - see Phase 10.-> CT
-    Lock -.intended to protect, currently partial - see Phase 10.-> DT
-    T2 -- guarded by --> LiveLock
-    LiveLock -.protects only connectLiveData, not steady-state reads - see Phase 10.-> LT
-```
-
----
-
-## 14. Test coverage map (summary — full detail in REFACTORING_PLAN.md Phase 14)
-
-| Testable, EPICS-free layer | Coverage | Not yet unit-testable (requires EPICS/asyn runtime) |
+| Property | Fixed / FixedTrigd / Dither | Swept |
 |---|---|---|
-| `AcquisitionCounters`, `EAVariable`, `FrameProtocol`, `JsonGenerator`, `ImageArithmetic` | 168 unit tests (`etc/tests/`) | `ADMBAnalyser`, `ADMBAcquisitionController`, `ADMBConnectionManager`, `ADMBParameterManager`, `AsynTransport` |
-| Full JSON+binary protocol, server-side | 64 tests (`etc/simulator/test_labview_simulator.py`) | End-to-end IOC-vs-simulator acquisition cycle (manual only today) |
+| Expected first real index | 1; index 0 is consumed as readiness, not an image | 0; negative indices represent pre-images |
+| Driver progress total | `numScans` | `numScans * numSteps`, excluding pre-images |
+| Scan boundary | Each successfully processed non-negative frame | Every `numSteps` successfully processed non-negative frames |
+| Pre-images | Not normally expected | Update pre-progress; bodies may be read but negative-index images are not published or counted |
+| Finite terminal evidence | Standby, final index `totSteps`, and reported scans at least `numScans` | Standby, final index `totSteps - 1`, and reported scans at least `numScans` |
 
-See REFACTORING_PLAN.md Phase 14 for the proposed end-to-end smoke test and other additions,
-and Phase 9 for newly-identified FrameProtocol/transport-layer robustness gaps not previously
-documented in README §9.4.
+### Acquisition state for debugging
+
+These are worker variables, not all EPICS readbacks. Some are grouped in
+`AcquisitionFrameState` while processing an index. Initial values below apply
+after acquisition setup, before processing real frames.
+
+| Variable | Meaning and initial value |
+|---|---|
+| `currentIndex` | Next expected real frame index: 1 for fixed-like modes, 0 for Swept |
+| `lastIndex` | Index used to detect an unchanged poll: initially -1 for fixed-like modes, -1033 for Swept. It can also be updated for a filtered index, so it is not proof of a published frame |
+| `nextIndex` | Candidate next expected index calculated during index processing; the data frame's actual index can affect the final update |
+| `receivedIndex` | Index from the stats response; the image read can replace it with the data frame's index |
+| `acquisitionState`, `receivedActScan` | State and active-scan fields from the stats header; compare them with the index when investigating stale or terminal frames |
+| `totSteps` | Driver's finite progress total: `numScans` for fixed-like modes or `numScans * numSteps` for Swept; it excludes pre-images |
+| `imageAcqCounter` | Successfully read non-negative frames counted toward the current image; initially 0 |
+| `currentScanNumber`, `previousScanNumber` | Current scan and most recently completed scan marker; initially 1 and 0. Terminal recovery can align them to signal completion |
+| `currentScanStepNumber` | Step position within the scan; initially 1 for fixed-like modes and -1 for Swept |
+| `stuckSentinelCount` | Count of qualifying unchanged Swept sentinel/standby checks; reset on idle and on other unchanged-index conditions |
+
+The terminal evidence above is checked on an **unchanged** index as a
+recovery path, in addition to the normal counter-based completion path.
+Swept starts with the LabVIEW sentinel `-1033`. More than 50 consecutive
+unchanged sentinel/standby polls trigger the watchdog; it is not a general
+watchdog for every stuck index. Index jumps are logged and accommodated, but
+missed frames cannot be recreated. The driver also filters stale swept startup
+and lower-than-expected scan-boundary indices. Compare stats index, message ID,
+state, active scan and the subsequent image header when diagnosing a skip.
+
+The following are idealised driver expectations for a finite run, not a
+guarantee that every index is observed; asynchronous polling can skip frames.
+Each listed poll is a control ACTION/acknowledgement plus a data-header read,
+followed by GET_IMAGE/acknowledgement and an image read when accepted.
+
+| Example | Expected progression |
+|---|---|
+| Fixed / FixedTrigd / Dither, 2 scans | START; stats index 0 is consumed if seen; indices 1 and 2 each request an image and advance one scan; final image uses the fixed-like correction; completion returns to idle or starts the next image |
+| Swept, 2 scans of 3 steps | START; negative pre-image indices may appear before real data; real indices expected 0, 1, 2 then 3, 4, 5; every three processed real frames advances a scan; pre-images do not advance the count |
+
+```mermaid
+flowchart TD
+    Start[START acknowledged] --> Mode{Acquisition mode}
+    Mode -->|Fixed / FixedTrigd / Dither| Ready[Index 0 if observed: readiness only]
+    Ready --> Fixed[Each accepted real frame: one scan]
+    Mode -->|Swept| Pre[Negative indices: pre-progress]
+    Pre --> Swept[Accepted real frames: count steps]
+    Swept --> Boundary{numSteps frames received?}
+    Boundary -->|no| Swept
+    Boundary -->|yes| Scan[Advance scan]
+    Fixed --> End{Finite image complete?}
+    Scan --> End
+    End -->|no| Mode
+    End -->|yes| Next{More images?}
+    Next -->|yes| Start
+    Next -->|no| Stop[Clear Acquire and return to idle]
+```
+
+For finite `numScans`, completion increments `NumImagesCounter`. Single mode
+stops; Multiple mode starts another LabVIEW acquisition until `NumImages` is
+reached; continuous mode continues. Each image comprises `numScans` scans,
+not the other way round. `numScans=0` bypasses the finite completion check;
+confirm unlimited-mode behaviour on the target server. Normal finite
+completion clears Acquire in `handleMultiImageSequence()` and returns to idle;
+it does not itself send STOP. The worker's explicit end sequence sends STOP
+when it observes Acquire cleared after polling.
+
+`PAUSE` prevents both GET_ACQ_STATS and GET_IMAGE polling while set; it does
+not command LabVIEW to pause. Clearing it resumes polling and may miss
+intermediate frames. A nonzero `AbortAfterScan` requests a stop at the current
+scan boundary (in Swept, the target is captured from completed scans); set it
+**after** starting because start resets it. `Acquire=0` requests detector off,
+clears pause and waits up to five seconds for the worker's stop event. Neither
+path should be assumed to provide lossless acquisition.
+
+## Image and axis handling
+
+| Address | Data | Processing |
+|---:|---|---|
+| 0 | Image 2, accumulated | `dataCallback`, vertical row reversal, `NDInt32` |
+| 1 | Live image | separate thread, vertical row reversal, `NDInt32` |
+| 2 | Image 1, Image32Main | `dataCallback`, vertical row reversal, `NDInt32` |
+
+The plugin callbacks depend on `NDArrayCallbacks`. Frames with negative index,
+invalid dimensions or moving state are not published as acquired images.
+For the last fixed-like scan, the driver suppresses the initial Image32Main
+callback and computes a replacement by subtracting the stored address-2
+array from the incoming accumulated array, then publishes address 2. Verify
+the result against real data when changing this workaround; the code does not
+explicitly subtract a saved previous accumulated array.
+
+`LastBuffer` requests GET_IMAGE through the normal data path without START,
+provided the IOC's own `Acquire` is off and control/data connections are
+available. It does not confirm that LabVIEW is idle; error reporting in this
+path also needs care (see development status). The live thread reads whenever
+the live connection is present, regardless of `LiveDataEnable`; writing that
+PV to 1 sends STARTLD, while writing 0 only clears the flag. Actual streaming
+behaviour is server-dependent.
+
+`setEnergyScales()` produces `EScaleMin + i * EScaleMult` for `numSteps`
+points and `XScaleMin + i * XScaleMult` for `numSlice` points. It is called
+at acquisition setup and on some energy writes, not automatically for every
+possible scale parameter update. Buffers have fixed capacities of 100000 and
+2000 respectively; changes to server limits require explicit review.
+
+## Writes and concurrency
+
+When idle, many analyser integer/float writes and Acquire wait for LabVIEW's
+`state` to become STANDBY (100 ms polling, default 5000 ms). During acquisition,
+`NumScans`/`NumExposures` must exceed current scan + 1; other analyser integer
+settings are generally blocked except control actions. In Fixed/FixedTrigd,
+AcquireTime, CentreKE and DeflX/Y can be changed; Swept/Dither block float
+changes. The mode restriction table applies separately. ROI bounds and
+NumSteps are checked locally; DithSteps rejects negative values, and StepSize
+has a minimum of 0.000761. Energy bounds are not enforced locally.
+
+The acquisition thread normally holds the asyn driver lock for parameter
+state, releasing it around blocking data reads, waits and callbacks.
+The live thread uses the live transport mutex for reads and the driver lock
+for parameter access/callback preparation. Each transport pointer is protected
+by its channel mutex across I/O and replacement. When releasing the driver
+lock around data I/O, release the channel mutex **before** reacquiring the
+driver lock; see the invariant in `ADMBAnalyser.h`. Control commands and the
+shared `JsonGenerator` have additional concurrency limitations: a channel
+mutex does not by itself serialize command construction with response parsing.
+Do not assume the generator is independently thread-safe.
+
+## Troubleshooting
+
+| Symptom | Inspect |
+|---|---|
+| IOC starts but cannot acquire after initial connection failure | Initial constructor failure prevents task creation; start server and restart IOC |
+| No progress after START | Data connection, 44-byte header and matching `msgId`, index/state, `AcqStartDelay`; Swept sentinel watchdog only covers one failure pattern |
+| Invalid marker or length | Capture bytes on the affected channel and compare header layout; image/live paths flush on these errors, stats invalid marker is treated as timeout without flushing |
+| Progress differs from LabVIEW | Compare raw `ImageIndex_RBV`, `CompletedScans_RBV`, mode, number of received frames and skipped indices; `TotSteps_RBV` becomes driver-owned after start |
+| Unexpected image values | Check dimensions, byte order, address and vertical flip using a known pattern; follow [hardware validation](Hardware_Validation.md) |
+| Writes blocked or slow | `StatusMessage_RBV`, mode restrictions, STANDBY state, `StandbyTimeout`, `ControlTimeout` and network connect timing |
+| Live image absent | Check live connection, STARTLD and server behaviour across START, not just `LiveDataEnable_RBV` |
+
+`LastFrameLatency_RBV` is updated on each acquired image callback, including
+both image addresses; it is not necessarily the period between distinct
+measurements. `ReconnectCount_RBV` counts successful `makeConnection()` calls
+after parameter initialisation; `StuckCount_RBV` counts sentinel watchdog
+triggers. These are diagnostics, not proofs of data integrity.
+
+## Logging
+
+`ADMBAnalyserConfig` sets a cumulative debug level from 0 to 5; level 2 is
+the recommended production starting point. Higher levels can generate
+substantial output and level 3 includes JSON command/reply contents.
+
+| Level | Intended detail |
+|---:|---|
+| 0 | Errors and critical failures |
+| 1 | Unexpected but handled conditions and warnings |
+| 2 | Lifecycle events and acquisition summaries |
+| 3 | Individual operations, JSON requests/replies and frame dimensions |
+| 4 | High-frequency polling and array counters |
+| 5 | Function and iteration traces |
+
+`ADMBAnalyserSetStructuredLogging(1)` enables key-value fields on the
+instrumented messages; it does not convert every message to structured form.

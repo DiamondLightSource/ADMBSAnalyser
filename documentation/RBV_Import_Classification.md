@@ -1,12 +1,12 @@
 # RBV Import Classification (getAll / updateParameters)
 
-This table records the audit of all user-visible `*_RBV` records against how
-they are updated on the first successful `getAll()` after connection, and by
-which code path. It reflects the fix that made `NumExposures_RBV` and
-`TotSteps_RBV` mirror their aliased driver parameters immediately on import
-instead of only after a later write or an acquisition run.
+This table summarises selected readbacks and their sources. The database and
+implementation are authoritative. Import updates are conditional on a
+detected value change, so an unchanged value does not necessarily trigger
+the alias side effects listed below.
 
-Source records: `db/ADMBSAnalyser_detail.template`, `db/detApp.template`.
+Source records: `ADMBSAnalyserApp/Db/ADMBSAnalyser_detail.template` and
+`ADMBSAnalyserApp/Db/detApp.template`.
 Update logic: `ADMBSAnalyserApp/src/ADMBParameterManager.cpp` (`updateParameters()`),
 `ADMBSAnalyserApp/src/ADMBAcquisitionController.cpp`,
 `ADMBSAnalyserApp/src/ADMBConnectionManager.cpp`,
@@ -16,14 +16,12 @@ Update logic: `ADMBSAnalyserApp/src/ADMBParameterManager.cpp` (`updateParameters
 ## Classification key
 
 - **Direct EA-backed** — the RBV's driver parameter is set straight from the
-  matching LabVIEW EA variable in `updateParameters()`; it changes on every
-  `getAll()`.
+  matching LabVIEW EA variable in `updateParameters()` when a change is detected.
 - **Aliased** — the RBV's driver parameter is not the EA-backed parameter
   itself but is mirrored from one, either inside `updateParameters()` or by
-  `getImageSize()`; it also changes on `getAll()`.
-- **Acquisition/status-derived** — the RBV's driver parameter is only set by
-  the acquisition state machine, data-port frame processing, or the
-  connection manager; it does **not** change on `getAll()`.
+  `getImageSize()`.
+- **Acquisition/status-derived** — sourced from the acquisition state machine,
+  data processing or connection manager; dual-source cases are noted.
 
 ## Summary table
 
@@ -46,7 +44,7 @@ Update logic: `ADMBSAnalyserApp/src/ADMBParameterManager.cpp` (`updateParameters
 | DithSteps_RBV | DithSteps | Direct EA-backed | `updateParameters()` |
 | Connection_RBV | Connection | Direct EA-backed | `updateParameters()` |
 | OverRange_RBV | OverRange | Direct EA-backed | `updateParameters()` |
-| State_RBV | State | Direct EA-backed | `updateParameters()` (idle only) |
+| State_RBV | State | Direct EA-backed | `updateParameters()` on a response containing state |
 | EScaleMult/Min/Max_RBV | EScaleMult/Min/Max | Direct EA-backed | `updateParameters()` |
 | XScaleMult/Min/Max/Name_RBV | XScaleMult/Min/Max/Name | Direct EA-backed | `updateParameters()` |
 | YScaleMult/Min/Max/Name_RBV | YScaleMult/Min/Max/Name | Direct EA-backed | `updateParameters()` |
@@ -72,18 +70,21 @@ Update logic: `ADMBSAnalyserApp/src/ADMBParameterManager.cpp` (`updateParameters
 | NumExposuresCounter_RBV | ADNumExposuresCounter | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
 | NumImagesCounter_RBV | ADNumImagesCounter | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
 | LiveDataEnable_RBV | ADMBAnalyser_LIVEDATA_ENABLE | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| EScale_RBV / LensScale_RBV | ADMBAnalyser_EScale / ADMBAnalyser_LScale | Acquisition/status-derived | `setEnergyScales()` (`ADMBDataProcessor.cpp`), called after connect and after acquisition setup |
+| EScale_RBV / LensScale_RBV | ADMBAnalyser_EScale / ADMBAnalyser_LScale | Acquisition/status-derived | `setEnergyScales()` (`ADMBDataProcessor.cpp`), called at acquisition setup and on some energy writes |
+| LastFrameLatency_RBV | ADMBAnalyser_LAST_FRAME_LATENCY_MS | Acquisition/status-derived | `dataCallback()` |
+| ReconnectCount_RBV | ADMBAnalyser_RECONNECT_COUNT | Acquisition/status-derived | `makeConnection()` after parameter initialisation |
+| StuckCount_RBV | ADMBAnalyser_STUCK_COUNT | Acquisition/status-derived | Swept sentinel watchdog |
 
 ## Special cases
 
 - **NumExposures_RBV** — `NumExposures` has `PINI=NO` in `detApp.template` so
-  the IOC does not overwrite the LabVIEW value at boot; the correct value is
-  now restored as soon as the first `getAll()` imports `numScans`.
+  the IOC does not overwrite the LabVIEW value at boot. Import mirrors
+  `numScans` when a change is detected.
 - **TotSteps_RBV** — bound to `ADMBAnalyser_TOT_PROG`, not the EA `totSteps`
-  parameter directly. `getAll()` now seeds it on first connection, but
+  parameter directly. A changed imported `totSteps` seeds it before the first
+  acquisition, but
   `initAcquisitionParameters()` recomputes and overwrites it
   (`numSteps * numScans` for Swept mode) once an acquisition starts, which is
   expected: the live progress total takes over from the imported value.
-- **AnalyserState_RBV** — updated from the idle JSON `state` string on
-  `getAll()`, but overridden by the binary data-port frame header state while
-  an acquisition is in progress.
+- **AnalyserState_RBV** — updated from a changed JSON `state` string when
+  imported, and from binary data-port stats headers during acquisition.

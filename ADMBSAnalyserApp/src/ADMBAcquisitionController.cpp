@@ -162,9 +162,8 @@ asynStatus ADMBAnalyser::getLastBuffer()
     DEBUG(5, "ADMBAnalyser::getLastBuffer() has been called.");
     DEBUG(2, "Requesting last image buffer held in LabVIEW memory...");
 
-    // Reject a concurrent call while this IOC is itself driving an acquisition
-    // (e.g. via ADMBAnalyserTask()); the LabVIEW-side acqState check below is what
-    // actually guards against a prior IOC crash leaving a stale ADAcquire=0.
+    // Reject a concurrent call while this IOC is driving an acquisition.
+    // ADAcquire alone does not establish whether LabVIEW is idle after an IOC restart.
     int acquiring;
     getIntegerParam(ADAcquire, &acquiring);
     if (acquiring) {
@@ -310,8 +309,7 @@ asynStatus ADMBAnalyser::processReceivedImageIndex(int receivedIndex, int &curre
         DEBUG(2, "Frame index ahead of expected: received " << receivedIndex
               << ", expected " << currentIndex << ".");
 
-        // See README §5.4 "Wrong frame index returned on the last frame of a swept scan" for the
-        // full description of this LabVIEW quirk (last verified against A1Soft v20250227).
+        // A1Soft can report a shifted index at the end of a swept scan.
         if ((currentIndex + 1) % numSteps == 0) {  // last frame of the scan
             DEBUG(1, "Labview scan failed on last image of scan " << currentScanNumber << " by returning wrong index.");
             if (receivedIndex == (lastIndex + numSteps)) {
@@ -470,23 +468,21 @@ void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumbe
 
 
 // Helper method: Handle image data reading and processing
-asynStatus ADMBAnalyser::handleImageDataReading(int currentIndex, int &receivedIndex, int /*imageMode*/,
-                                                int numSteps, int numScans, int totSteps, std::string &mode,
-                                                int &currentScanNumber, int &previousScanNumber, int &currentScanStepNumber,
-                                                int &imageAcqCounter)
+asynStatus ADMBAnalyser::handleImageDataReading(AcquisitionFrameState &frameState, int &receivedIndex,
+                                                int numSteps, int numScans, int totSteps, std::string &mode)
 {
     DEBUG(5, "ADMBAnalyser::handleImageDataReading() has been called.");
 
     // A1Soft resets Image32Main to 0 for the last scan in fixed mode (see dataCallback() and
-    // documentation/Interface_Improvement_Suggestions.md §1.3); flag it here so dataCallback()
+    // documentation/Interface_Improvement_Suggestions.md); flag it here so dataCallback()
     // knows to apply the substract_images() correction.
-    if (isFixedLikeMode(mode) && (currentScanNumber == numScans)) {
+    if (isFixedLikeMode(mode) && (frameState.currentScanNumber == numScans)) {
         last_scan_ = true;
         DEBUG(4, "Last scan iteration detected.");
     }
 
     // Read image data if available.
-    asynStatus status = asynDataWriteRead(currentIndex, &receivedIndex);
+    asynStatus status = asynDataWriteRead(frameState.currentIndex, &receivedIndex);
 
     // Update the measurement time progress following data reading.
     epicsTimeGetCurrent(&scanCurrent_);
@@ -506,22 +502,22 @@ asynStatus ADMBAnalyser::handleImageDataReading(int currentIndex, int &receivedI
         }
 
         // Advance the pure counters (no EPICS side-effects).
-        AcquisitionCounterState counters = { imageAcqCounter, currentScanNumber,
-                                             previousScanNumber, currentScanStepNumber };
-        bool scanCompleted = advanceAcquisitionCounters(counters, numScans, numSteps, currentIndex, mode);
+        AcquisitionCounterState counters = { frameState.imageAcqCounter, frameState.currentScanNumber,
+                                             frameState.previousScanNumber, frameState.currentScanStepNumber };
+        bool scanCompleted = advanceAcquisitionCounters(counters, numScans, numSteps, frameState.currentIndex, mode);
 
         // Write back to caller variables.
-        imageAcqCounter       = counters.imageAcqCounter;
-        previousScanNumber    = counters.previousScanNumber;
-        currentScanNumber     = counters.currentScanNumber;
-        currentScanStepNumber = counters.currentScanStepNumber;
+        frameState.imageAcqCounter       = counters.imageAcqCounter;
+        frameState.previousScanNumber    = counters.previousScanNumber;
+        frameState.currentScanNumber     = counters.currentScanNumber;
+        frameState.currentScanStepNumber = counters.currentScanStepNumber;
 
         // Update EPICS parameters.
-        setIntegerParam(ADNumExposuresCounter, imageAcqCounter);
+        setIntegerParam(ADNumExposuresCounter, frameState.imageAcqCounter);
         if (totSteps > 0) {
-            setIntegerParam(ADMBAnalyserProgressPct_, (imageAcqCounter * 100 / totSteps));
+            setIntegerParam(ADMBAnalyserProgressPct_, (frameState.imageAcqCounter * 100 / totSteps));
         }
-        setIntegerParam(ADMBAnalyserProgressCounter_, imageAcqCounter);
+        setIntegerParam(ADMBAnalyserProgressCounter_, frameState.imageAcqCounter);
 
         // Check if the current scan has completed
         if (scanCompleted) {
@@ -534,8 +530,8 @@ asynStatus ADMBAnalyser::handleImageDataReading(int currentIndex, int &receivedI
             detectorIsOn_ = true;
         }
 
-        setIntegerParam(ADMBAnalyserStepNumber_, currentScanStepNumber);
-        setIntegerParam(ADMBAnalyserScanNumber_, currentScanNumber);
+        setIntegerParam(ADMBAnalyserStepNumber_, frameState.currentScanStepNumber);
+        setIntegerParam(ADMBAnalyserScanNumber_, frameState.currentScanNumber);
         return asynSuccess;
     }
     else if (status == 1) {
@@ -724,16 +720,13 @@ void ADMBAnalyser::handleUnchangedIndexConditions(
 //   - Trigger the data read via getAcquisitionImage() + handleImageDataReading().
 //   - Update lastIndex and emit summary diagnostics.
 bool ADMBAnalyser::processNewIndex(
-        int &lastIndex, int &currentIndex, int &nextIndex,
-        int receivedIndex, int totSteps, int acquisitionState, int receivedActScan,
-        int numScans, std::string &mode, int numSteps, int imageMode, int numImages,
-        int &currentScanNumber, int &previousScanNumber,
-        int &currentScanStepNumber, int &currentPreImage, int &totPreImages,
-        int &imageAcqCounter, int &acquire)
+        AcquisitionFrameState &frameState, int receivedIndex, int totSteps,
+        int acquisitionState, int receivedActScan, int numScans, std::string &mode,
+        int numSteps, int /*imageMode*/, int numImages)
 {
     DEBUG(5, "ADMBAnalyser::processNewIndex() has been called.");
     DEBUG(2, "Image index has been updated; index " << receivedIndex << " has been received.");
-    DEBUG(3, "\treceivedIndex=" << receivedIndex << ", currentIndex=" << currentIndex << ", lastIndex=" << lastIndex);
+    DEBUG(3, "\treceivedIndex=" << receivedIndex << ", currentIndex=" << frameState.currentIndex << ", lastIndex=" << frameState.lastIndex);
     DEBUG(3, "Acquisition loop: activeScan=" << receivedActScan << ", imageIndex=" << receivedIndex << ", statusFlag=" << acquisitionState);
 
     // Sanity check: LabVIEW can never legitimately report more completed scans than
@@ -743,7 +736,7 @@ bool ADMBAnalyser::processNewIndex(
     if (numScans > 0 && receivedActScan > numScans) {
         DEBUG(1, "Ignoring implausible actScan " << receivedActScan << " (> configured numScans "
               << numScans << "); re-polling.");
-        lastIndex = receivedIndex;
+        frameState.lastIndex = receivedIndex;
         return true;
     }
 
@@ -751,7 +744,7 @@ bool ADMBAnalyser::processNewIndex(
     // acquisition-start readiness signal — not a data frame.  Consume it unconditionally.
     if (isFixedLikeMode(mode) && receivedIndex == 0) {
         DEBUG(2, "Consuming index-0 LabVIEW readiness signal (Fixed/Dither mode).");
-        lastIndex = 0;
+        frameState.lastIndex = 0;
         return true;
     }
 
@@ -760,7 +753,7 @@ bool ADMBAnalyser::processNewIndex(
     // (lastIndex/currentIndex still hold their initial SWEPT_INIT_SENTINEL/0), so a positive
     // index with a non-zero activeScan in a non-standby state is stale; accepting it would push
     // currentIndex past the real frames and discard them.
-    if (mode == "Swept" && lastIndex == SWEPT_INIT_SENTINEL && currentIndex == 0 &&
+    if (mode == "Swept" && frameState.lastIndex == SWEPT_INIT_SENTINEL && frameState.currentIndex == 0 &&
         receivedIndex > 0 && receivedActScan > 0 && acquisitionState != 0) {
         DEBUG(2, "Ignoring stale previous-scan frame at swept start: index " << receivedIndex
               << ", activeScan=" << receivedActScan << ", state=" << acquisitionState << "; re-polling.");
@@ -789,22 +782,21 @@ bool ADMBAnalyser::processNewIndex(
     // Leave lastIndex unchanged and re-poll: updating it to the stale value would
     // make the guard (receivedIndex == lastIndex + numSteps) fire spuriously on the
     // correct index next poll, silently dropping that frame's image data.
-    if (mode == "Swept" && receivedIndex >= 0 && receivedIndex < currentIndex) {
+    if (mode == "Swept" && receivedIndex >= 0 && receivedIndex < frameState.currentIndex) {
         DEBUG(2, "LabVIEW actScan timing shift: received index " << receivedIndex
-              << ", expected " << currentIndex
+              << ", expected " << frameState.currentIndex
               << " — stale frame index, re-polling for correct index.");
         return true;
     }
 
     // Process received image index (validation, pre-image handling, error recovery)
-    if (processReceivedImageIndex(receivedIndex, currentIndex, nextIndex, lastIndex,
-                                  currentScanNumber, currentPreImage, totPreImages,
+    if (processReceivedImageIndex(receivedIndex, frameState.currentIndex, frameState.nextIndex, frameState.lastIndex,
+                                  frameState.currentScanNumber, frameState.currentPreImage, frameState.totPreImages,
                                   numSteps, mode, acquisitionState) == asynSuccess) {
         if (!getAcquisitionImage()) {
             // Try to read and process image data
-            if (handleImageDataReading(currentIndex, receivedIndex, imageMode, numSteps, numScans,
-                                       totSteps, mode, currentScanNumber, previousScanNumber,
-                                       currentScanStepNumber, imageAcqCounter) == asynSuccess) {
+            if (handleImageDataReading(frameState, receivedIndex, numSteps, numScans,
+                                       totSteps, mode) == asynSuccess) {
                 // Advance currentIndex based on what the data socket actually provided.
                 // When stats report a pre-image but the data socket still holds the last
                 // real frame of the previous scan, processReceivedImageIndex sets
@@ -816,28 +808,28 @@ bool ADMBAnalyser::processNewIndex(
                 // ensures currentIndex advances correctly whenever a real frame was read.
                 // In all other cases (normal, skip, scan-boundary recovery) nextIndex equals
                 // receivedIndex+1 anyway so this change is transparent.
-                if (nextIndex == currentIndex && receivedIndex >= 0) {
+                if (frameState.nextIndex == frameState.currentIndex && receivedIndex >= 0) {
                     // Pre-image stats path, but data socket delivered a real frame.
-                    currentIndex = receivedIndex + 1;
+                    frameState.currentIndex = receivedIndex + 1;
                 } else {
-                    currentIndex = nextIndex;
+                    frameState.currentIndex = frameState.nextIndex;
                 }
                 callParamCallbacks();
                 jg->refresh();
             } else {
                 DEBUG(0, "Acquisition failed: mode=" << mode << ", could not retrieve the image, breaking out of the acquisition.");
                 setIntegerParam(ADAcquire, 0);
-                acquire = 0;
+                frameState.acquire = 0;
             }
             callParamCallbacks();
         }
     }
 
-    lastIndex = receivedIndex;
+    frameState.lastIndex = receivedIndex;
     DEBUG(3, "Latest acquisition scan parameters:");
-    DEBUG(3, "\tnumSteps=" << numSteps << ", currentIndex=" << currentIndex << ", receivedIndex=" << receivedIndex);
-    DEBUG(3, "\tnumScans=" << numScans << ", previousScanNumber=" << previousScanNumber << ", currentScanNumber=" << currentScanNumber);
-    DEBUG(3, "\tnumImages=" << numImages << ", imageAcqCounter=" << imageAcqCounter);
+    DEBUG(3, "\tnumSteps=" << numSteps << ", currentIndex=" << frameState.currentIndex << ", receivedIndex=" << receivedIndex);
+    DEBUG(3, "\tnumScans=" << numScans << ", previousScanNumber=" << frameState.previousScanNumber << ", currentScanNumber=" << frameState.currentScanNumber);
+    DEBUG(3, "\tnumImages=" << numImages << ", imageAcqCounter=" << frameState.imageAcqCounter);
 
     return false;
 }
@@ -893,6 +885,11 @@ void ADMBAnalyser::ADMBAnalyserTask()
     }
 
     currentIndex = 0;
+    // Always overwritten by processReceivedImageIndex() before being read inside
+    // processNewIndex() (see AcquisitionFrameState); given an explicit initial value here
+    // only so that invariant no longer relies on the compiler being unable to see it across
+    // the by-value struct copy at the processNewIndex() call site.
+    nextIndex = 0;
     this->lock();
 
     while (!shutdownRequested_) {
@@ -1088,12 +1085,30 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
                             if (receivedIndex != lastIndex) {
                                 // A new frame index is available — validate and process it.
-                                if (processNewIndex(lastIndex, currentIndex, nextIndex,
-                                                    receivedIndex, totSteps, acquisitionState, receivedActScan,
-                                                    numScans, mode, numSteps, imageMode, numImages,
-                                                    currentScanNumber, previousScanNumber,
-                                                    currentScanStepNumber, currentPreImage, totPreImages,
-                                                    imageAcqCounter, acquire))
+                                // frameState bundles the loop's acquisition-tracking locals (see
+                                // AcquisitionFrameState in ADMBAnalyser.h); all fields are copied
+                                // back unconditionally afterward since processNewIndex() mutates
+                                // them regardless of its return value (which only controls
+                                // whether this iteration should 'continue' immediately).
+                                AcquisitionFrameState frameState = {
+                                    lastIndex, currentIndex, nextIndex, currentScanNumber,
+                                    previousScanNumber, currentScanStepNumber, currentPreImage,
+                                    totPreImages, imageAcqCounter, acquire
+                                };
+                                bool skipRestOfLoop = processNewIndex(frameState, receivedIndex, totSteps,
+                                                                      acquisitionState, receivedActScan,
+                                                                      numScans, mode, numSteps, imageMode, numImages);
+                                lastIndex             = frameState.lastIndex;
+                                currentIndex           = frameState.currentIndex;
+                                nextIndex               = frameState.nextIndex;
+                                currentScanNumber       = frameState.currentScanNumber;
+                                previousScanNumber      = frameState.previousScanNumber;
+                                currentScanStepNumber   = frameState.currentScanStepNumber;
+                                currentPreImage         = frameState.currentPreImage;
+                                totPreImages            = frameState.totPreImages;
+                                imageAcqCounter         = frameState.imageAcqCounter;
+                                acquire                 = frameState.acquire;
+                                if (skipRestOfLoop)
                                     continue;
                             } else {
                                 // Index unchanged — check for terminal and watchdog conditions.
