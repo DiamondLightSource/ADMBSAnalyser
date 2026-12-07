@@ -94,6 +94,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserConnectedString,         asynParamInt32,    &ADMBAnalyserConnected_);
     createParam(ADMBAnalyserDataConnectedString,     asynParamInt32,    &ADMBAnalyserDataConnected_);
     createParam(ADMBAnalyserLiveDataConnectedString, asynParamInt32,    &ADMBAnalyserLiveDataConnected_);
+    createParam(ADMBAnalyserLiveDataEnabledString,   asynParamInt32,    &ADMBAnalyserLiveDataEnabled_);
     createParam(ADMBAnalyserPauseAcqString,          asynParamInt32,    &ADMBAnalyserPauseAcq_);
     createParam(ADMBAnalyserTotalProgressString,     asynParamInt32,    &ADMBAnalyserTotalProgress_);
     createParam(ADMBAnalyserPreProgressString,       asynParamInt32,    &ADMBAnalyserPreProgress_);
@@ -133,6 +134,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     status |= setIntegerParam(ADMBAnalyserConnected_,          0);
     status |= setIntegerParam(ADMBAnalyserDataConnected_,      0);
     status |= setIntegerParam(ADMBAnalyserLiveDataConnected_,  0);
+    status |= setIntegerParam(ADMBAnalyserLiveDataEnabled_,    0);
     status |= setIntegerParam(ADMBAnalyserPauseAcq_,           0);
     status |= setIntegerParam(ADMBAnalyserTotalProgress_,      0);
     status |= setIntegerParam(ADMBAnalyserPreProgress_,        0);
@@ -290,6 +292,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         && (varIndex != ADReadStatus)
         && (varIndex != ADMBAnalyserAbortAfterScan_)
         && (varIndex != ADMBAnalyserPauseAcq_)
+        && (varIndex != ADMBAnalyserLiveDataEnabled_)
         && (varIndex >= FIRST_SIM_DETECTOR_PARAM)) {
         setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
         return asynError;
@@ -431,6 +434,9 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     else if (varIndex == ADMBAnalyserAbortAfterScan_) {
         setIntegerParam(varIndex, value);
     }
+    else if (varIndex == ADMBAnalyserLiveDataEnabled_) {
+        setIntegerParam(varIndex, value);
+    }
     else if (varIndex == ADMBAnalyserConnect_) {
         DEBUG(0, "Attempting a reconnection to the LabVIEW application...");
         status = makeConnection();
@@ -447,8 +453,19 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             getIntegerParam(ADMBAnalyserDetOffOverride_, &detOffOverride);
 
             if (detOffOverride == 0){
-                // First send out an energy parameter that will reapply the voltages
-                status = reapplyVoltages("prior to starting to re-apply voltages");
+                // reapplyVoltages() sends two SET commands (energy nudge + restore)
+                // to LabVIEW immediately before signalling the acquisition loop.
+                // In most modes this leaves LabVIEW in a transient MOVING state
+                // (re-applying lens voltages) when the STATE_MACHINE loop sends
+                // START moments later; LabVIEW's swept acquisition cannot accept
+                // START while MOVING and silently aborts.  Skip it for Swept mode
+                // — the voltages are already set correctly from the user's parameter
+                // writes.  Somehow, fixed mode appears unaffected.
+                std::string currentMode = getEAParam("acqMode")->getStringValue();
+                // if (currentMode != "Swept") {
+                if (currentMode == "Fixed") {
+                    status = reapplyVoltages("prior to starting to re-apply voltages");
+                }
             }
 
             // Now send an event to wake up the electronAnalyser task.

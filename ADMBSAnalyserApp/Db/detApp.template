@@ -139,6 +139,28 @@ record(bi, "$(P)$(R)PAUSE_RBV")
   field(ONAM, "PAUSED")
 }
 
+# Enable or disable the live data thread
+record(bo, "$(P)$(R)LiveDataEnable") 
+{
+  field(DESC, "Enable live data thread")
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_LIVEDATA_ENABLE")
+  field(PINI, "YES")
+  field(VAL,  "1")
+  field(ZNAM, "Disabled")
+  field(ONAM, "Enabled")
+}
+
+record(bi, "$(P)$(R)LiveDataEnable_RBV") 
+{
+  field(DESC, "Live data thread enable status")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_LIVEDATA_ENABLE")
+  field(SCAN, "I/O Intr")
+  field(ZNAM, "Disabled")
+  field(ONAM, "Enabled")
+}
+
 # Force a connection to establish
 record(longout, "$(P)$(R)CONNECT") 
 {
@@ -240,7 +262,7 @@ record(longout, "$(P)$(R)Frames")
   field(VAL,  "100")
 }
 
-# Select acquisition mode (fixed, dither, swept)
+# Select acquisition mode (fixed, fixedTriggered, dither, swept)
 record(mbbo, "$(P)$(R)AcqMode") 
 {
   field(DESC, "Acquisition Mode")
@@ -292,71 +314,6 @@ record(mbbi, "$(P)$(R)PassEnergy_RBV")
   field(SCAN, "I/O Intr")
 }
 
-record(longin, "$(P)$(R)Presentation_RBV") 
-{
-  field(DESC, "Presentation")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)Presentation")
-  field(SCAN, "I/O Intr")
-}
-
-record(longout, "$(P)$(R)Presentation") 
-{
-  field(DESC, "Presentation")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)Presentation")
-}
-
-
-record(stringout, "$(P)$(R)NameString")
-{
-  field(DESC, "NameString")
-  field(DTYP, "asynOctetWrite")
-  field(OUT,  "@asyn($(PORT) 0)NameString")
-  field(SCAN, "Passive")
-}
-
-record(stringin, "$(P)$(R)NameString_RBV")
-{
-  field(DESC, "NameString")
-  field(DTYP, "asynOctetRead")
-  field(INP,  "@asyn($(PORT) 0)NameString")
-  field(SCAN, "I/O Intr")
-}
-
-
-record(stringout, "$(P)$(R)RelativePath")
-{
-  field(DESC, "RelativePath")
-  field(DTYP, "asynOctetWrite")
-  field(OUT,  "@asyn($(PORT) 0)RelativePath")
-  field(SCAN, "Passive")
-}
-
-record(stringin, "$(P)$(R)RelativePath_RBV")
-{
-  field(DESC, "RelativePath")
-  field(DTYP, "asynOctetRead")
-  field(INP,  "@asyn($(PORT) 0)RelativePath")
-  field(SCAN, "I/O Intr")
-}
-
-record(stringout, "$(P)$(R)RegName")
-{
-  field(DESC, "RegName")
-  field(DTYP, "asynOctetWrite")
-  field(OUT,  "@asyn($(PORT) 0)RegName")
-  field(SCAN, "Passive")
-}
-
-record(stringin, "$(P)$(R)RegName_RBV")
-{
-  field(DESC, "RegName")
-  field(DTYP, "asynOctetRead")
-  field(INP,  "@asyn($(PORT) 0)RegName")
-  field(SCAN, "I/O Intr")
-}
-
 record(longin, "$(P)$(R)ActScans_RBV") 
 {
   field(DESC, "ActScans")
@@ -370,37 +327,6 @@ record(longout, "$(P)$(R)ActScans")
   field(DESC, "ActScans")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ActScans")
-}
-
-record(longin, "$(P)$(R)AddFms_RBV") 
-{
-  field(DESC, "AddFms")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)AddFms")
-  field(SCAN, "I/O Intr")
-}
-
-record(longout, "$(P)$(R)AddFms") 
-{
-  field(DESC, "AddFms")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)AddFms")
-}
-
-record(longin, "$(P)$(R)DateNumber_RBV") 
-{
-  field(DESC, "DateNumber")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)DateNumber")
-  field(SCAN, "I/O Intr")
-}
-
-record(longin, "$(P)$(R)LocDet_RBV") 
-{
-  field(DESC, "LocDet")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)LocDet")
-  field(SCAN, "I/O Intr")
 }
 
 record(longin, "$(P)$(R)NumScans_RBV") 
@@ -418,14 +344,6 @@ record(longout, "$(P)$(R)NumScans")
   field(OUT,  "@asyn($(PORT) 0)NumScans")
 }
 
-record(longin, "$(P)$(R)Spin_RBV") 
-{
-  field(DESC, "Spin")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)Spin")
-  field(SCAN, "I/O Intr")
-}
-
 record(longin, "$(P)$(R)TotSteps_RBV") 
 {
   field(DESC, "TotSteps")
@@ -439,54 +357,6 @@ record(longout, "$(P)$(R)TotSteps")
   field(DESC, "TotSteps")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_TOT_PROG")
-}
-
-record(stringin, "$(P)$(R)Comment1_RBV")
-{
-  field(DESC, "Comment1")
-  field(DTYP, "asynOctetRead")
-  field(INP,  "@asyn($(PORT) 0)Comment1")
-  field(SCAN, "I/O Intr")
-}
-
-record(stringout, "$(P)$(R)Comment1")
-{
-  field(DESC, "Comment1")
-  field(DTYP, "asynOctetWrite")
-  field(OUT,  "@asyn($(PORT) 0)Comment1")
-  field(SCAN, "Passive")
-}
-
-record(stringin, "$(P)$(R)GeneratedName_RBV")
-{
-  field(DESC, "GeneratedName")
-  field(DTYP, "asynOctetRead")
-  field(INP,  "@asyn($(PORT) 0)GeneratedName")
-  field(SCAN, "I/O Intr")
-}
-
-record(stringout, "$(P)$(R)GeneratedName")
-{
-  field(DESC, "GeneratedName")
-  field(DTYP, "asynOctetWrite")
-  field(OUT,  "@asyn($(PORT) 0)GeneratedName")
-  field(SCAN, "Passive")
-}
-
-record(stringin, "$(P)$(R)StartTime_RBV")
-{
-  field(DESC, "StartTime")
-  field(DTYP, "asynOctetRead")
-  field(INP,  "@asyn($(PORT) 0)StartTime")
-  field(SCAN, "I/O Intr")
-}
-
-record(stringout, "$(P)$(R)StartTime")
-{
-  field(DESC, "StartTime")
-  field(DTYP, "asynOctetWrite")
-  field(OUT,  "@asyn($(PORT) 0)StartTime")
-  field(SCAN, "Passive")
 }
 
 record(ai, "$(P)$(R)Dbl10_RBV") 
@@ -572,23 +442,6 @@ record(ao, "$(P)$(R)FirstEnergy")
   field(DESC, "FirstEnergy")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)FirstEnergy")
-  field(PREC, "3")
-  field(VAL,  "0.0")
-}
-
-record(ai, "$(P)$(R)SpinOffs_RBV") 
-{
-  field(DESC, "SpinOffset")
-  field(DTYP, "asynFloat64")
-  field(INP,  "@asyn($(PORT) 0)SpinOffs")
-  field(SCAN, "I/O Intr")
-}
-
-record(ao, "$(P)$(R)SpinOffs") 
-{
-  field(DESC, "SpinOffset")
-  field(DTYP, "asynFloat64")
-  field(OUT,  "@asyn($(PORT) 0)SpinOffs")
   field(PREC, "3")
   field(VAL,  "0.0")
 }
@@ -683,20 +536,6 @@ record(longout, "$(P)$(R)EndY")
   field(DESC, "EndY")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)EndY")
-}
-
-record(longin, "$(P)$(R)RegNum_RBV") 
-{
-  field(DESC, "RegNum")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)RegNum")
-  field(SCAN, "I/O Intr")
-}
-record(longout, "$(P)$(R)RegNum") 
-{
-  field(DESC, "RegNum")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)RegNum")
 }
 
 record(longin, "$(P)$(R)NumSlice_RBV") 
@@ -810,28 +649,12 @@ record(longout, "$(P)$(R)SoftBinY")
   field(OUT,  "@asyn($(PORT) 0)SoftBinY")
 }
 
-
-record(longin, "$(P)$(R)Progress_RBV") 
-{
-  field(DESC, "Progress")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)Progress")
-  field(SCAN, "I/O Intr")
-}
-
 record(longin, "$(P)$(R)PreProgress_RBV") 
 {
   field(DESC, "Swept mode pre-progress")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PRE_PROG")
   field(SCAN, "I/O Intr")
-}
-
-record(longout, "$(P)$(R)Progress") 
-{
-  field(DESC, "Progress")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)Progress")
 }
 
 record(longin, "$(P)$(R)ProgressCounter_RBV")
@@ -975,11 +798,11 @@ record(stringin, "$(P)$(R)OverRange_RBV")
   field(SCAN, "I/O Intr")
 }
 
-record(stringin, "$(P)$(R)PsuMode_RBV")
+record(stringin, "$(P)$(R)SlitNumber_RBV")
 {
-  field(DESC, "PsuMode")
+  field(DESC, "Slit Number")
   field(DTYP, "asynOctetRead")
-  field(INP,  "@asyn($(PORT) 0)PsuMode")
+  field(INP,  "@asyn($(PORT) 0)SlitNo")
   field(SCAN, "I/O Intr")
 }
 
@@ -988,6 +811,14 @@ record(stringin, "$(P)$(R)State_RBV")
   field(DESC, "Analyser state")
   field(DTYP, "asynOctetRead")
   field(INP,  "@asyn($(PORT) 0)State")
+  field(SCAN, "I/O Intr")
+}
+
+record(stringin, "$(P)$(R)Connection_RBV")
+{
+  field(DESC, "PSU Connection Type")
+  field(DTYP, "asynOctetRead")
+  field(INP,  "@asyn($(PORT) 0)Connection")
   field(SCAN, "I/O Intr")
 }
 

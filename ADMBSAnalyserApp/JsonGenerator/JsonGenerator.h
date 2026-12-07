@@ -20,7 +20,7 @@
 enum command {UNKNOWN_CMD, ACTION, GET, PUT, DATA, SPECTRUM};
 enum response {UNKNOWN_RSP, OK, BAD};
 enum spectrumType {UNKNOWN_SPC, EDC, Y_DISTRIBUTION};
-enum actionType {UNKNOWN_ACT, START, END, GET_ACQ_STATS, GET_IMG, DETECTOR_OFF, MONITOR_ON, MONITOR_OFF};
+enum actionType {UNKNOWN_ACT, START, END, GET_ACQ_STATS, GET_IMG, DETECTOR_OFF, MONITOR_ON, MONITOR_OFF, LIVE_DATA};
 
 struct EASpectrum {
     std::vector<double> spectrum_array;
@@ -83,6 +83,7 @@ public:
     std::string monitorOn(int index);
     std::string monitorOff(int index);
     std::string detectorOff(int index);
+    std::string startLiveData(int index);
     std::string action_response;
     std::vector<std::string> get_response;
     // std::vector< EAVariable* > get_response_ea;

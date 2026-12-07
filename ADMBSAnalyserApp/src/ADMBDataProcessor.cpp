@@ -189,6 +189,13 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
     dims[1] = height;
     DEBUG(4, "Callback array dimensions: " << dims[0] << "," << dims[1]);
 
+    // Validate dimensions before attempting to allocate and process image data
+    if (width <= 0 || height <= 0) {
+        DEBUG(1, "ERROR: Invalid image dimensions - width=" << width << ", height=" << height 
+                 << ". Skipping frame processing to prevent allocation errors.");
+        return asynError;
+    }
+
     epicsTimeGetCurrent(&timeStamp);
     getIntegerParam(NDArrayCounter, &arrayCounter);
     DEBUG(4, "Array counter value before data callback:" << arrayCounter);
@@ -290,6 +297,14 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
 
     dims[0] = width;
     dims[1] = height;
+
+    // Validate dimensions before attempting to allocate and process image data
+    if (width <= 0 || height <= 0) {
+        DEBUG(1, "ERROR: Invalid image dimensions in liveDataCallback - width=" << width 
+                 << ", height=" << height << ". Skipping frame processing to prevent allocation errors.");
+        this->unlock();
+        return asynError;
+    }
 
     epicsTimeGetCurrent(&timeStamp);
 

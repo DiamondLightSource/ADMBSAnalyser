@@ -1,0 +1,89 @@
+A1Soft Server User Manual
+
+
+====================================
+Introduction
+====================================
+This document is intended to provide information about the server allowing contextless control of A1Soft via TCP communication. The server is built into A1Soft’s GenAcqTE VI. It responds to JSON-formatted messages which specify a command, and optional parameters to get or set. A full list of the commands and supported parameters are listed in the A1Soft Server Interface Control document. The server sends image data back to the client application upon request via separate TCP socket connections. The server was originally developed in conjunction with an EPICS application, but there is no EPICS dependency and any client can be used. A small test
+application written in python is included with A1Soft, and can be seen in the python script 'Server_Test.py'.
+
+
+====================================
+Definitions
+====================================
+- A1Soft ​         Software package provided by MBS
+- FGV​ ​            Functional Global Variable
+- ICD​ ​            Instrument Control Document
+- MBS ​ ​           MB Scientific
+
+
+====================================
+Requirements
+====================================
+The server has been written in 32-bit LabVIEW 2016 for Windows and is included with A1Soft. It therefore has the same requirements as A1Soft. This document is written for A1Soft v20250227.
+The included test client requires python3, numpy, and matplotlib.
+
+
+====================================
+Server description
+====================================
+The server is included in GenAcqTE and runs when this VI is started if A1Soft is configured to do so. This is controlled via *TangoInstance being set to EPICS in HardwareDefinitions.txt.
+
+-------------------------
+File structure
+-------------------------
+The server files are included with A1Soft in a self-contained folder inside A1Soft: EpicsServer. Files within this are organised into Controls, data, and VIs subfolders. All of the definitions of custom controls used by the server are stored in Controls. The configuration file parameters.ini is currently the only file existing in data. The VIs subfolder is further divided into the following categories:
+- a1softInterface: aiding interaction with GenAcqTE
+- commandAndMessageHandling: parsing and handling of JSON messages from and to
+    the client, as well as the history of messages received and sent between the client and server
+- data: related to handling image data
+- json: parsing and formatting JSON strings
+- misc: Internal use
+- parameters: aiding the retrieval and checking of parameters
+- TCP: the core server functions covering the connection with the client
+
+-------------------------
+Socket connections with client
+-------------------------
+When started, the server listens for connections on the sockets specified in parameters.ini. Three sockets are used:
+- JSON socket - the client sends and receives JSON-formatted messages
+    over the JSON socket
+- Data socket - image data, when requested, is sent over the data socket
+- Live data socket - live data is streamed over the live socket,
+    at a rate set in parameters.ini.
+The sockets to be used are set in the file parameters.ini as the keywords json_socket,
+data_socket, and live_data_socket respectively. The current values of these sockets are also hard-coded into the testClient.py python script.
+
+-------------------------
+Interaction with Labview GenAcqTE.vi
+-------------------------
+In order to interact with the Front Panel of GenAcqTE, references for the supported parameters and controls are passed to the server at startup.
+Inside Labview, several loops are started which allow for concurrent communication over each of the sockets. A producer/consumer architecture is used for communication via the JSON and data sockets. All of these loops are exited cleanly when GenAcqTE is stopped.
+After a client opens a connection to the server, the server listens for commands over the JSON socket. Within Labview, when a message is received, it is put onto the message queue to be processed. Once the message has been processed, it is put onto the
+message output queue, for a reply to be sent back to the client, and to trigger data transfer if requested. In case of a failure to parse the message, an error response is sent. All messages sent over the JSON socket shall conform to the JSON message format specified in the A1Soft Server Interface Control document, but in short, each should contain a command string, a numeric message ID, and either a (list of) string value(s) or a numeric index when requesting images. The allowed commands, values of actions, and supported parameters are also detailed in the A1Soft Server Interface Control document.
+All messages received and sent over the JSON channel are logged in Labview.
+
+-------------------------
+Processing commands
+-------------------------
+The main work of processing commands is handled in three different ways.
+- When getting a parameter’s value (GET command), the mapped parameter’s value is retrieved; a boolean output indicates if the parameter is unknown, and an error is raised.
+- To set a parameter (SET command), the server checks if the value is new and within limits. If the value is not new i.e. the same as the current value, no action is taken within GenAcqTE, and a successful response is sent to the client. If the value is new and within limits, the value is set using a mapped reference in GenAcqTE, and then the value is checked again to ensure that the new value has been set.
+- Each of the ACTION commands are handled differently: the START, STOP, LOAD_RP_DEFAULT, and DET_OFF actions operate the corresponding button on the Front
+Panel of GenAcqTE.
+GET_IMAGE initiates a write over the data socket of a header with details on the image and the current and cumulative frames; and GET_IMAGE_STATS writes only the
+data header to the data socket. The data header includes a value for the overall state, combining values for the AcqState and MOVINGFlag from the GenAcqTE Front Panel.
+
+
+-------------------------
+Data transfer
+-------------------------
+When a GET_IMAGE action command is received, it initiates a transfer of the current image over the data socket. The image data is written to the socket as a LabVIEW byte array. Each data transfer is preceded by a header containing information pertaining to the image. Both the cumulative and single image are transferred upon each request. See the A1Soft Server Interface Control Document for details on the header contents and structure. The GET_IMAGE action command is also responded to with a JSON message indicating that the data transfer has been scheduled.
+Data are written to the socket formed from both Image32Main and ImageBuf, either in
+combination or not depending on the acquisition mode. Therefore the client application has access to both cumulative and instantaneous data with each image request.
+Live image data is also streamed to the client application via a separate socket connection. The rate at which this is done is configured in parameters.ini (default to 3Hz). Live image data sets the index to -1 in the byte array header but otherwise uses the same Labview VIs.
+
+-------------------------
+Message and Reply logs
+-------------------------
+Logs of incoming and outgoing messages between the server and client over the JSON socket are available in Labview for debugging communication problems.

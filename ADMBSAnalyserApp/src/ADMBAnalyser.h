@@ -38,6 +38,7 @@
 #define ADMBAnalyserConnectedString         "ADMBAnalyser_CONNECTED"
 #define ADMBAnalyserDataConnectedString     "ADMBAnalyserData_CONNECTED"
 #define ADMBAnalyserLiveDataConnectedString "ADMBAnalyserLiveData_CONNECTED"
+#define ADMBAnalyserLiveDataEnabledString    "ADMBAnalyser_LIVEDATA_ENABLE"
 #define ADMBAnalyserPauseAcqString          "ADMBAnalyser_PAUSE_ACQ"
 #define ADMBAnalyserTotalProgressString     "ADMBAnalyser_TOT_PROG"
 #define ADMBAnalyserPreProgressString       "ADMBAnalyser_PRE_PROG"
@@ -175,6 +176,7 @@ private:
     asynStatus                      getAcquisitionImage();
     asynStatus                      detectorAutoOff();
     asynStatus                      detectorOff();
+    asynStatus                      startLiveData();
     asynStatus                      getImageSize();
     asynStatus                      validateImageSize();
 
@@ -217,6 +219,7 @@ protected:
     int ADMBAnalyserConnected_;
     int ADMBAnalyserDataConnected_;
     int ADMBAnalyserLiveDataConnected_;
+    int ADMBAnalyserLiveDataEnabled_;
     bool ADMBAnalyserParamsInstantiated_;
     int ADMBAnalyserTotalProgress_;
     int ADMBAnalyserPreProgress_;
@@ -239,35 +242,24 @@ protected:
 
     int AcqMode;
     #define FIRST_SIM_DETECTOR_PARAM AcqMode
+    int AcqModeList;
     int CentreKE;
     int DithSteps;
-    int Fitting;
     int Frames;
     int LensMode;
-    int NameString;
+    int LMList;
     int PassEnergy;
-    int Presentation;
-    int RegName;
-    int RelativePath;
+    int PEList;
     int StepSize;
     int NumSteps;
 
     int ActScans;
-    int AddFms;
-    int DateNumber;
-    int Dbl10;
-    int Comment1;
     int DeflX;
     int DeflY;
     int EndKE;
     int FirstEnergy;
-    int GeneratedName;
-    int LocDet;
     int NumScans;
-    int Spin;
-    int SpinOffs;
     int StartKE;
-    int StartTime;
     int TotSteps;
     int Width;
 
@@ -298,18 +290,13 @@ protected:
 
     int OverRange;
     int OverRArr;
-    int PsuMode;
+
+    int SlitNo;
+    int SlitNoList;
+
     int State;
-    int AcqModeList;
-    int PEList;
-    int LMList;
-    
-    int RegNum;
-
-    int Xtab;
-
-    int Progress;
-
+    int Connection;
+    int ConnectionList;
 };
 
 #endif

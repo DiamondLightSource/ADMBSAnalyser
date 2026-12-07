@@ -187,44 +187,21 @@ void ADMBAnalyser::createEAParams()
     createEAParam(AcqModeList, std::unique_ptr<EAVariable>(new EAString("AcqModeList", "")));
     createEAParam(CentreKE, std::unique_ptr<EAVariable>(new EADouble("centreKe", 0.0,  -10000.0, 10000.0)));
     createEAParam(DithSteps, std::unique_ptr<EAVariable>(new EAInt("dithSteps", 1)));
-    std::vector<std::string> vec_Fitting;
-    vec_Fitting.push_back("NONE");
-    vec_Fitting.push_back("GAUSSIAN");
-    vec_Fitting.push_back("FERMI");
-    createEAParam(Fitting, std::unique_ptr<EAVariable>(new EAEnum("fitting", 0, vec_Fitting)));
     createEAParam(Frames, std::unique_ptr<EAVariable>(new EAInt("frames", 0, 0, 120)));
     createEAParam(NumSteps, std::unique_ptr<EAVariable>(new EAInt("numSteps", 0, 0, 500)));
     createEAParam(LensMode,   std::unique_ptr<EAVariable>(new EAString("lensMode", "")),   asynParamInt32);
     createEAParam(LMList, std::unique_ptr<EAVariable>(new EAString("LMList", "")));
-    createEAParam(NameString, std::unique_ptr<EAVariable>(new EAString("nameString", "")));
     createEAParam(PassEnergy, std::unique_ptr<EAVariable>(new EAString("passEnergy", "")), asynParamInt32);
     createEAParam(PEList, std::unique_ptr<EAVariable>(new EAString("PEList", "")));
-    std::vector<std::string> vec_Presentation;
-    vec_Presentation.push_back("EDC");
-    vec_Presentation.push_back("IMAGE");
-    vec_Presentation.push_back("Y Distribution");
-    createEAParam(Presentation, std::unique_ptr<EAVariable>(new EAEnum("presentation", 0, vec_Presentation)));
-    createEAParam(RegName, std::unique_ptr<EAVariable>(new EAString("regName", "")));
-    createEAParam(RegNum, std::unique_ptr<EAVariable>(new EAInt("regNum", 0, 0, 10000)));
-    createEAParam(RelativePath, std::unique_ptr<EAVariable>(new EAString("relativePath", "")));
     createEAParam(StepSize, std::unique_ptr<EAVariable>(new EADouble("stepSize", 0.0,  0.0, 10000.0)));    
 
     createEAParam(ActScans, std::unique_ptr<EAVariable>(new EAInt("actScans", 0, 0, 10000)));
-    createEAParam(AddFms, std::unique_ptr<EAVariable>(new EAInt("addFms", 0, 0, 10000)));
-    createEAParam(DateNumber, std::unique_ptr<EAVariable>(new EAInt("dateNumber", 0, 0, 1)));
-    createEAParam(Dbl10, std::unique_ptr<EAVariable>(new EADouble("dbl10", 0.0, 0.0, 10000.0)));
-    createEAParam(Comment1, std::unique_ptr<EAVariable>(new EAString("comment1", "<Comment1>")));
     createEAParam(DeflX, std::unique_ptr<EAVariable>(new EADouble("deflX", 0.0, 0.0, 10000.0)));
     createEAParam(DeflY, std::unique_ptr<EAVariable>(new EADouble("deflY", 0.0, 0.0, 10000.0)));
     createEAParam(EndKE, std::unique_ptr<EAVariable>(new EADouble("endKe", 2.0, -10000.0, 10000.0)));
     createEAParam(FirstEnergy, std::unique_ptr<EAVariable>(new EADouble("firstEnergy", 0.0, 0.0, 10000.0)));
-    createEAParam(GeneratedName, std::unique_ptr<EAVariable>(new EAString("generatedName", "<GeneratedName>")));
-    createEAParam(LocDet, std::unique_ptr<EAVariable>(new EAInt("locDet", 0, 0, 1)));
     createEAParam(NumScans, std::unique_ptr<EAVariable>(new EAInt("numScans", 0, 0, 10000)));
-    createEAParam(Spin, std::unique_ptr<EAVariable>(new EAInt("spin", 0, 0, 1)));
-    createEAParam(SpinOffs, std::unique_ptr<EAVariable>(new EADouble("spinOffs", 0.0, 0.0, 10000.0)));
     createEAParam(StartKE, std::unique_ptr<EAVariable>(new EADouble("startKe", 0.0, -10000.0, 10000.0)));
-    createEAParam(StartTime, std::unique_ptr<EAVariable>(new EAString("startTime", "<StartTime>")));
     createEAParam(TotSteps, std::unique_ptr<EAVariable>(new EAInt("totSteps", 0, 0, 100000)));
     createEAParam(Width, std::unique_ptr<EAVariable>(new EADouble("width", 0.0, 0.0, 10000.0)));
 
@@ -255,12 +232,13 @@ void ADMBAnalyser::createEAParams()
 
     createEAParam(OverRange, std::unique_ptr<EAVariable>(new EAString("OverRange", "")));
     createEAParam(OverRArr, std::unique_ptr<EAVariable>(new EAString("OverRArr", "")));
-    createEAParam(PsuMode, std::unique_ptr<EAVariable>(new EAString("PsuMode", "")));
+    
+    createEAParam(SlitNo, std::unique_ptr<EAVariable>(new EAString("SlitNo", "")));
+    createEAParam(SlitNoList, std::unique_ptr<EAVariable>(new EAString("SlitNoList", "")));
+
     createEAParam(State, std::unique_ptr<EAVariable>(new EAString("state", "")));
-
-    createEAParam(Xtab, std::unique_ptr<EAVariable>(new EAInt("xtab", 0, 0, 1)));
-
-    createEAParam(Progress, std::unique_ptr<EAVariable>(new EAInt("Progress", 0, 0, 100)));
+    createEAParam(Connection, std::unique_ptr<EAVariable>(new EAString("Connection", "")));
+    createEAParam(ConnectionList, std::unique_ptr<EAVariable>(new EAString("ConnList", "")));
 }
 
 

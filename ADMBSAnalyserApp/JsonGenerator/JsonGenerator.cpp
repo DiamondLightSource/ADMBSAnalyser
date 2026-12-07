@@ -175,6 +175,7 @@ int JsonGenerator::parseResponse(std::string s) {
             else if (act_value_string == "MONITOR_ON") {act = MONITOR_ON;return 0;}
             else if (act_value_string == "MONITOR_OFF") {act = MONITOR_OFF;return 0;}
             else if (act_value_string == "DETECTOR_OFF") {act = DETECTOR_OFF;return 0;}
+            else if (act_value_string == "STARTLD") {act = LIVE_DATA;return 0;}
             else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
         }
 
@@ -189,6 +190,7 @@ int JsonGenerator::parseResponse(std::string s) {
                     else if (act_value_string == "STOP") {act = END;return 0;}
                     else if (act_value_string == "GET_ACQ_STATS") {act = GET_ACQ_STATS;return 0;}
                     else if (act_value_string == "GET_IMAGE") {act = GET_IMG;return 0;}
+                    else if (act_value_string == "STARTLD") {act = LIVE_DATA;return 0;}
                     else if (act_value_string == "NYA") {
                         cmd = DATA;
                         frame_available=false;
@@ -420,6 +422,7 @@ int JsonGenerator::parseCommand(std::string s) {
             else if ((*document)["values"].GetString() == std::string("STOP")) {act = END;}
             else if ((*document)["values"].GetString() == std::string("GET_ACQ_STATS")) {act = GET_ACQ_STATS;}
             else if ((*document)["values"].GetString() == std::string("GET_IMAGE")) {act = GET_IMG;}
+            else if ((*document)["values"].GetString() == std::string("STARTLD")) {act = LIVE_DATA;}
             else {act = UNKNOWN_ACT;return 1;}
 
         }  
@@ -896,6 +899,7 @@ std::string JsonGenerator::ok(actionType action, int index) {
         case (MONITOR_ON):writer.String("MONITOR_ON");break;
         case (MONITOR_OFF):writer.String("MONITOR_OFF");break;
         case (DETECTOR_OFF):writer.String("DETECTOR_OFF");break;
+        case (LIVE_DATA):writer.String("STARTLD");break;
         default:writer.String("UNKNOWN_ACT");break;
     }
     writer.EndObject();
@@ -1035,6 +1039,22 @@ std::string JsonGenerator::detectorOff(int index) {
     writer.Int(index);
     writer.Key("values");
     writer.String("DET_OFF");
+    writer.EndObject();
+    rpnse = BAD;
+    return s.GetString();
+}
+
+std::string JsonGenerator::startLiveData(int index) {
+    command_index++;
+    rapidjson::StringBuffer s;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
+    writer.StartObject();
+    writer.Key("cmd");
+    writer.String("ACTION");
+    writer.Key("id");
+    writer.Int(index);
+    writer.Key("values");
+    writer.String("STARTLD");
     writer.EndObject();
     rpnse = BAD;
     return s.GetString();

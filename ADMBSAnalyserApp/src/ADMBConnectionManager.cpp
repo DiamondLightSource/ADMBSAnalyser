@@ -57,6 +57,27 @@ asynStatus ADMBAnalyser::hardcodeDefaults()
     std::string jsonOutFM(jg->put(v));
     status |= asynWriteRead(jsonOutFM.c_str(), EA_MAX_STRING);
 
+    // Verify that LabVIEW accepted the mode change back to Fixed.
+    // LabVIEW sometimes silently rejects this SET (returning "Dither" in its
+    // response), which causes updateParameters() to overwrite the local param
+    // back to Dither.  Retry up to 3 times with a short delay.
+    for (int retry = 0; retry < 3; ++retry) {
+        std::string currentMode = getEAParam(AcqMode)->getStringValue();
+        if (currentMode == "Fixed") {
+            break;
+        }
+        DEBUG(0, "acqMode is '" << currentMode << "' after SET Fixed (retry " << (retry + 1) << "/3), resending...");
+        setEAParam(AcqMode, "Fixed");
+        v.clear();
+        v.push_back(getEAParam(AcqMode));
+        std::string jsonOutFMRetry(jg->put(v));
+        status |= asynWriteRead(jsonOutFMRetry.c_str(), EA_MAX_STRING);
+    }
+    if (getEAParam(AcqMode)->getStringValue() != "Fixed") {
+        DEBUG(0, "WARNING: failed to restore acqMode to Fixed after hardcodeDefaults()");
+        status |= asynError;
+    }
+
     // Set the centre kinetic energy.
     DEBUG(0, "Setting default centre kinetic energy to " << centre_KE);
     setEAParam(CentreKE, centre_KE);
@@ -64,6 +85,11 @@ asynStatus ADMBAnalyser::hardcodeDefaults()
     v.push_back(getEAParam(CentreKE));
     std::string jsonOutKE(jg->put(v));
     status |= asynWriteRead(jsonOutKE.c_str(), EA_MAX_STRING);
+
+    // Re-sync all LabVIEW-derived parameters (totSteps, firstEnergy, etc.)
+    // that are recalculated by LabVIEW when acqMode or centreKe change.
+    // Without this, stale values persist until the next heartbeat getAll().
+    status |= getAll();
 
     return (asynStatus)status;
 }

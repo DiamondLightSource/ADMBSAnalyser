@@ -161,6 +161,7 @@ asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
             case MONITOR_ON: DEBUG(2, "ACTION: MONITOR_ON");break;
             case MONITOR_OFF: DEBUG(2, "ACTION: MONITOR_OFF");break;
             case DETECTOR_OFF: DEBUG(2, "ACTION: DETECTOR_OFF");break;
+            case LIVE_DATA: DEBUG(2, "ACTION: LIVE_DATA");break;
             default: DEBUG(2, "ACTION: UNKNOWN");break;
         }
     }
@@ -245,6 +246,15 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
             int *iptr = (int *)replyArray.data();
             int header_marker = ntohl(*iptr);
             DEBUG(4, "Marker : " << header_marker);
+
+            if (header_marker != 0xF0F0) {
+                DEBUG(0, "Invalid header marker in stats frame: " << header_marker << " (expected 0xF0F0), treating as not ready.");
+                this->lock();
+                *receivedIndex = repliedIndex;
+                *receivedStatus = acq_state;
+                *receivedActScan = active_scan;
+                return asynTimeout;
+            }
 
             iptr++;
             repliedIndex = ntohl(*iptr);
@@ -360,26 +370,42 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
 
             // Now read the rest of the message
             if (header_marker == 0xF0F0) {
-                pasynOctetSyncIO->read(portDataUser_, replyArray.data(), data_msg_length, WRITEREAD_TIMEOUT, &nread, &eomReason);
+                if (data_msg_length > 0) {
+                    pasynOctetSyncIO->read(portDataUser_, replyArray.data(), data_msg_length, WRITEREAD_TIMEOUT, &nread, &eomReason);
+                } else {
+                    nread = 0;
+                }
                 DEBUG(4, "Image32Main bytes read (single scan image): " << nread);
                 t_Image = t_ImageMain32;
 
                 // We only need to push the frame if it is valid, we do not want to push
                 // swept mode frames that are not part of the acquisition (i.e. idx<0)
                 // or fixed mode frames which haven't been updated (i.e. same index as previous)
-                if (repliedIndex >= 0) {
+                // Additionally, skip frames with invalid dimensions (width or height = 0) or invalid acquisition state
+                // (acq_state: 0=standby/complete, 1=running, 2=moving; skip only 2=moving as transitional/not-ready)
+                if (repliedIndex >= 0 && img_width > 0 && img_height > 0 && acq_state != 2) {
                     this->lock();
                     dataCallback(replyArray.data(), img_width, img_height, 2);
                     this->unlock();
+                } else if (repliedIndex >= 0 && (img_width <= 0 || img_height <= 0 || acq_state == 2)) {
+                    DEBUG(2, "Skipping Image32Main frame: repliedIndex=" << repliedIndex 
+                             << ", width=" << img_width << ", height=" << img_height 
+                             << ", acquisitionState=" << acq_state);
                 }
 
-                pasynOctetSyncIO->read(portDataUser_, replyArray.data(), data_msg_length_2, WRITEREAD_TIMEOUT, &nread, &eomReason);
+                if (data_msg_length_2 > 0) {
+                    pasynOctetSyncIO->read(portDataUser_, replyArray.data(), data_msg_length_2, WRITEREAD_TIMEOUT, &nread, &eomReason);
+                } else {
+                    nread = 0;
+                }
                 DEBUG(4, "ImageBuff/Image32 bytes read (accumulated scans image): " << nread);
                 t_Image = t_ImageBuff;
                 // We only need to push the frame if it is valid, we do not want to push
                 // swept mode frames that are not part of the acquisition (i.e. idx<0)
                 // or fixed mode frames which haven't been updated (i.e. same index as previous)
-                if (repliedIndex >= 0) {
+                // Additionally, skip frames with invalid dimensions (width or height = 0) or invalid acquisition state
+                // (acq_state: 0=standby/complete, 1=running, 2=moving; skip only 2=moving as transitional/not-ready)
+                if (repliedIndex >= 0 && img_width_2 > 0 && img_height_2 > 0 && acq_state != 2) {
                     this->lock();
                     dataCallback(replyArray.data(), img_width_2, img_height_2, 0);
                     // Record here that we have pushed out a frame
@@ -391,6 +417,110 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
                     setIntegerParam(ADMBAnalyserCompletedScans_, completedScans);
                     callParamCallbacks();
                     this->unlock();
+                } else if (repliedIndex >= 0 && (img_width_2 <= 0 || img_height_2 <= 0 || acq_state == 2)) {
+                    DEBUG(2, "Skipping ImageBuff/Image32 frame: repliedIndex=" << repliedIndex 
+                             << ", width=" << img_width_2 << ", height=" << img_height_2 
+                             << ", acquisitionState=" << acq_state);
+                }
+
+                // LabVIEW sends one or more zero-dim placeholder headers followed by
+                // the real data frame for this index.  Each placeholder has both body
+                // lengths == 0, so there is no body to consume between them.  Loop
+                // reading 40-byte headers (with a short per-attempt timeout) until we
+                // find one with non-zero dimensions, the marker is wrong, or we time out.
+                if (data_msg_length == 0 && data_msg_length_2 == 0) {
+                    DEBUG(2, "Zero-dimension placeholder frame; waiting for real data frame...");
+                    std::vector<char> followHdr(header_bytes, 0);
+                    size_t followRead = 0;
+                    int fmarker = 0, findex = 0, facq = 0, fscans = 0;
+                    int fw1 = 0, fh1 = 0, flen1 = 0, fw2 = 0, fh2 = 0, flen2 = 0;
+                    // Poll for the real header: try up to ~20 times with 0.15 s each (3 s total).
+                    // Zero-dim placeholders have no body, so we can safely read header after
+                    // header until we find one with positive dimensions.
+                    bool gotRealFrame = false;
+                    for (int attempt = 0; attempt < 20; ++attempt) {
+                        followRead = 0;
+                        pasynOctetSyncIO->read(portDataUser_, followHdr.data(), header_bytes,
+                                               0.15, &followRead, &eomReason);
+                        if (followRead != header_bytes) {
+                            // Timeout — real frame not yet available; try again.
+                            DEBUG(4, "Follow-up attempt " << attempt + 1 << ": no header yet (read "
+                                     << followRead << " bytes), retrying...");
+                            continue;
+                        }
+                        int *fp = (int *)followHdr.data();
+                        fmarker = ntohl(*fp++);
+                        findex  = ntohl(*fp++);
+                        facq    = ntohl(*fp++);
+                        fscans  = ntohl(*fp++);
+                        fw1     = ntohl(*fp++);
+                        fh1     = ntohl(*fp++);
+                        flen1   = ntohl(*fp++);
+                        fw2     = ntohl(*fp++);
+                        fh2     = ntohl(*fp++);
+                        flen2   = ntohl(*fp);
+                        DEBUG(2, "Follow-up attempt " << attempt + 1 << ": marker=0x"
+                                 << std::hex << fmarker << std::dec
+                                 << " index=" << findex << " w1=" << fw1 << " h1=" << fh1
+                                 << " len1=" << flen1 << " w2=" << fw2 << " h2=" << fh2 << " len2=" << flen2);
+                        if (fmarker != 0xF0F0) {
+                            DEBUG(0, "Follow-up has unexpected marker 0x" << std::hex << fmarker
+                                     << std::dec << "; flushing residual data.");
+                            this->flushData();
+                            break;
+                        }
+                        if (flen1 == 0 && flen2 == 0) {
+                            // Another zero-dim placeholder — discard and keep waiting.
+                            DEBUG(2, "Follow-up is another zero-dim placeholder; continuing...");
+                            continue;
+                        }
+                        // Got a real frame header.
+                        gotRealFrame = true;
+                        break;
+                    }
+                    if (gotRealFrame) {
+                        // Read and process body 1 (Image32Main / single-scan image)
+                        if (flen1 > 0) {
+                            pasynOctetSyncIO->read(portDataUser_, replyArray.data(), flen1,
+                                                   WRITEREAD_TIMEOUT, &nread, &eomReason);
+                        } else { nread = 0; }
+                        DEBUG(4, "Follow-up Image32Main bytes read: " << nread);
+                        t_Image = t_ImageMain32;
+                        if (findex >= 0 && fw1 > 0 && fh1 > 0 && facq != 2) {
+                            this->lock();
+                            dataCallback(replyArray.data(), fw1, fh1, 2);
+                            this->unlock();
+                        } else if (findex >= 0 && (fw1 <= 0 || fh1 <= 0 || facq == 2)) {
+                            DEBUG(2, "Skipping follow-up Image32Main: index=" << findex
+                                     << " w=" << fw1 << " h=" << fh1 << " state=" << facq);
+                        }
+                        // Read and process body 2 (ImageBuff / accumulated-scans image)
+                        if (flen2 > 0) {
+                            pasynOctetSyncIO->read(portDataUser_, replyArray.data(), flen2,
+                                                   WRITEREAD_TIMEOUT, &nread, &eomReason);
+                        } else { nread = 0; }
+                        DEBUG(4, "Follow-up ImageBuff bytes read: " << nread);
+                        t_Image = t_ImageBuff;
+                        if (findex >= 0 && fw2 > 0 && fh2 > 0 && facq != 2) {
+                            this->lock();
+                            dataCallback(replyArray.data(), fw2, fh2, 0);
+                            int arrayCounter;
+                            getIntegerParam(NDArrayCounter, &arrayCounter);
+                            arrayCounter++;
+                            setIntegerParam(NDArrayCounter, arrayCounter);
+                            setIntegerParam(ADMBAnalyserCompletedScans_, fscans);
+                            callParamCallbacks();
+                            this->unlock();
+                        } else if (findex >= 0 && (fw2 <= 0 || fh2 <= 0 || facq == 2)) {
+                            DEBUG(2, "Skipping follow-up ImageBuff: index=" << findex
+                                     << " w=" << fw2 << " h=" << fh2 << " state=" << facq);
+                        }
+                        repliedIndex = findex;
+                    } else {
+                        DEBUG(0, "Zero-dim frame: no real data frame arrived after 20 attempts; "
+                                 "flushing socket and treating scan as skipped.");
+                        this->flushData();
+                    }
                 }
 
             } else {
