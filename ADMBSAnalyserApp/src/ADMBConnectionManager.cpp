@@ -282,7 +282,7 @@ asynStatus ADMBAnalyser::getAll()
  * Request all EA parameters via JSON ('*' GET).
  */
 {
-    DEBUG(5, "ADMBAnalyser::getAll() has been called.");
+    DEBUG(6, "ADMBAnalyser::getAll() has been called.");
 
     asynStatus status = asynSuccess;
     std::vector<std::string> allStr;
@@ -300,7 +300,7 @@ asynStatus ADMBAnalyser::readStatus()
  * Heartbeat: poll parameters and disconnect on failure.
  */
 {
-    DEBUG(5, "ADMBAnalyser::readStatus() has been called.");
+    DEBUG(6, "ADMBAnalyser::readStatus() has been called.");
 
     int acquire;
     int connected;

@@ -316,6 +316,8 @@ asynStatus ADMBAnalyser::processReceivedImageIndex(int receivedIndex, int &curre
             setIntegerParam(ADMBAnalyserPreProgress_, (currentPreImage * 100 / totPreImages));
             callParamCallbacks();
             DEBUG(2, "Swept mode, acquisition of pre-image " << currentPreImage << " completed.");
+            // Do not advance the frame index; the next real frame still starts at currentIndex.
+            nextIndex = currentIndex;
         } else {
             DEBUG(0, "ERROR: the image index received from Labview is somehow below what is expected.");
         }
@@ -583,6 +585,12 @@ asynStatus ADMBAnalyser::handleImageDataReading(int currentIndex, int &receivedI
     // If no error returned from data reading process, then update the acquisition parameters.
     if (!status) {
         DEBUG(0, "Successful data frame read for image index " << receivedIndex << ".");
+        // Pre-images (negative index) have been consumed from the socket but must not be
+        // counted as real acquisition frames: skip all counter and scan-state updates.
+        if (receivedIndex < 0) {
+            DEBUG(2, "Pre-image frame (index=" << receivedIndex << ") consumed; skipping counter updates.");
+            return asynSuccess;
+        }
         imageAcqCounter++;
         setIntegerParam(ADNumExposuresCounter, imageAcqCounter);
         if (totSteps > 0) {
@@ -864,6 +872,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
                                     // Check if the full scan has completed
                                     if ((receivedIndex == totSteps) && (acquisitionState)) {
                                         DEBUG(3, "Final image data but A1Soft completion flag not ready.");
+                                        // Do NOT update lastIndex so the next poll re-enters this block
+                                        // and reads the frame once acquisitionState drops to 0.
+                                        continue;
                                     } else if (!getAcquisitionImage()) {
                                         // Try to read and process image data
                                         if (handleImageDataReading(currentIndex, receivedIndex, imageMode, numSteps, numScans,

@@ -2,6 +2,8 @@ TOP=../..
 
 include $(TOP)/configure/CONFIG
 
+# Use old C++ ABI to match asyn/areaDetector libraries built without C++11 ABI
+USR_CXXFLAGS += -D_GLIBCXX_USE_CXX11_ABI=0
 
 LIBRARY_IOC = JsonGenerator
 JsonGenerator_SRCS += JsonGenerator.cpp

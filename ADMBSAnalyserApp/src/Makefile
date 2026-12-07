@@ -5,6 +5,8 @@ include $(TOP)/configure/CONFIG
 
 # Additional debug flags
 USR_CXXFLAGS += -g -rdynamic -std=c++11
+# Use old C++ ABI to match asyn/areaDetector libraries built without C++11 ABI
+USR_CXXFLAGS += -D_GLIBCXX_USE_CXX11_ABI=0
 
 # Build the LIBRARY
 LIBRARY_IOC = ADMBSAnalyser

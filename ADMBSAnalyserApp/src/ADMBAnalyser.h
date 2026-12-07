@@ -109,9 +109,31 @@ private:
     EAVariable*                     getEAParam(std::string name);
     EAVariable*                     getEAParam(int index);
     asynStatus                      getAll();
-    // C++ template definitions must be visible in every translation unit that instantiates them
-    template <class T1> int         setEAParam(int index, T1 v);
-    template <class T1> int         setEAParam(std::string index, T1 v);
+    template <class T1> int setEAParam(int index, T1 v)
+    {
+        int rv = 1;
+        auto it = paramMap.find(index);
+        if (it != paramMap.end()) {
+            std::string name = (*paramMap[index]).name;
+            DEBUG(1, "Setting EA Param, name = " << name << ", index = " << index << ", value = " << v);
+            rv = paramMap[index]->setValue(v);
+        }
+        else { DEBUG(1, "Param, index " << index << " not in parameter map."); }
+        return rv;
+    }
+    template <class T1> int setEAParam(std::string index, T1 v)
+    {
+        int rv = 0;
+        int idx = getParamIndex(index);
+        auto it = paramMap.find(idx);
+        if ((it != paramMap.end()) && (idx != -1)) {
+            std::string name = (*paramMap[idx]).name;
+            DEBUG(1, "Setting EAParam " << index << ", name = " << name << ", index = " << idx << ", value = " << v);
+            rv = paramMap[idx]->setValue(v);
+        }
+        else { DEBUG(1, "Param '" << index << "' not in parameter map."); }
+        return rv;
+    }
 
     asynUser                        *portUser_;
     asynUser                        *portDataUser_;

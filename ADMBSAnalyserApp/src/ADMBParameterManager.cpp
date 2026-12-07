@@ -102,9 +102,9 @@ int ADMBAnalyser::getParamIndex(std::string paramName)
  * Returns -1 if the parameter name is not found.
  */
 {
-    DEBUG(5, "ADMBAnalyser::getParamIndex(std::string) has been called.");
+    DEBUG(6, "ADMBAnalyser::getParamIndex(std::string) has been called.");
 
-    DEBUG(4, "Getting index associated with parameter '" << paramName << "'");
+    DEBUG(6, "Getting index associated with parameter '" << paramName << "'");
     auto it = paramNameMap.find(paramName);
     if (it != paramNameMap.end()) {
         return it->second;
@@ -124,6 +124,9 @@ void ADMBAnalyser::createEAParams()
     DEBUG(0, "Creating MBS EA parameters...");
 
     std::vector<std::string> vec_AcqMode;
+    vec_AcqMode.push_back("Fixed");
+    vec_AcqMode.push_back("Swept");
+    vec_AcqMode.push_back("Dither");
     createEAParam(AcqMode, std::unique_ptr<EAVariable>(new EAEnum("acqMode", 0, vec_AcqMode)));
     createEAParam(CentreKE, std::unique_ptr<EAVariable>(new EADouble("centreKe", 0.0,  -10000.0, 10000.0)));
     createEAParam(DithSteps, std::unique_ptr<EAVariable>(new EAInt("dithSteps", 1)));
@@ -135,9 +138,22 @@ void ADMBAnalyser::createEAParams()
     createEAParam(Frames, std::unique_ptr<EAVariable>(new EAInt("frames", 0, 0, 120)));
     createEAParam(NumSteps, std::unique_ptr<EAVariable>(new EAInt("numSteps", 0, 0, 500)));
     std::vector<std::string> vec_LensMode;
+    vec_LensMode.push_back("L4Ang0d6");
+    vec_LensMode.push_back("L4Ang0d8");
+    vec_LensMode.push_back("L4Ang1d6");
+    vec_LensMode.push_back("L4Ang3d9");
+    vec_LensMode.push_back("L4Spat5");
     createEAParam(LensMode, std::unique_ptr<EAVariable>(new EAEnum("lensMode", 0, vec_LensMode)));
     createEAParam(NameString, std::unique_ptr<EAVariable>(new EAString("nameString", "")));
     std::vector<std::string> vec_PassEnergy;
+    vec_PassEnergy.push_back("PE001");
+    vec_PassEnergy.push_back("PE002");
+    vec_PassEnergy.push_back("PE005");
+    vec_PassEnergy.push_back("PE010");
+    vec_PassEnergy.push_back("PE020");
+    vec_PassEnergy.push_back("PE050");
+    vec_PassEnergy.push_back("PE100");
+    vec_PassEnergy.push_back("PE200");
     createEAParam(PassEnergy, std::unique_ptr<EAVariable>(new EAEnum("passEnergy", 0, vec_PassEnergy)));
     std::vector<std::string> vec_Presentation;
     vec_Presentation.push_back("EDC");

@@ -341,8 +341,8 @@ asynStatus ADMBAnalyser::getImageSize()
  * Image sizes cannot be modified in EPICS; values must be changed through Labview A1Soft.
  */
 {
-    DEBUG(3, "ADMBAnalyser::getImageSize() has been called.");
-    DEBUG(1, "Updating image dimensions...");
+    DEBUG(6, "ADMBAnalyser::getImageSize() has been called.");
+    DEBUG(6, "Updating image dimensions...");
 
     int xStart = getEAParam("startX")->getIntValue();
     int xEnd   = getEAParam("endX")->getIntValue();
@@ -390,16 +390,16 @@ asynStatus ADMBAnalyser::getImageSize()
     getIntegerParam(ADMaxSizeX, &mx);
     getIntegerParam(ADMaxSizeY, &my);
 
-    DEBUG(4, "Read startX: " << xStart);
-    DEBUG(4, "Read endX: "   << xEnd);
-    DEBUG(4, "Read startY: " << yStart);
-    DEBUG(4, "Read endY: "   << yEnd);
-    DEBUG(4, "Read softBinX: " << xBin);
-    DEBUG(4, "Read softBinY: " << yBin);
-    DEBUG(4, "Read xWidth: "   << xWidth);
-    DEBUG(4, "Read yWidth: "   << yWidth);
-    DEBUG(4, "Read maxX: " << mx);
-    DEBUG(4, "Read maxY: " << my);
+    DEBUG(6, "Read startX: " << xStart);
+    DEBUG(6, "Read endX: "   << xEnd);
+    DEBUG(6, "Read startY: " << yStart);
+    DEBUG(6, "Read endY: "   << yEnd);
+    DEBUG(6, "Read softBinX: " << xBin);
+    DEBUG(6, "Read softBinY: " << yBin);
+    DEBUG(6, "Read xWidth: "   << xWidth);
+    DEBUG(6, "Read yWidth: "   << yWidth);
+    DEBUG(6, "Read maxX: " << mx);
+    DEBUG(6, "Read maxY: " << my);
 
     return asynSuccess;
 }

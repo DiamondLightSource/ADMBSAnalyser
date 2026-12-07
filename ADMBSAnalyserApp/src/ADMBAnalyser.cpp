@@ -246,37 +246,7 @@ ADMBAnalyser::~ADMBAnalyser()
 // -> moved to ADMBParameterManager.cpp
 
 
-// Explicit template instantiations for the types we expect to use.
-template <class T1>
-int ADMBAnalyser::setEAParam(int index, T1 v)
-{
-    int rv = 1;
-    
-    auto it = paramMap.find(index);
-    if(it != paramMap.end()) {
-        std::string name = (*paramMap[index]).name;
-        DEBUG(1, "Setting EA Param, name = " << name << ", index = "<< index <<", value = "<< v);
-        rv = paramMap[index]->setValue(v);
-    }
-    else { DEBUG(1, "Param, index " << index << " not in parameter map."); }
-    return rv;
-}
-
-
-template <class T1>
-int ADMBAnalyser::setEAParam(std::string index, T1 v)
-{
-    int rv = 0;
-    int idx = getParamIndex(index);
-    auto it = paramMap.find(idx);
-    if( (it != paramMap.end()) && (idx != -1) ) {
-        std::string name = (*paramMap[idx]).name;
-        DEBUG(1, "Setting EAParam " << index << ", name = " << name << ", index = "<< idx <<", value = "<< v);
-        rv = paramMap[idx]->setValue(v);
-    }
-    else { DEBUG(1, "Param '" << index << "' not in parameter map."); }
-    return rv;
-}
+// setEAParam template definitions are in ADMBAnalyser.h (inline member templates)
 
 
 asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
@@ -699,7 +669,27 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         sprintf(cmd, jsonOut3.c_str() );
         status = asynWriteRead(cmd, EA_MAX_STRING);
 
-        status = readStatus();
+        // Update CentreKE itself and send to hardware
+        setEAParam(CentreKE, value);
+        setDoubleParam(CentreKE, value);
+        v.clear();
+        v.push_back(getEAParam(CentreKE));
+        std::string jsonOut4(jg->put(v));
+
+        sprintf(cmd, jsonOut4.c_str() );
+        status = asynWriteRead(cmd, EA_MAX_STRING);
+
+        // Verify the update by fetching all parameters from hardware
+        getAll();
+        
+        // Log the updated values for debugging
+        double verified_start_ke = getEAParam(StartKE)->getDoubleValue();
+        double verified_end_ke = getEAParam(EndKE)->getDoubleValue();
+        double verified_centre_ke = getEAParam(CentreKE)->getDoubleValue();
+        DEBUG(0, "CentreKE update verified in Swept mode");
+        DEBUG(0, "Hardware values - StartKE: " << verified_start_ke 
+              << ", EndKE: " << verified_end_ke 
+              << ", CentreKE: " << verified_centre_ke);
 
     } else if (varIndex == StartKE){
         double start_ke = value;
@@ -817,8 +807,30 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     }
 
     if (varIndex == CentreKE){
+        // After changing CentreKE, explicitly fetch and update StartKE/EndKE values
+        // from the hardware to reflect any changes made by LabVIEW
+        std::string mode = getEAParam("acqMode")->getStringValue();
+        
+        if (mode == "Fixed" || mode == "Dither") {
+            // Read all parameters from the hardware to get updated StartKE/EndKE
+            getAll();
+            
+            // Explicitly fetch the new StartKE and EndKE values for display
+            double start_ke = 0.0;
+            double end_ke = 0.0;
+            start_ke = getEAParam(StartKE)->getDoubleValue();
+            end_ke = getEAParam(EndKE)->getDoubleValue();
+            
+            // Update the EPICS PVs with the values retrieved from hardware
+            setDoubleParam(StartKE, start_ke);
+            setDoubleParam(EndKE, end_ke);
+            
+            DEBUG(0, "CentreKE updated in " << mode << " mode");
+            DEBUG(0, "Retrieved StartKE: " << start_ke);
+            DEBUG(0, "Retrieved EndKE: " << end_ke);
+        }
+        
         // Update the axes scales
-        getAll();
         setEnergyScales();
     }
 
