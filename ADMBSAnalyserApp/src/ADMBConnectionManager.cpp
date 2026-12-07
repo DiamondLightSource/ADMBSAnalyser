@@ -148,8 +148,11 @@ asynStatus ADMBAnalyser::connect()
         DEBUG(1, "Connection Success, using port " << driverPort_);
         status |= setIntegerParam(ADMBAnalyserConnected_, 1);
         ITransport *newTransport = new AsynTransport(portUser_);
-        delete controlTransport_;
-        controlTransport_ = newTransport;
+        {
+            EpicsMutexGuard guard(controlMutex_);
+            delete controlTransport_;
+            controlTransport_ = newTransport;
+        }
     }
 
     return (asynStatus)status;
@@ -179,8 +182,11 @@ asynStatus ADMBAnalyser::connectData()
         DEBUG(1, "Data Connection Success, using port " << driverDataPort_);
         status |= setIntegerParam(ADMBAnalyserDataConnected_, 1);
         ITransport *newTransport = new AsynTransport(portDataUser_);
-        delete dataTransport_;
-        dataTransport_ = newTransport;
+        {
+            EpicsMutexGuard guard(dataMutex_);
+            delete dataTransport_;
+            dataTransport_ = newTransport;
+        }
     }
 
     return (asynStatus)status;
@@ -196,15 +202,23 @@ asynStatus ADMBAnalyser::connectLiveData()
 {
     DEBUG(3, "ADMBAnalyser::connectLiveData() has been called.");
 
-    epicsMutexMustLock(liveMutex_);
     int status = asynSuccess;
-    status = pasynOctetSyncIO->connect(driverLiveDataPort_, 0, &portLiveDataUser_, NULL);
+    {
+        EpicsMutexGuard guard(liveMutex_);
+        status = pasynOctetSyncIO->connect(driverLiveDataPort_, 0, &portLiveDataUser_, NULL);
 
-    if (!firstConnect_){
-        pasynCommonSyncIO->disconnectDevice(portLiveDataUser_);
-        pasynCommonSyncIO->connectDevice(portLiveDataUser_);
+        if (!firstConnect_){
+            pasynCommonSyncIO->disconnectDevice(portLiveDataUser_);
+            pasynCommonSyncIO->connectDevice(portLiveDataUser_);
+        }
+        if (status == asynSuccess) {
+            // Swap the transport pointer while still holding liveMutex_ so a concurrent
+            // asynLiveDataRead() never sees a deleted or half-updated pointer.
+            ITransport *newTransport = new AsynTransport(portLiveDataUser_);
+            delete liveDataTransport_;
+            liveDataTransport_ = newTransport;
+        }
     }
-    epicsMutexUnlock(liveMutex_);
 
     if (status != asynSuccess){
         DEBUG(0, "Live Data Connection Failure when attempting to connect to port " << driverLiveDataPort_);
@@ -213,10 +227,8 @@ asynStatus ADMBAnalyser::connectLiveData()
     } else {
         DEBUG(1, "Live Data Connection Success, using port " << driverLiveDataPort_);
         status |= setIntegerParam(ADMBAnalyserLiveDataConnected_, 1);
-        ITransport *newTransport = new AsynTransport(portLiveDataUser_);
-        delete liveDataTransport_;
-        liveDataTransport_ = newTransport;
         // Drain any frames buffered on the fresh socket and clear the stale NDArray.
+        // flushLiveData() acquires liveMutex_ itself, so it must be called unlocked here.
         flushLiveData();
         if (this->pArrays[1]) { this->pArrays[1]->release(); this->pArrays[1] = nullptr; }
         DEBUG(2, "Flushed live-data socket and stale NDArray on reconnect.");
@@ -238,10 +250,12 @@ asynStatus ADMBAnalyser::disconnect()
     int connected;
     getIntegerParam(ADMBAnalyserConnected_, &connected);
     if (connected == 1) {
-        // Delete transport objects before disconnecting their underlying ports.
-        delete controlTransport_;  controlTransport_  = nullptr;
-        delete dataTransport_;     dataTransport_     = nullptr;
-        delete liveDataTransport_; liveDataTransport_ = nullptr;
+        // Delete transport objects before disconnecting their underlying ports; each
+        // delete+null is guarded by its channel's mutex so a concurrent reader can never
+        // dereference a deleted pointer.
+        { EpicsMutexGuard guard(controlMutex_); delete controlTransport_;  controlTransport_  = nullptr; }
+        { EpicsMutexGuard guard(dataMutex_);    delete dataTransport_;     dataTransport_     = nullptr; }
+        { EpicsMutexGuard guard(liveMutex_);    delete liveDataTransport_; liveDataTransport_ = nullptr; }
 
         // Disconnect our Asyn user from the low level ports.
         if (asynPortDisconnect(portUser_) != asynSuccess) {

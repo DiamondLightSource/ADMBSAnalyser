@@ -28,7 +28,7 @@
 
 asynStatus ADMBAnalyser::asynPortConnect(const char *port, int addr, asynUser **ppasynUser, const char *inputEos, const char *outputEos)
 {
-    DEBUG(3, "ADMBAnalyser::asynPortConnect(const char*, int, asynUser**, const char*, const char*) has been called.");
+    DEBUG(5, "ADMBAnalyser::asynPortConnect(const char*, int, asynUser**, const char*, const char*) has been called.");
 
     int status;
     status = pasynOctetSyncIO->connect(port, addr, ppasynUser, NULL);
@@ -46,7 +46,7 @@ asynStatus ADMBAnalyser::asynPortConnect(const char *port, int addr, asynUser **
 
 asynStatus ADMBAnalyser::asynPortDisconnect(asynUser *pasynUser)
 {
-    DEBUG(3, "ADMBAnalyser::asynPortDisconnect(asynUser*) has been called.");
+    DEBUG(5, "ADMBAnalyser::asynPortDisconnect(asynUser*) has been called.");
 
     asynStatus status = asynSuccess;
 
@@ -63,48 +63,58 @@ asynStatus ADMBAnalyser::asynPortDisconnect(asynUser *pasynUser)
 
 asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize)
 {
-    DEBUG(3, "ADMBAnalyser::asynWriteRead(const char*, int) has been called.");
+    DEBUG(5, "ADMBAnalyser::asynWriteRead(const char*, int) has been called.");
 
     // Only proceed if we are connected and the transport is available.
     int connected;
     getIntegerParam(ADMBAnalyserConnected_, &connected);
-    if (connected == 1 && controlTransport_ != nullptr) {
-        DEBUG(5, "AsynWriteRead...");
-
-        controlTransport_->flush();
-
-        if (jg->cmd == GET) {
-            DEBUG(3, "Message sent to Labview: " << command);
-        }
-
-        std::vector<char> replyArray(returnBufferSize, 0);
-        size_t nwrite = 0, nread = 0;
-        TransportStatus ts = controlTransport_->writeRead(
-            command, strlen(command),
-            replyArray.data(), returnBufferSize,
-            WRITEREAD_TIMEOUT * 16.0,
-            &nwrite, &nread);
-        replyArray[nread] = '\0';
-
-        if (jg->cmd == GET) {
-            DEBUG(3, "Response received from Labview: " << replyArray.data());
-        }
-
-        int status = (int)ts;  // TransportSuccess == asynSuccess == 0
-        status |= tryWriteReadCommand(*jg, replyArray.data());
-        if (jg->rpnse != OK) {
-            return asynError;
-        }
-        return (asynStatus)status;
+    if (connected != 1) {
+        return asynSuccess;
     }
 
-    return asynSuccess;
+    EpicsMutexGuard guard(controlMutex_);
+    if (controlTransport_ == nullptr) {
+        return asynSuccess;
+    }
+    DEBUG(5, "AsynWriteRead...");
+
+    controlTransport_->flush();
+
+    if (jg->cmd == GET) {
+        DEBUG(3, "Message sent to Labview: " << command);
+    }
+
+    std::vector<char> replyArray(returnBufferSize, 0);
+    size_t nwrite = 0, nread = 0;
+    TransportStatus ts = controlTransport_->writeRead(
+        command, strlen(command),
+        replyArray.data(), returnBufferSize,
+        WRITEREAD_TIMEOUT * 16.0,
+        &nwrite, &nread);
+    // nread == returnBufferSize means the reply filled the buffer exactly; guard against
+    // writing the null terminator one byte past the end of replyArray in that case.
+    if (nread < replyArray.size()) {
+        replyArray[nread] = '\0';
+    } else {
+        replyArray.back() = '\0';
+    }
+
+    if (jg->cmd == GET) {
+        DEBUG(3, "Response received from Labview: " << replyArray.data());
+    }
+
+    int status = (int)ts;  // TransportSuccess == asynSuccess == 0
+    status |= tryWriteReadCommand(*jg, replyArray.data());
+    if (jg->rpnse != OK) {
+        return asynError;
+    }
+    return (asynStatus)status;
 }
 
 
 asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[EA_MAX_STRING])
 {
-    DEBUG(3, "ADMBAnalyser::tryWriteReadCommand(JsonGenerator, char[]) has been called.");
+    DEBUG(5, "ADMBAnalyser::tryWriteReadCommand(JsonGenerator, char[]) has been called.");
 
     if (jg.parseResponse(replyArray)) {
         DEBUG(0, "ERROR parsing json");
@@ -144,19 +154,11 @@ asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[
 
 asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
 {
-    DEBUG(3, "ADMBAnalyser::doJsonCommand(JsonGenerator) has been called.");
+    DEBUG(5, "ADMBAnalyser::doJsonCommand(JsonGenerator) has been called.");
 
     asynStatus status = asynSuccess;
 
-    if (jg.cmd == SPECTRUM) {
-        DEBUG(2, "Importing spectrum...");
-        if (jg.spectrum.spectrum_array.size() == 0) {
-            DEBUG(2, "Parsed empty array, skipping callback");
-        } else {
-            status = specCallback(jg.spectrum);
-        }      
-    }
-    else if(jg.cmd == ACTION) {
+    if(jg.cmd == ACTION) {
         switch (jg.act) {
             case START: DEBUG(2, "ACTION: START");break;
             case END: DEBUG(2, "ACTION: END");break;
@@ -180,8 +182,9 @@ asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
 
 asynStatus ADMBAnalyser::flushData() 
 {
-    DEBUG(3, "ADMBAnalyser::flushData() has been called.");
+    DEBUG(5, "ADMBAnalyser::flushData() has been called.");
 
+    EpicsMutexGuard guard(dataMutex_);
     if (!dataTransport_) return asynSuccess;
 
     size_t nread = 1;
@@ -200,8 +203,9 @@ asynStatus ADMBAnalyser::flushData()
 
 asynStatus ADMBAnalyser::flushLiveData() 
 {
-    DEBUG(3, "ADMBAnalyser::flushLiveData() has been called.");
+    DEBUG(5, "ADMBAnalyser::flushLiveData() has been called.");
 
+    EpicsMutexGuard guard(liveMutex_);
     if (!liveDataTransport_) return asynSuccess;
 
     size_t nread = 1;
@@ -220,7 +224,7 @@ asynStatus ADMBAnalyser::flushLiveData()
 
 asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receivedIndex, int *receivedActScan)
 {
-    DEBUG(3, "ADMBAnalyser::asynDataStatsWriteRead(int*, int*, int*) has been called.");
+    DEBUG(5, "ADMBAnalyser::asynDataStatsWriteRead(int*, int*, int*) has been called.");
 
     *receivedIndex  = -999;
     *receivedStatus = 0;
@@ -228,13 +232,29 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
 
     int connected;
     getIntegerParam(ADMBAnalyserDataConnected_, &connected);
-    if (connected != 1 || dataTransport_ == nullptr) {
+    if (connected != 1) {
         DEBUG(1, "Not connected to analyser; no frame currently available.");
         return asynError;
     }
 
+    // Release the EPICS port lock before taking dataMutex_: connect()/connectData()/
+    // disconnect() may be entered with the port lock already held (e.g. a CONNECT
+    // parameter write) and then acquire dataMutex_ themselves, so this thread must never
+    // hold both locks at once -- doing so here (port lock, then dataMutex_, then
+    // re-acquiring the port lock while still holding dataMutex_) would be the reverse
+    // order and can deadlock against that path. All blocking I/O happens here, outside
+    // the EPICS lock.
     this->unlock();
-    StatsFrame frame = readStatsFrame(*dataTransport_);
+    StatsFrame frame;
+    {
+        EpicsMutexGuard guard(dataMutex_);
+        if (dataTransport_ == nullptr) {
+            this->lock();
+            DEBUG(1, "Not connected to analyser; no frame currently available.");
+            return asynError;
+        }
+        frame = readStatsFrame(*dataTransport_, 0.1, lastAcqStatsMsgId_);
+    }
     this->lock();
 
     switch (frame.status) {
@@ -263,20 +283,31 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
 
 asynStatus ADMBAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *receivedIndex)
 {
-    DEBUG(3, "ADMBAnalyser::asynDataWriteRead(int, int*) has been called.");
+    DEBUG(5, "ADMBAnalyser::asynDataWriteRead(int, int*) has been called.");
 
     *receivedIndex = -999;
 
     int connected;
     getIntegerParam(ADMBAnalyserDataConnected_, &connected);
-    if (connected != 1 || dataTransport_ == nullptr) {
+    if (connected != 1) {
         DEBUG(1, "Not connected to analyser; no frame currently available.");
         return asynError;
     }
 
-    // All blocking I/O happens inside readDataFrame, outside the EPICS lock.
+    // Release the EPICS port lock before taking dataMutex_ -- see the matching comment
+    // in asynDataStatsWriteRead() for why this thread must never hold both locks at
+    // once. All blocking I/O happens inside readDataFrame, outside the EPICS lock.
     this->unlock();
-    DataFrame frame = readDataFrame(*dataTransport_);
+    DataFrame frame;
+    {
+        EpicsMutexGuard guard(dataMutex_);
+        if (dataTransport_ == nullptr) {
+            this->lock();
+            DEBUG(1, "Not connected to analyser; no frame currently available.");
+            return asynError;
+        }
+        frame = readDataFrame(*dataTransport_, 0.1, 1.5, 0.15, 20, lastImgMsgId_);
+    }
     this->lock();
 
     if (frame.status == DataFrame::Timeout) {
@@ -341,23 +372,30 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *received
 
 asynStatus ADMBAnalyser::asynLiveDataRead()
 {
-    DEBUG(3, "ADMBAnalyser::asynLiveDataRead() has been called.");
+    DEBUG(5, "ADMBAnalyser::asynLiveDataRead() has been called.");
 
     this->lock();
     int connected;
     getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
     this->unlock();
 
-    if (connected != 1 || liveDataTransport_ == nullptr) {
+    if (connected != 1) {
         DEBUG(1, "Not connected to live-data port; no frame currently available.");
         return asynError;
     }
 
-    // Hold the live-data mutex across the entire frame read (header + body)
-    // to prevent interleaving with the live-data flush path.
-    epicsMutexMustLock(liveMutex_);
-    LiveFrame frame = readLiveFrame(*liveDataTransport_);
-    epicsMutexUnlock(liveMutex_);
+    // Hold the live-data mutex across the null-check and the entire frame read
+    // (header + body) so a concurrent reconnect can never swap/delete the transport
+    // between the check and its use.
+    LiveFrame frame;
+    {
+        EpicsMutexGuard guard(liveMutex_);
+        if (liveDataTransport_ == nullptr) {
+            DEBUG(1, "Not connected to live-data port; no frame currently available.");
+            return asynError;
+        }
+        frame = readLiveFrame(*liveDataTransport_);
+    }
 
     switch (frame.status) {
         case LiveFrame::OK:

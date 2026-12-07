@@ -96,6 +96,19 @@ void set_debug_level(unsigned int level);
     ts.strftime(buff, 32, "%Y-%m-%d %H:%M:%S.%06f");\
     std::cout << buff << " " << message << std::endl; }}
 
+// Minimal RAII guard for an epicsMutexId: locks on construction, unlocks on
+// destruction, so an early return inside the guarded scope can never skip the
+// unlock. Non-copyable.
+class EpicsMutexGuard {
+public:
+    explicit EpicsMutexGuard(epicsMutexId m) : mutex_(m) { epicsMutexMustLock(mutex_); }
+    ~EpicsMutexGuard() { epicsMutexUnlock(mutex_); }
+private:
+    epicsMutexId mutex_;
+    EpicsMutexGuard(const EpicsMutexGuard&);
+    EpicsMutexGuard& operator=(const EpicsMutexGuard&);
+};
+
 
 class epicsShareClass ADMBAnalyser : public ADDriver {
 
@@ -167,6 +180,34 @@ private:
     // Transport abstractions used by ADMBProtocolHandler.cpp.
     // Production instances (AsynTransport) are created in ADMBConnectionManager.cpp
     // after each port is connected; tests may inject mock implementations.
+    //
+    // Locking rule: controlTransport_/dataTransport_/liveDataTransport_ may be replaced
+    // (on reconnect) or deleted (on disconnect) at any time from the EPICS-callback
+    // thread, while the acquisition thread and/or the live-data thread may be mid-call
+    // on the old pointer. Every function that dereferences one of these pointers --
+    // including the connect*()/disconnect() functions that replace/delete them -- must
+    // hold the matching mutex (controlMutex_, dataMutex_, liveMutex_) for as long as the
+    // pointer might be used, including across blocking I/O. These are independent of the
+    // asyn port lock (this->lock()/unlock(), which guards EPICS parameter state and is
+    // deliberately released during blocking I/O) and are not recursive: never acquire one
+    // while already holding the same one on the same thread. flushData()/flushLiveData()
+    // acquire their own channel mutex internally, so do not call them while already
+    // holding dataMutex_/liveMutex_.
+    //
+    // Lock-order rule (deadlock avoidance): connect()/connectData()/connectLiveData()/
+    // disconnect()/asynWriteRead() may be entered with the asyn port lock already held
+    // (EPICS parameter-write convention) and then take the channel mutex nested inside
+    // it, without ever releasing the port lock first -- i.e. port lock is always
+    // outermost there. The three frame-reader functions (asynDataStatsWriteRead,
+    // asynDataWriteRead, asynLiveDataRead) instead fully release the port lock *before*
+    // taking the channel mutex and only reacquire it *after* releasing the channel
+    // mutex, so this thread never holds both at once in those functions. Consequently
+    // this thread never holds the port lock, waits on a channel mutex, re-acquires the
+    // port lock while still holding that channel mutex -- the pattern that would create
+    // a circular wait against the writer paths above. Do not reintroduce a nested
+    // this->unlock()/this->lock() pair inside a channel-mutex guard; keep the guard
+    // fully outside the port-lock-released region instead (see asynDataWriteRead for the
+    // pattern to follow).
     ITransport                      *controlTransport_;
     ITransport                      *dataTransport_;
     ITransport                      *liveDataTransport_;
@@ -175,9 +216,20 @@ private:
     char                            driverLiveDataPort_[EA_MAX_STRING];
     epicsEventId                    startEventId_;
     epicsEventId                    stopEventId_;
+    epicsMutexId                    controlMutex_;
+    epicsMutexId                    dataMutex_;
     epicsMutexId                    liveMutex_;
     bool                            firstConnect_;
     bool                            detectorIsOn_;
+    // NOTE: jg's own internal command/reply index counters are built (jg->get()/put())
+    // at ~20 call sites across several files before the result is handed to
+    // asynWriteRead(), which is the only function that locks controlMutex_ around jg
+    // use. A command built concurrently on two threads could interleave with another
+    // thread's in-flight round trip. This is a known, deliberately out-of-scope gap for
+    // now: unlike the transport-pointer races above, the realistic failure mode is a
+    // benign "out of order reply" (already handled) rather than a crash, and closing it
+    // properly needs a larger refactor (e.g. routing every call site through one
+    // lock-build-send-parse helper) rather than a quick, higher-risk patch.
     std::unique_ptr<JsonGenerator>  jg;
 
     // id of the last GET_ACQ_STATS/GET_IMAGE command sent, used to verify the

@@ -194,6 +194,8 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     and create the threads for acquisition and live data handling.
     If connection fails, the driver will keep trying to reconnect every time the user tries to write to a parameter. */
     firstConnect_ = true;
+    this->controlMutex_ = epicsMutexCreate();
+    this->dataMutex_ = epicsMutexCreate();
     this->liveMutex_ = epicsMutexCreate();
     status = makeConnection();
     if (status) {
@@ -227,9 +229,12 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
 
 ADMBAnalyser::~ADMBAnalyser()
 {
-    delete controlTransport_;
-    delete dataTransport_;
-    delete liveDataTransport_;
+    // Follow the same locking rule as every other deleter of these pointers (see
+    // ADMBAnalyser.h), even though in practice the acquisition/live-data threads
+    // outlive this destructor for the lifetime of a running IOC.
+    { EpicsMutexGuard guard(controlMutex_); delete controlTransport_; }
+    { EpicsMutexGuard guard(dataMutex_);    delete dataTransport_; }
+    { EpicsMutexGuard guard(liveMutex_);    delete liveDataTransport_; }
 }
 
 
