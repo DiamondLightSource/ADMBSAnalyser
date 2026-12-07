@@ -967,11 +967,27 @@ record(stringin, "$(P)$(R)XScaleName_RBV")
   field(SCAN, "I/O Intr")
 }
 
+record(stringin, "$(P)$(R)OverRange_RBV")
+{
+  field(DESC, "Over range indicator")
+  field(DTYP, "asynOctetRead")
+  field(INP,  "@asyn($(PORT) 0)OverRange")
+  field(SCAN, "I/O Intr")
+}
+
 record(stringin, "$(P)$(R)PsuMode_RBV")
 {
   field(DESC, "PsuMode")
   field(DTYP, "asynOctetRead")
   field(INP,  "@asyn($(PORT) 0)PsuMode")
+  field(SCAN, "I/O Intr")
+}
+
+record(stringin, "$(P)$(R)State_RBV")
+{
+  field(DESC, "Analyser state")
+  field(DTYP, "asynOctetRead")
+  field(INP,  "@asyn($(PORT) 0)State")
   field(SCAN, "I/O Intr")
 }
 
@@ -1057,5 +1073,27 @@ record(longout, "$(P)$(R)AbortAfterScan")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_AbortAfterScan")
   field(VAL,  "0")
+}
+
+# Delay (seconds) between the start command ACK and the first data-port poll.
+# Set to a non-zero value to give LabVIEW time to prime its data stream.
+record(ao, "$(P)$(R)AcqStartDelay")
+{
+  field(DESC, "Acq startup delay (s)")
+  field(DTYP, "asynFloat64")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_ACQ_START_DELAY")
+  field(VAL,  "0.0")
+  field(PREC, "2")
+  field(EGU,  "s")
+}
+
+record(ai, "$(P)$(R)AcqStartDelay_RBV")
+{
+  field(DESC, "Acq startup delay (s)")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ACQ_START_DELAY")
+  field(SCAN, "I/O Intr")
+  field(PREC, "2")
+  field(EGU,  "s")
 }
 

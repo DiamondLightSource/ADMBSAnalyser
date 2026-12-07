@@ -35,6 +35,9 @@ ADMBSAnalyser_INC      += ADMBConnectionManager.h
 
 ADMBSAnalyser_SRCS     += ADMBAcquisitionController.cpp
 ADMBSAnalyser_INC      += ADMBAcquisitionController.h
+
+ADMBSAnalyser_SRCS     += AcquisitionCounters.cpp
+ADMBSAnalyser_INC      += AcquisitionCounters.h
 #############
 
 

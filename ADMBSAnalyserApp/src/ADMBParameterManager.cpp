@@ -20,7 +20,9 @@
 
 #include <iostream>
 #include <algorithm>
+#include <sstream>
 #include <string>
+#include <epicsString.h>
 #include "ADMBAnalyser.h"
 
 
@@ -73,8 +75,42 @@ asynStatus ADMBAnalyser::updateParameters()
                     }
                     break;
                 case EAVariable::EATypeString :
-                    setStringParam(varIndex, newParam->getStringValue());
-                    DEBUG(4, "String Parameter '" << newParam->name << "' has been updated to value " << newParam->getStringValue())
+                    // AcqMode, LensMode, PassEnergy are asynParamInt32 (mbbo/mbbi), so do NOT
+                    // call setStringParam on them — their integer index is synced after the loop.
+                    if (varIndex != AcqMode && varIndex != LensMode && varIndex != PassEnergy) {
+                        asynStatus strStatus = setStringParam(varIndex, newParam->getStringValue());
+                        if (strStatus != asynSuccess) {
+                            DEBUG(0, "ERROR: setStringParam failed for parameter '" << newParam->name << "' (index " << varIndex << "), wrong type or invalid index");
+                        } else {
+                            DEBUG(4, "String Parameter '" << newParam->name << "' has been updated to value " << newParam->getStringValue())
+                        }
+                    }
+                    // When a list parameter changes, refresh enum choices for the corresponding mbbo/mbbi parameter
+                    if (varIndex == AcqModeList || varIndex == LMList || varIndex == PEList) {
+                        int enumParam = (varIndex == AcqModeList) ? AcqMode :
+                                        (varIndex == LMList)      ? LensMode : PassEnergy;
+                        std::vector<std::string> items;
+                        std::string listStr = newParam->getStringValue();
+                        std::stringstream ss(listStr);
+                        std::string item;
+                        while (std::getline(ss, item, ',')) {
+                            if (!item.empty()) items.push_back(item);
+                        }
+                        const size_t maxEnums = 16;
+                        char *enumStrings[maxEnums] = {};
+                        int enumValues[maxEnums] = {};
+                        int enumSeverities[maxEnums] = {};
+                        size_t nEnums = std::min(items.size(), maxEnums);
+                        for (size_t i = 0; i < nEnums; i++) {
+                            enumStrings[i] = epicsStrDup(items[i].c_str());
+                            enumValues[i] = (int)i;
+                            enumSeverities[i] = 0;
+                        }
+                        doCallbacksEnum(enumStrings, enumValues, enumSeverities, nEnums, enumParam, 0);
+                        for (size_t i = 0; i < nEnums; i++) {
+                            free(enumStrings[i]);
+                        }
+                    }
                     break;
                 case EAVariable::EATypeEnum :      
                     setIntegerParam(varIndex, newParam->getIntValue());
@@ -90,6 +126,30 @@ asynStatus ADMBAnalyser::updateParameters()
     }
 
     if (updateImageSize) { getImageSize(); }
+
+    // Sync integer indices for string-backed enum parameters (AcqMode, LensMode, PassEnergy).
+    // These are stored as EAString in paramMap but exposed as asynParamInt32 to EPICS mbbo/mbbi.
+    // We do this after the main loop so that both value and list params are fully updated.
+    auto syncEnumIndex = [&](int enumParam, int listParam) {
+        std::string listStr;
+        getStringParam(listParam, listStr);
+        if (listStr.empty()) return;
+        std::string currentStr = paramMap.count(enumParam) ? paramMap.at(enumParam)->getStringValue() : "";
+        std::stringstream ss(listStr);
+        std::string item;
+        int idx = 0, i = 0;
+        while (std::getline(ss, item, ',')) {
+            if (!item.empty()) {
+                if (item == currentStr) { idx = i; break; }
+                i++;
+            }
+        }
+        setIntegerParam(enumParam, idx);
+    };
+    syncEnumIndex(AcqMode,    AcqModeList);
+    syncEnumIndex(LensMode,   LMList);
+    syncEnumIndex(PassEnergy, PEList);
+
     callParamCallbacks();
 
     return status;
@@ -123,11 +183,8 @@ void ADMBAnalyser::createEAParams()
 
     DEBUG(0, "Creating MBS EA parameters...");
 
-    std::vector<std::string> vec_AcqMode;
-    vec_AcqMode.push_back("Fixed");
-    vec_AcqMode.push_back("Swept");
-    vec_AcqMode.push_back("Dither");
-    createEAParam(AcqMode, std::unique_ptr<EAVariable>(new EAEnum("acqMode", 0, vec_AcqMode)));
+    createEAParam(AcqMode,     std::unique_ptr<EAVariable>(new EAString("acqMode", "")),    asynParamInt32);
+    createEAParam(AcqModeList, std::unique_ptr<EAVariable>(new EAString("AcqModeList", "")));
     createEAParam(CentreKE, std::unique_ptr<EAVariable>(new EADouble("centreKe", 0.0,  -10000.0, 10000.0)));
     createEAParam(DithSteps, std::unique_ptr<EAVariable>(new EAInt("dithSteps", 1)));
     std::vector<std::string> vec_Fitting;
@@ -137,24 +194,11 @@ void ADMBAnalyser::createEAParams()
     createEAParam(Fitting, std::unique_ptr<EAVariable>(new EAEnum("fitting", 0, vec_Fitting)));
     createEAParam(Frames, std::unique_ptr<EAVariable>(new EAInt("frames", 0, 0, 120)));
     createEAParam(NumSteps, std::unique_ptr<EAVariable>(new EAInt("numSteps", 0, 0, 500)));
-    std::vector<std::string> vec_LensMode;
-    vec_LensMode.push_back("L4Ang0d6");
-    vec_LensMode.push_back("L4Ang0d8");
-    vec_LensMode.push_back("L4Ang1d6");
-    vec_LensMode.push_back("L4Ang3d9");
-    vec_LensMode.push_back("L4Spat5");
-    createEAParam(LensMode, std::unique_ptr<EAVariable>(new EAEnum("lensMode", 0, vec_LensMode)));
+    createEAParam(LensMode,   std::unique_ptr<EAVariable>(new EAString("lensMode", "")),   asynParamInt32);
+    createEAParam(LMList, std::unique_ptr<EAVariable>(new EAString("LMList", "")));
     createEAParam(NameString, std::unique_ptr<EAVariable>(new EAString("nameString", "")));
-    std::vector<std::string> vec_PassEnergy;
-    vec_PassEnergy.push_back("PE001");
-    vec_PassEnergy.push_back("PE002");
-    vec_PassEnergy.push_back("PE005");
-    vec_PassEnergy.push_back("PE010");
-    vec_PassEnergy.push_back("PE020");
-    vec_PassEnergy.push_back("PE050");
-    vec_PassEnergy.push_back("PE100");
-    vec_PassEnergy.push_back("PE200");
-    createEAParam(PassEnergy, std::unique_ptr<EAVariable>(new EAEnum("passEnergy", 0, vec_PassEnergy)));
+    createEAParam(PassEnergy, std::unique_ptr<EAVariable>(new EAString("passEnergy", "")), asynParamInt32);
+    createEAParam(PEList, std::unique_ptr<EAVariable>(new EAString("PEList", "")));
     std::vector<std::string> vec_Presentation;
     vec_Presentation.push_back("EDC");
     vec_Presentation.push_back("IMAGE");
@@ -209,9 +253,10 @@ void ADMBAnalyser::createEAParams()
     createEAParam(XScaleMin, std::unique_ptr<EAVariable>(new EADouble("XScaleMin", 0.0, -10000.0, 10000.0)));
     createEAParam(XScaleName, std::unique_ptr<EAVariable>(new EAString("XScaleName", "")));
 
-    createEAParam(OverRange, std::unique_ptr<EAVariable>(new EAInt("OverRange", 0, 0, 1)));
+    createEAParam(OverRange, std::unique_ptr<EAVariable>(new EAString("OverRange", "")));
     createEAParam(OverRArr, std::unique_ptr<EAVariable>(new EAString("OverRArr", "")));
     createEAParam(PsuMode, std::unique_ptr<EAVariable>(new EAString("PsuMode", "")));
+    createEAParam(State, std::unique_ptr<EAVariable>(new EAString("state", "")));
 
     createEAParam(Xtab, std::unique_ptr<EAVariable>(new EAInt("xtab", 0, 0, 1)));
 
@@ -249,6 +294,26 @@ void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v)
     }
     std::string paramName = v->name; // Grab name before moving
     paramMap[index] = std::move(v);  // Move unique_ptr into map
+    paramNameMap[paramName] = index;
+    callParamCallbacks();
+}
+
+
+void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v, asynParamType forceType)
+/**
+ * Create a single EA parameter with an explicitly specified asyn parameter type.
+ * Use this when the EAVariable storage type differs from the asyn interface type
+ * (e.g. EAString backed by asynParamInt32 for mbbo/mbbi records).
+*/
+{
+    DEBUG(5, "ADMBAnalyser::createEAParam(int, unique_ptr<EAVariable>, asynParamType) has been called.");
+
+    DEBUG(1, "Create EAParam: " << v->name << ", forced asynParamType=" << forceType);
+    std::string name = v->name;
+    std::transform(name.begin(), name.end(), name.begin(), ::toupper);
+    createParam(name.c_str(), forceType, &index);
+    std::string paramName = v->name;
+    paramMap[index] = std::move(v);
     paramNameMap[paramName] = index;
     callParamCallbacks();
 }

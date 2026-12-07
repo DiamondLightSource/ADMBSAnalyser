@@ -110,6 +110,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserAcquireTimeString,       asynParamFloat64,       &ADMBAnalyserAcquireTime_);
     createParam(ADMBAnalyserCompletedScansString,    asynParamInt32,         &ADMBAnalyserCompletedScans_);
     createParam(ADMBAnalyserAbortAfterScanString,    asynParamInt32,         &ADMBAnalyserAbortAfterScan_);
+    createParam(ADMBAnalyserAcqStartDelayString,     asynParamFloat64,       &ADMBAnalyserAcqStartDelay_);
 
     /* Set some default values for parameters */
     status =  setStringParam (ADManufacturer, "MB Scientific");
@@ -147,6 +148,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     status |= setDoubleParam(ADMBAnalyserAcquireTime_,         0.0);
     status |= setIntegerParam(ADMBAnalyserCompletedScans_,     0);
     status |= setIntegerParam(ADMBAnalyserAbortAfterScan_,     0);
+    status |= setDoubleParam(ADMBAnalyserAcqStartDelay_,       0.0);
 
     if (status) {
         DEBUG(0, "" << functionName << ": unable to set camera parameters\n");
@@ -278,7 +280,17 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     }
     getIntegerParam(ADAcquire, &isAquiring);
 
-    if ((isAquiring) && (varIndex != ADAcquire) && (varIndex != ADReadStatus) && (varIndex != ADMBAnalyserAbortAfterScan_)) {
+    // Block EA / driver parameters from being written while acquiring.
+    // ADDriver base-class params (index < FIRST_SIM_DETECTOR_PARAM) are allowed
+    // through so they can be handled by ADDriver::writeInt32 without triggering
+    // a spurious "read-only" error (e.g. POOL_POLL_STATS, NDArrayCallbacks).
+    // PauseAcq must also be writable mid-acquisition.
+    if ((isAquiring)
+        && (varIndex != ADAcquire)
+        && (varIndex != ADReadStatus)
+        && (varIndex != ADMBAnalyserAbortAfterScan_)
+        && (varIndex != ADMBAnalyserPauseAcq_)
+        && (varIndex >= FIRST_SIM_DETECTOR_PARAM)) {
         setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
         return asynError;
     }
@@ -353,28 +365,42 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         sprintf(cmd, jsonOut3.c_str() );
         status = asynWriteRead(cmd, EA_MAX_STRING);
 
-    } else if (varIndex == AcqMode){
-        std::vector<EAVariable*> v;
-
-        setEAParam(varIndex, value);
-        v.push_back(getEAParam(varIndex));
-        std::string jsonOut2(jg->put(v));
-        sprintf(cmd, jsonOut2.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
-
-        if (mode != "Swept" && getEAParam("acqMode")->getStringValue() == "Swept"){
-            epicsThreadSleep(0.1);
-
-            DEBUG(0, "Mode has been changed to swept mode, setting step size to 0.01");
-            // In swept mode set the default step size to 0.01
-            setEAParam(StepSize, 0.01);
-            v.clear();
-            v.push_back(getEAParam(StepSize));
-            std::string jsonOut(jg->put(v));
-            sprintf(cmd, jsonOut.c_str() );
-            status = asynWriteRead(cmd, EA_MAX_STRING);
+    } else if (varIndex == AcqMode || varIndex == LensMode || varIndex == PassEnergy) {
+        // Convert integer index from mbbo to the corresponding string value using the list param,
+        // then store the string in the EAVariable and send it to LabVIEW.
+        int listParamIdx = (varIndex == AcqMode) ? AcqModeList :
+                           (varIndex == LensMode) ? LMList : PEList;
+        std::string listStr;
+        getStringParam(listParamIdx, listStr);
+        std::vector<std::string> listItems;
+        std::stringstream ssList(listStr);
+        std::string listItem;
+        while (std::getline(ssList, listItem, ',')) {
+            if (!listItem.empty()) listItems.push_back(listItem);
         }
+        if (value >= 0 && value < (int)listItems.size()) {
+            std::string selectedStr = listItems[value];
+            setEAParam(varIndex, selectedStr);
+            setIntegerParam(varIndex, value);
+            std::vector<EAVariable*> v;
+            v.push_back(getEAParam(varIndex));
+            std::string jsonOut2(jg->put(v));
+            sprintf(cmd, jsonOut2.c_str());
+            status = asynWriteRead(cmd, EA_MAX_STRING);
 
+            if (varIndex == AcqMode) {
+                if (mode != "Swept" && getEAParam("acqMode")->getStringValue() == "Swept") {
+                    epicsThreadSleep(0.1);
+                    DEBUG(0, "Mode has been changed to swept mode, setting step size to 0.01");
+                    setEAParam(StepSize, 0.01);
+                    v.clear();
+                    v.push_back(getEAParam(StepSize));
+                    std::string jsonOut(jg->put(v));
+                    sprintf(cmd, jsonOut.c_str());
+                    status = asynWriteRead(cmd, EA_MAX_STRING);
+                }
+            }
+        }
     } else if (!setEAParam(varIndex, value)) {
         setIntegerParam(varIndex, value);
         if (ADMBAnalyserParamsInstantiated_) {
@@ -907,24 +933,42 @@ asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int valu
     getParamName(0, varIndex, &reasonName);
     DEBUG(3, "Trying to write new value to Enum parameter named: " << reasonName);
 
-    if (paramMap.count(varIndex) > 0) {
-        size_t count = 0;
-        EAVariable *v_enum = getEAParam(varIndex);
-        std::vector<std::string> allowed_values = v_enum->getAllowedValues();
-        for (unsigned index = 0; index < allowed_values.size(); index++){
-            if (strings[index]){
-                free(strings[index]);
+    // For string-backed enum parameters, get allowed values from the corresponding list parameter
+    int listParamIndex = -1;
+    if      (varIndex == AcqMode)    listParamIndex = AcqModeList;
+    else if (varIndex == LensMode)   listParamIndex = LMList;
+    else if (varIndex == PassEnergy) listParamIndex = PEList;
+
+    std::vector<std::string> allowed_values;
+    if (listParamIndex != -1) {
+        std::string listStr;
+        getStringParam(listParamIndex, listStr);
+        std::stringstream ss(listStr);
+        std::string item;
+        while (std::getline(ss, item, ',')) {
+            if (!item.empty()) {
+                allowed_values.push_back(item);
             }
-            strings[index] = epicsStrDup(allowed_values[index].c_str());
-            values[index] = index;
-            severities[index] = 0;
-            count = index+1;
         }
-        *nIn = count;
+    } else if (paramMap.count(varIndex) > 0) {
+        EAVariable *v_enum = getEAParam(varIndex);
+        allowed_values = v_enum->getAllowedValues();
     } else {
         *nIn = 0;
-        status = asynError;
+        return asynError;
     }
+
+    size_t count = 0;
+    for (size_t index = 0; index < allowed_values.size() && index < nElements; index++) {
+        if (strings[index]) {
+            free(strings[index]);
+        }
+        strings[index] = epicsStrDup(allowed_values[index].c_str());
+        values[index] = (int)index;
+        severities[index] = 0;
+        count = index + 1;
+    }
+    *nIn = count;
 
     return status;
 }

@@ -1,0 +1,355 @@
+// test_AcquisitionCounters.cpp
+//
+// Standalone unit tests for advanceAcquisitionCounters().
+//
+// Build:  make  (see Makefile in this directory)
+// Run:    ./test_AcquisitionCounters
+
+#include <cassert>
+#include <iostream>
+#include <string>
+#include "../../ADMBSAnalyserApp/src/AcquisitionCounters.h"
+
+// ---------------------------------------------------------------------------
+// Minimal test harness
+// ---------------------------------------------------------------------------
+
+static int g_tests  = 0;
+static int g_passed = 0;
+
+#define CHECK(cond) do { \
+    ++g_tests; \
+    if (cond) { \
+        ++g_passed; \
+    } else { \
+        std::cerr << "FAIL  " << __FILE__ << ":" << __LINE__ \
+                  << "  " #cond "\n"; \
+    } \
+} while (0)
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+static AcquisitionCounterState fixedInitialState()
+{
+    // State at acquisition start in Fixed/Dither mode:
+    // currentScanNumber is 1 because the main loop does currentScanNumber++
+    // once after the start event fires.
+    AcquisitionCounterState s;
+    s.imageAcqCounter       = 0;
+    s.currentScanNumber     = 1;
+    s.previousScanNumber    = 0;
+    s.currentScanStepNumber = 1;
+    return s;
+}
+
+static AcquisitionCounterState sweptInitialState()
+{
+    AcquisitionCounterState s;
+    s.imageAcqCounter       = 0;
+    s.currentScanNumber     = 1;
+    s.previousScanNumber    = 0;
+    s.currentScanStepNumber = -1;   // initial marker for swept mode
+    return s;
+}
+
+// ---------------------------------------------------------------------------
+// Test: Fixed mode, single scan (numScans=1)
+// ---------------------------------------------------------------------------
+static void test_fixed_single_scan()
+{
+    AcquisitionCounterState s = fixedInitialState();
+
+    bool scanCompleted = advanceAcquisitionCounters(s, 1, 1, 1, "Fixed");
+
+    CHECK(s.imageAcqCounter       == 1);
+    CHECK(s.currentScanNumber     == 1);   // already at numScans, no further increment
+    CHECK(s.previousScanNumber    == 1);   // scan boundary captured
+    CHECK(s.currentScanStepNumber == 1);
+    CHECK(scanCompleted                );
+
+    // Acquisition-complete condition used by the main loop:
+    // (previousScanNumber == currentScanNumber) && (numScans != 0)
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Fixed mode, 3 scans
+// ---------------------------------------------------------------------------
+static void test_fixed_three_scans()
+{
+    const int numScans = 3;
+    AcquisitionCounterState s = fixedInitialState();
+
+    // Frame 1
+    bool sc1 = advanceAcquisitionCounters(s, numScans, 1, 1, "Fixed");
+    CHECK(s.imageAcqCounter    == 1);
+    CHECK(s.currentScanNumber  == 2);
+    CHECK(s.previousScanNumber == 1);
+    CHECK(sc1                       );
+
+    // Frame 2
+    bool sc2 = advanceAcquisitionCounters(s, numScans, 1, 2, "Fixed");
+    CHECK(s.imageAcqCounter    == 2);
+    CHECK(s.currentScanNumber  == 3);
+    CHECK(s.previousScanNumber == 2);
+    CHECK(sc2                       );
+
+    // Frame 3 (last): currentScanNumber already == numScans, no further increment
+    bool sc3 = advanceAcquisitionCounters(s, numScans, 1, 3, "Fixed");
+    CHECK(s.imageAcqCounter    == 3);
+    CHECK(s.currentScanNumber  == 3);
+    CHECK(s.previousScanNumber == 3);
+    CHECK(sc3                       );
+
+    // Acquisition-complete condition holds
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Fixed mode, imageAcqCounter tracks total frames (drives progress bar)
+// ---------------------------------------------------------------------------
+static void test_fixed_progress_counter()
+{
+    const int numScans = 5;
+    AcquisitionCounterState s = fixedInitialState();
+
+    for (int i = 1; i <= numScans; ++i) {
+        advanceAcquisitionCounters(s, numScans, 1, i, "Fixed");
+        CHECK(s.imageAcqCounter == i);
+        // Progress formula: imageAcqCounter * 100 / totSteps
+        CHECK((s.imageAcqCounter * 100 / numScans) == (i * 100 / numScans));
+    }
+
+    CHECK(s.imageAcqCounter == numScans);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Dither mode (same arithmetic as Fixed)
+// ---------------------------------------------------------------------------
+static void test_dither_mode()
+{
+    const int numScans = 2;
+    AcquisitionCounterState s = fixedInitialState();
+
+    advanceAcquisitionCounters(s, numScans, 1, 1, "Dither");
+    CHECK(s.imageAcqCounter    == 1);
+    CHECK(s.currentScanNumber  == 2);
+    CHECK(s.previousScanNumber == 1);
+
+    advanceAcquisitionCounters(s, numScans, 1, 2, "Dither");
+    CHECK(s.imageAcqCounter    == 2);
+    CHECK(s.currentScanNumber  == 2);
+    CHECK(s.previousScanNumber == 2);
+
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Fixed mode, infinite acquisition (numScans=0)
+//
+// currentScanNumber < 0 is always false, so the scan counter never advances.
+// The acquisition-complete condition in the main loop is guarded by
+// (numScans != 0), so the acquisition continues indefinitely.
+// ---------------------------------------------------------------------------
+static void test_fixed_infinite()
+{
+    AcquisitionCounterState s = fixedInitialState();
+
+    for (int i = 1; i <= 5; ++i) {
+        bool sc = advanceAcquisitionCounters(s, 0, 1, i, "Fixed");
+        CHECK(sc                       );   // scan boundary every frame in Fixed
+        CHECK(s.imageAcqCounter    == i);
+        CHECK(s.currentScanNumber  == 1);   // never increments (1 < 0 is false)
+        CHECK(s.previousScanNumber == 1);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Test: Swept mode, 2 scans × 3 steps
+// ---------------------------------------------------------------------------
+static void test_swept_two_scans_three_steps()
+{
+    const int numScans = 2;
+    const int numSteps = 3;
+    AcquisitionCounterState s = sweptInitialState();
+
+    // index 0 – step 1 of scan 1 (not a scan boundary)
+    bool sc0 = advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
+    CHECK(!sc0);
+    CHECK(s.imageAcqCounter       == 1);
+    CHECK(s.currentScanNumber     == 1);
+    CHECK(s.previousScanNumber    == 0);
+    CHECK(s.currentScanStepNumber == 1);
+
+    // index 1 – step 2 of scan 1 (not a scan boundary)
+    bool sc1 = advanceAcquisitionCounters(s, numScans, numSteps, 1, "Swept");
+    CHECK(!sc1);
+    CHECK(s.imageAcqCounter       == 2);
+    CHECK(s.currentScanNumber     == 1);
+    CHECK(s.previousScanNumber    == 0);
+    CHECK(s.currentScanStepNumber == 2);
+
+    // index 2 – last step of scan 1 → scan boundary, advance to scan 2
+    bool sc2 = advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
+    CHECK(sc2);
+    CHECK(s.imageAcqCounter       == 3);
+    CHECK(s.currentScanNumber     == 2);   // advanced
+    CHECK(s.previousScanNumber    == 1);   // captured before advance
+    CHECK(s.currentScanStepNumber == -1);  // swept scan-boundary marker
+
+    // index 3 – step 1 of scan 2 (not a scan boundary)
+    // Note: currentScanNumber (2) is already == numScans (2), so the step counter
+    // update block is not entered; currentScanStepNumber stays at -1.
+    bool sc3 = advanceAcquisitionCounters(s, numScans, numSteps, 3, "Swept");
+    CHECK(!sc3);
+    CHECK(s.imageAcqCounter       == 4);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanStepNumber == -1);  // not updated once at final scan
+
+    // index 4 – step 2 of scan 2 (same reason: step counter not updated)
+    bool sc4 = advanceAcquisitionCounters(s, numScans, numSteps, 4, "Swept");
+    CHECK(!sc4);
+    CHECK(s.imageAcqCounter       == 5);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // index 5 – last step of scan 2 → scan boundary, already at numScans
+    bool sc5 = advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");
+    CHECK(sc5);
+    CHECK(s.imageAcqCounter       == 6);
+    CHECK(s.currentScanNumber     == 2);   // already == numScans, not incremented
+    CHECK(s.previousScanNumber    == 2);   // completion condition holds
+
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Swept mode, single scan (numScans=1, numSteps=4)
+// ---------------------------------------------------------------------------
+static void test_swept_single_scan()
+{
+    const int numScans = 1;
+    const int numSteps = 4;
+    AcquisitionCounterState s = sweptInitialState();
+
+    // Steps 0-2: not a scan boundary
+    for (int i = 0; i < numSteps - 1; ++i) {
+        bool sc = advanceAcquisitionCounters(s, numScans, numSteps, i, "Swept");
+        CHECK(!sc);
+        CHECK(s.currentScanNumber == 1);
+    }
+
+    // Last step
+    bool sc = advanceAcquisitionCounters(s, numScans, numSteps, numSteps - 1, "Swept");
+    CHECK(sc);
+    CHECK(s.imageAcqCounter    == numSteps);
+    CHECK(s.currentScanNumber  == 1);
+    CHECK(s.previousScanNumber == 1);
+
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Swept mode, infinite acquisition (numScans=0)
+// ---------------------------------------------------------------------------
+static void test_swept_infinite()
+{
+    const int numSteps = 3;
+    AcquisitionCounterState s = sweptInitialState();
+
+    // Run for two "would-be" scans worth of frames (6 frames, indices 0-5)
+    for (int i = 0; i < 2 * numSteps; ++i) {
+        advanceAcquisitionCounters(s, 0, numSteps, i, "Swept");
+        CHECK(s.currentScanNumber == 1);   // never increments (1 < 0 is false)
+    }
+
+    CHECK(s.imageAcqCounter == 2 * numSteps);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Two consecutive fixed-mode acquisitions (3 scans each)
+//
+// Verifies that counters reach the expected completion state after the first
+// acquisition, are reset to the correct initial state (matching the main
+// loop reset sequence), and then track correctly through the second
+// acquisition.
+// ---------------------------------------------------------------------------
+static void test_fixed_consecutive_acquisitions()
+{
+    const int numScans = 3;
+
+    // ---- First acquisition ----
+    AcquisitionCounterState s = fixedInitialState();
+
+    for (int i = 1; i <= numScans; ++i) {
+        advanceAcquisitionCounters(s, numScans, 1, i, "Fixed");
+    }
+
+    // End state: completion condition holds
+    CHECK(s.imageAcqCounter    == numScans);
+    CHECK(s.currentScanNumber  == numScans);
+    CHECK(s.previousScanNumber == numScans);
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+
+    // ---- Reset between acquisitions ----
+    // Mirrors the main loop: all counters zeroed, then currentScanNumber++
+    // and currentScanStepNumber set to 1 for Fixed/Dither mode.
+    s = fixedInitialState();
+
+    CHECK(s.imageAcqCounter       == 0);
+    CHECK(s.currentScanNumber     == 1);
+    CHECK(s.previousScanNumber    == 0);
+    CHECK(s.currentScanStepNumber == 1);
+
+    // ---- Second acquisition ----
+    for (int i = 1; i <= numScans; ++i) {
+        advanceAcquisitionCounters(s, numScans, 1, i, "Fixed");
+
+        // imageAcqCounter always equals the number of frames received so far.
+        CHECK(s.imageAcqCounter == i);
+        // In Fixed mode a scan boundary is crossed on every frame,
+        // so previousScanNumber trails currentScanNumber by one step
+        // until the last frame where they converge.
+        if (i < numScans) {
+            CHECK(s.currentScanNumber  == i + 1);
+            CHECK(s.previousScanNumber == i    );
+        } else {
+            // Last frame: currentScanNumber stays at numScans, previousScanNumber catches up.
+            CHECK(s.currentScanNumber  == numScans);
+            CHECK(s.previousScanNumber == numScans);
+        }
+    }
+
+    // End state mirrors the first acquisition exactly.
+    CHECK(s.imageAcqCounter    == numScans);
+    CHECK(s.currentScanNumber  == numScans);
+    CHECK(s.previousScanNumber == numScans);
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+
+
+int main()
+{
+    test_fixed_single_scan();
+    test_fixed_three_scans();
+    test_fixed_progress_counter();
+    test_dither_mode();
+    test_fixed_infinite();
+    test_swept_two_scans_three_steps();
+    test_swept_single_scan();
+    test_swept_infinite();
+    test_fixed_consecutive_acquisitions();
+
+    if (g_passed == g_tests) {
+        std::cout << "All " << g_tests << " checks passed.\n";
+        return 0;
+    } else {
+        std::cout << (g_tests - g_passed) << "/" << g_tests << " checks FAILED.\n";
+        return 1;
+    }
+}

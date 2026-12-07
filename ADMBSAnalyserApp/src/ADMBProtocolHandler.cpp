@@ -267,8 +267,14 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
             status = asynError;
         }
         else {
-            DEBUG(0, "Reading not available: 0 bytes returned.");
-            status = asynError;
+            // status is asynTimeout (normal read timeout: no frame ready yet) or
+            // asynError (connection failure). Preserve the distinction so the caller
+            // can decide whether to keep polling or abort.
+            if (status == asynTimeout) {
+                DEBUG(4, "Data port read timed out (no frame header available yet).");
+            } else {
+                DEBUG(0, "Reading not available: 0 bytes returned.");
+            }
         }
 
         this->lock();
@@ -402,8 +408,15 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
             status = asynError;
         }
         else {
-            DEBUG(0, "Reading not available: 0 bytes returned.");
-            status = asynError;
+            // nread == 0: preserve the status returned by the read call so the
+            // caller can distinguish a normal timeout (no frame ready yet, keep
+            // polling) from a genuine connection error.
+            if (status == asynTimeout) {
+                DEBUG(4, "Data port read timed out (no frame available yet).");
+            } else {
+                DEBUG(0, "Reading not available: 0 bytes returned.");
+                status = asynError;
+            }
         }
 
         this->lock();

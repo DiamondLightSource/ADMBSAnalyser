@@ -58,6 +58,7 @@
 
 #define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
 #define ADMBAnalyserDetOffOverrideString    "ADMBAnalyser_DET_OFF_OVERRIDE"
+#define ADMBAnalyserAcqStartDelayString     "ADMBAnalyser_ACQ_START_DELAY"
 
 extern int debug_level;
 
@@ -157,6 +158,7 @@ private:
     void                            printParams();
     void                            createEAParams();
     void                            createEAParam(int &i, std::unique_ptr<EAVariable> v);
+    void                            createEAParam(int &i, std::unique_ptr<EAVariable> v, asynParamType forceType);
     void                            pushParams();
     asynStatus                      pushParam(EAVariable *ea);
 
@@ -177,14 +179,6 @@ private:
     asynStatus                      validateImageSize();
 
     // Helper methods for ADMBAnalyserTask() state machine
-    void                            handleAcquisitionWaitingState(int &acquire, int &pauseAcquire, 
-                                                                  int &currentIndex, int &receivedIndex,
-                                                                  int &currentPreImage, int &totPreImages,
-                                                                  int &previousScanNumber, int &currentScanNumber,
-                                                                  int &currentScanStepNumber, int &imageCounter,
-                                                                  int &imageAcqCounter, int &numImages,
-                                                                  int &numSteps, int &numScans, int &totSteps,
-                                                                  int &arrayCounter);
     void                            handleMultiImageSequence(int &acquire, int &imageCounter, int &numImages, int &imageMode,
                                                              int &numScans, int &previousScanNumber, int &currentScanNumber,
                                                              int &currentIndex, int &lastIndex, int &receivedIndex,
@@ -192,13 +186,6 @@ private:
     asynStatus                      processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
                                                               int &currentScanNumber, int &currentPreImage, int &totPreImages,
                                                               int numSteps, std::string &mode, int &acquisitionState);
-    asynStatus                      readAndProcessImage(int currentIndex, int &receivedIndex, int &imageAcqCounter,
-                                                        int &previousScanNumber, int &currentScanNumber, int &currentScanStepNumber,
-                                                        int numSteps, int numScans, int totSteps, int &numImages, int imageMode,
-                                                        std::string &mode);
-    void                            updateAcquisitionProgressCounters(int imageAcqCounter, int totSteps, int &currentScanNumber,
-                                                                       int numScans, int numSteps, int currentIndex, int nextIndex,
-                                                                       int &currentScanStepNumber, int &previousScanNumber);
 
     // Additional helper methods for error handling, abort logic, and protocol operations
     asynStatus                      handleAcquisitionStatsError(int connectionStatus);
@@ -245,6 +232,7 @@ protected:
     int ADMBAnalyserScanNumber_;
     int ADMBAnalyserCompletedScans_;
     int ADMBAnalyserAbortAfterScan_;
+    int ADMBAnalyserAcqStartDelay_;
     int ADMBAnalyserScanTime_;
     int ADMBAnalyserLastScanTime_;
     int ADMBAnalyserAcquireTime_;
@@ -311,6 +299,10 @@ protected:
     int OverRange;
     int OverRArr;
     int PsuMode;
+    int State;
+    int AcqModeList;
+    int PEList;
+    int LMList;
     
     int RegNum;
 

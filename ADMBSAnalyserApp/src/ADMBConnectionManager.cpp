@@ -97,9 +97,6 @@ asynStatus ADMBAnalyser::makeConnection()
             status |= stopAcquisition();
             status |= detectorOff();
 
-            // Hardcode a few analyser default values.
-            status |= hardcodeDefaults();
-
             firstConnect_ = false;
         }
 
@@ -112,6 +109,11 @@ asynStatus ADMBAnalyser::makeConnection()
                 status |= getImageSize();
                 status |= validateImageSize();
                 pushParams();
+
+                // Hardcode a few analyser default values, now that the parameter
+                // lists (AcqModeList, LMList, PEList) have been populated from LabVIEW.
+                status |= hardcodeDefaults();
+
                 ADMBAnalyserParamsInstantiated_ = true;
             } else {
                 DEBUG(0, "ERROR: failed to recover EA parameters from Json generator.");
