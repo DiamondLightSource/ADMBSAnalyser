@@ -495,7 +495,8 @@ void ADMBAnalyser::handleAcquisitionEndSequence(int &acquire)
 void ADMBAnalyser::initAcquisitionParameters(
         std::string &mode, int &numSteps, int &numScans, int &totSteps,
         int &currentIndex, int &lastIndex, int &currentScanStepNumber,
-        int imageAcqCounter, int imageCounter, int currentScanNumber)
+        int imageAcqCounter, int imageCounter, int currentScanNumber,
+        int &totPreImages)
 {
     DEBUG(5, "ADMBAnalyser::initAcquisitionParameters() has been called.");
     DEBUG(1, "Initialising acquisition and progress parameters.");
@@ -526,6 +527,19 @@ void ADMBAnalyser::initAcquisitionParameters(
         currentIndex = 0;
         currentScanStepNumber = -1;
         lastIndex = -1033;  // Reset to sentinel so the init signal from LabVIEW is not mistaken for a new frame
+
+        // Pre-compute the number of negative (pre-image) frames per scan from LabVIEW's
+        // totSteps EA parameter.  LabVIEW reports totSteps = pre-frames + numSteps (per scan),
+        // so numNegFrames = labviewTotSteps - numSteps.  Initialising totPreImages here means
+        // PreProgress_RBV can be updated correctly from the very first pre-frame received,
+        // without waiting for the first negative index to reveal the count dynamically.
+        int labviewTotSteps = getEAParam("totSteps")->getIntValue();
+        int expectedNegFrames = labviewTotSteps - numSteps;
+        totPreImages = (expectedNegFrames > 0) ? expectedNegFrames : 0;
+        DEBUG(2, "Swept mode: labviewTotSteps=" << labviewTotSteps
+              << ", numSteps=" << numSteps
+              << ", expectedNegFrames=" << expectedNegFrames
+              << ", totPreImages=" << totPreImages);
     }
     DEBUG(2, "Current index reset to value " << currentIndex << " for acquisition mode " << mode);
 
@@ -832,7 +846,8 @@ void ADMBAnalyser::ADMBAnalyserTask()
             // no measurable latency between the START ACK and the first stats poll.
             initAcquisitionParameters(mode, numSteps, numScans, totSteps,
                                       currentIndex, lastIndex, currentScanStepNumber,
-                                      imageAcqCounter, imageCounter, currentScanNumber);
+                                      imageAcqCounter, imageCounter, currentScanNumber,
+                                      totPreImages);
 
             setEnergyScales();
 

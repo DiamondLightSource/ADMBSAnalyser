@@ -38,6 +38,13 @@ ADMBSAnalyser_INC      += ADMBAcquisitionController.h
 
 ADMBSAnalyser_SRCS     += AcquisitionCounters.cpp
 ADMBSAnalyser_INC      += AcquisitionCounters.h
+
+ADMBSAnalyser_SRCS     += AsynTransport.cpp
+ADMBSAnalyser_INC      += AsynTransport.h
+ADMBSAnalyser_INC      += ITransport.h
+
+ADMBSAnalyser_SRCS     += FrameProtocol.cpp
+ADMBSAnalyser_INC      += FrameProtocol.h
 #############
 
 

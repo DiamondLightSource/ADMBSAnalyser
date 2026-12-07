@@ -15,6 +15,7 @@
 
 #include "JsonGenerator.h"
 #include "EAVariable.h"
+#include "ITransport.h"
 
 #define EA_MAX_STRING 8192 //4096
 #define RETURN_BUFFER 8192
@@ -139,6 +140,12 @@ private:
     asynUser                        *portUser_;
     asynUser                        *portDataUser_;
     asynUser                        *portLiveDataUser_;
+    // Transport abstractions used by ADMBProtocolHandler.cpp.
+    // Production instances (AsynTransport) are created in ADMBConnectionManager.cpp
+    // after each port is connected; tests may inject mock implementations.
+    ITransport                      *controlTransport_;
+    ITransport                      *dataTransport_;
+    ITransport                      *liveDataTransport_;
     char                            driverPort_[EA_MAX_STRING];
     char                            driverDataPort_[EA_MAX_STRING];
     char                            driverLiveDataPort_[EA_MAX_STRING];
@@ -205,7 +212,8 @@ private:
     void                            initAcquisitionParameters(std::string &mode, int &numSteps, int &numScans,
                                                               int &totSteps, int &currentIndex, int &lastIndex,
                                                               int &currentScanStepNumber, int imageAcqCounter,
-                                                              int imageCounter, int currentScanNumber);
+                                                              int imageCounter, int currentScanNumber,
+                                                              int &totPreImages);
     void                            handleUnchangedIndexConditions(int receivedIndex, int totSteps,
                                                                    int acquisitionState, int receivedActScan,
                                                                    int numScans, std::string &mode,

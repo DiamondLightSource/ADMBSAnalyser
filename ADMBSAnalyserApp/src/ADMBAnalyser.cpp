@@ -82,6 +82,9 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
 
     portUser_  = NULL;
     portDataUser_ = NULL;
+    controlTransport_  = nullptr;
+    dataTransport_     = nullptr;
+    liveDataTransport_ = nullptr;
     DEBUG(1, "portName="<<portName);
     DEBUG(1, "DriverPort="<<driverPort);
     DEBUG(1, "DriverDataPort="<<driverDataPort);
@@ -213,6 +216,9 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
 
 ADMBAnalyser::~ADMBAnalyser()
 {
+    delete controlTransport_;
+    delete dataTransport_;
+    delete liveDataTransport_;
     delete jg;
 }
 
@@ -530,6 +536,14 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         alternateVariableValue = getEAParam("startY")->getIntValue() + value - 1;
     }
 
+    else if (varIndex == ADNumExposures) {
+        // ADNumExposures (from ADBase) has the same meaning as NumScans in this driver.
+        // Route writes through NumScans so LabVIEW receives the new value.
+        mappedToAlternateVariable = true;
+        alternateVariableID = NumScans;
+        alternateVariableValue = value;
+    }
+
     else if (varIndex == ADMBAnalyserDetOffOverride_) {
         setIntegerParam(varIndex, value);
         if (value == 1){
@@ -617,6 +631,11 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             DEBUG(4, "Writing ADDriver Int32 variable.")
             status = ADDriver::writeInt32(pasynUser, value);
         }
+    }
+
+    // Keep NumScans and the equivalent ADBase NumExposures PV in sync.
+    if (varIndex == NumScans && !status) {
+        setIntegerParam(ADNumExposures, value);
     }
 
     if ((varIndex != ADAcquire) && (varIndex != ADReadStatus) && (varIndex != ADMBAnalyserDetectorOff_)) {
@@ -806,6 +825,9 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         }
         // Finally set the start KE
         status = this->setMBSValue(StartKE, start_ke);
+        // Re-read all parameters to sync linked swept params (endKe, width, centreKe)
+        // that LabVIEW may have recomputed after the startKe change.
+        getAll();
     }
 
     else if (varIndex == EndKE){
@@ -826,8 +848,11 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
             this->setMBSValue(StartKE, start_ke);
             epicsThreadSleep(0.1);
         }
-        // Finally set the start KE
+        // Finally set the end KE
         status = this->setMBSValue(EndKE, end_ke);
+        // Re-read all parameters to sync linked swept params (startKe, width, centreKe)
+        // that LabVIEW may have recomputed after the endKe change.
+        getAll();
     }
 
     else if (varIndex == StepSize){
@@ -873,6 +898,13 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 
         sprintf(cmd, jsonOut3.c_str() );
         status = asynWriteRead(cmd, EA_MAX_STRING);
+
+        // Re-read all parameters from LabVIEW to sync StepSize_RBV (and any other
+        // interdependent swept params) to the values LabVIEW has after the full sequence.
+        // Without this, the subsequent startKe/endKe writes may cause LabVIEW to
+        // recompute stepSize = (endKe-startKe)/numSteps using stale numSteps, reverting
+        // StepSize_RBV to the old value.
+        getAll();
     }
 
     // For parameters which are mapped to EAVariables but don't require any special handling,

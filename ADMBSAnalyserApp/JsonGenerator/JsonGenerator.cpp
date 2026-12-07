@@ -706,22 +706,24 @@ std::string JsonGenerator::ok(std::vector<EAVariable*> modifiedVars, int index) 
             case(EAVariable::EATypeDouble): {
                 // std::cout<<"double"<<std::endl;
                 writer.String("Double");
-                writer.Key("max");
-                writer.Double(ea->getDoubleMax());
-                writer.Key("min");
+                writer.Key("limits");
+                writer.StartArray();
                 writer.Double(ea->getDoubleMin());
+                writer.Double(ea->getDoubleMax());
+                writer.EndArray();
                 writer.Key("value");
                 writer.Double(ea->getDoubleValue());
                 break;}
             case(EAVariable::EATypeInteger):{
                 // std::cout<<"int"<<std::endl;
                 writer.String("Int");
-                writer.Key("max");
-                writer.Uint(ea->getIntMax());
-                writer.Key("min");
-                writer.Uint(ea->getIntMin());
+                writer.Key("limits");
+                writer.StartArray();
+                writer.Int(ea->getIntMin());
+                writer.Int(ea->getIntMax());
+                writer.EndArray();
                 writer.Key("value");
-                writer.Uint(ea->getIntValue());
+                writer.Int(ea->getIntValue());
                 break;}
             case(EAVariable::EATypeString):{
                 // std::cout<<"str"<<std::endl;

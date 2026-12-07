@@ -262,7 +262,7 @@ record(longout, "$(P)$(R)Frames")
   field(VAL,  "100")
 }
 
-# Select acquisition mode (fixed, fixedTriggered, dither, swept)
+# Select acquisition mode (fixed, fixedTriggered, swept, dither)
 record(mbbo, "$(P)$(R)AcqMode") 
 {
   field(DESC, "Acquisition Mode")
@@ -357,23 +357,6 @@ record(longout, "$(P)$(R)TotSteps")
   field(DESC, "TotSteps")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_TOT_PROG")
-}
-
-record(ai, "$(P)$(R)Dbl10_RBV") 
-{
-  field(DESC, "Dbl10")
-  field(DTYP, "asynFloat64")
-  field(INP,  "@asyn($(PORT) 0)Dbl10")
-  field(SCAN, "I/O Intr")
-}
-
-record(ao, "$(P)$(R)Dbl10") 
-{
-  field(DESC, "Dbl10")
-  field(DTYP, "asynFloat64")
-  field(OUT,  "@asyn($(PORT) 0)Dbl10")
-  field(PREC, "3")
-  field(VAL,  "0.0")
 }
 
 record(ai, "$(P)$(R)DeflX_RBV") 

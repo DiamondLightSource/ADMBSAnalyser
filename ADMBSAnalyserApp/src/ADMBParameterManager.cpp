@@ -45,10 +45,38 @@ asynStatus ADMBAnalyser::updateParameters()
 
         if (varIndex != -1)
         {
-            // Before replacing, transfer ownership: create unique_ptr from raw pointer
-            // This assumes newParam is newly allocated and safe to take ownership of
             auto &existing = paramMap.at(varIndex);
-            existing.reset(newParam); // Reset old pointer and adopt the new one
+
+            // Compare the incoming LabVIEW value against what EPICS currently holds
+            // (not against the EAVariable, which setEAParam() may have pre-updated
+            // without calling setDoubleParam/setIntegerParam — comparing EAVariable
+            // values would incorrectly suppress the EPICS parameter update).
+            bool changed = true;
+            switch (newParam->getType())
+            {
+            case EAVariable::EATypeDouble:
+            {
+                double currentEpicsVal = 0.0;
+                getDoubleParam(varIndex, &currentEpicsVal);
+                changed = (currentEpicsVal != newParam->getDoubleValue());
+                break;
+            }
+            case EAVariable::EATypeInteger:
+            case EAVariable::EATypeEnum:
+            {
+                int currentEpicsVal = 0;
+                getIntegerParam(varIndex, &currentEpicsVal);
+                changed = (currentEpicsVal != newParam->getIntValue());
+                break;
+            }
+            case EAVariable::EATypeString:  changed = (existing->getStringValue() != newParam->getStringValue()); break;
+            default: break;
+            }
+
+            existing.reset(newParam); // Take ownership (i.e. create unique_ptr from raw pointer) regardless of whether the value changed
+
+            if (!changed)
+                continue;
 
             switch (newParam->getType())
             {

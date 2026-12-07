@@ -418,6 +418,36 @@ The build system compiles in this order:
    (compiles `ADMBAnalyser.cpp` + all five subsystem `.cpp` files)
 3. `ADMBSAnalyserApp/Db/`             → expanded `.db` files
 4. `iocs/example/`                    → example IOC
+5. `etc/tests/`                       → unit test executables (compiled but not installed)
+
+### 6.1 Unit tests
+
+Standalone unit tests live in `etc/tests/`. They cover the EPICS-independent
+layers of the driver and require only a plain C++11 compiler — no EPICS
+installation needed.
+
+The test executables are **compiled automatically** as part of every full IOC
+build (`make install`), so a code change that breaks compilation will fail the
+build immediately.
+
+To also **run** the tests and see pass/fail output, use:
+
+```bash
+cd etc/tests
+make run
+```
+
+This is recommended whenever modifying any of the files listed below.
+Each test suite exits with a non-zero status if any check fails, making it
+suitable for use in automated CI scripts.
+
+| Test executable            | Source file(s) under test                                       |
+|----------------------------|-----------------------------------------------------------------|
+| `test_AcquisitionCounters` | `AcquisitionCounters.cpp` — scan/step counter logic             |
+| `test_EAVariable`          | `EAVariable.cpp` — parameter type hierarchy                     |
+| `test_JsonGenerator`       | `JsonGenerator.cpp` — JSON building and parsing                 |
+| `test_FrameProtocol`       | `FrameProtocol.cpp` — binary-frame parsers (MockTransport-based)|
+| `test_ImageArithmetic`     | `ImageArithmetic.h` — pixel subtraction arithmetic              |
 
 ---
 

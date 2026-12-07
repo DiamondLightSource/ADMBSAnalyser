@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <epicsMutex.h>
 #include "asynCommonSyncIO.h"
+#include "AsynTransport.h"
 #include "ADMBAnalyser.h"
 
 
@@ -124,6 +125,8 @@ asynStatus ADMBAnalyser::connect()
     } else {
         DEBUG(0, "Connection Success, using port " << driverPort_);
         status |= setIntegerParam(ADMBAnalyserConnected_, 1);
+        delete controlTransport_;
+        controlTransport_ = new AsynTransport(portUser_);
     }
 
     return (asynStatus)status;
@@ -152,6 +155,8 @@ asynStatus ADMBAnalyser::connectData()
     } else {
         DEBUG(0, "Data Connection Success, using port " << driverDataPort_);
         status |= setIntegerParam(ADMBAnalyserDataConnected_, 1);
+        delete dataTransport_;
+        dataTransport_ = new AsynTransport(portDataUser_);
     }
 
     return (asynStatus)status;
@@ -183,6 +188,8 @@ asynStatus ADMBAnalyser::connectLiveData()
     } else {
         DEBUG(0, "Live Data Connection Success, using port " << driverLiveDataPort_);
         status |= setIntegerParam(ADMBAnalyserLiveDataConnected_, 1);
+        delete liveDataTransport_;
+        liveDataTransport_ = new AsynTransport(portLiveDataUser_);
     }
 
     return (asynStatus)status;
@@ -201,6 +208,11 @@ asynStatus ADMBAnalyser::disconnect()
     int connected;
     getIntegerParam(ADMBAnalyserConnected_, &connected);
     if (connected == 1) {
+        // Delete transport objects before disconnecting their underlying ports.
+        delete controlTransport_;  controlTransport_  = nullptr;
+        delete dataTransport_;     dataTransport_     = nullptr;
+        delete liveDataTransport_; liveDataTransport_ = nullptr;
+
         // Disconnect our Asyn user from the low level ports.
         if (asynPortDisconnect(portUser_) != asynSuccess) {
             DEBUG(0, "Failed to disconnect to low level asynOctetSyncIO port" << driverPort_);

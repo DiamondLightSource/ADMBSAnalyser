@@ -23,6 +23,7 @@
 #include <epicsTypes.h>
 #include "NDArray.h"
 #include "ADMBAnalyser.h"
+#include "ImageArithmetic.h"
 
 
 void ADMBAnalyser::setEnergyScales()
@@ -103,13 +104,10 @@ char* ADMBAnalyser::substract_images(const char* image1, const char* image2,
     DEBUG(5, "ADMBAnalyser::substract_images(const char*, const char*, int, int) has been called.");
 
     char *result = new char[length * sizeof(epicsInt32)];
-
-    const epicsInt32 *p1 = reinterpret_cast<const epicsInt32*>(image1);
-    const epicsInt32 *p2 = reinterpret_cast<const epicsInt32*>(image2);
-    epicsInt32       *pr = reinterpret_cast<epicsInt32*>(result);
-    for (int i = 0; i < length; ++i)
-        pr[i] = p1[i] - p2[i];
-
+    subtractImages(reinterpret_cast<const int32_t*>(image1),
+                   reinterpret_cast<const int32_t*>(image2),
+                   length,
+                   reinterpret_cast<int32_t*>(result));
     return result;
 }
 

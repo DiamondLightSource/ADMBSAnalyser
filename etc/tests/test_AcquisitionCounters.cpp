@@ -333,6 +333,148 @@ static void test_fixed_consecutive_acquisitions()
 
 
 
+// ---------------------------------------------------------------------------
+// Test: Swept mode with numSteps=1 (every frame is a scan boundary)
+// ---------------------------------------------------------------------------
+static void test_swept_numsteps_one()
+{
+    const int numScans = 3;
+    const int numSteps = 1;
+    AcquisitionCounterState s = sweptInitialState();
+
+    // index 0: 1%1==0 → boundary; current 1<3 → advance to 2
+    bool sc0 = advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
+    CHECK(sc0);
+    CHECK(s.imageAcqCounter       == 1);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // index 1: 2%1==0 → boundary; current 2<3 → advance to 3
+    bool sc1 = advanceAcquisitionCounters(s, numScans, numSteps, 1, "Swept");
+    CHECK(sc1);
+    CHECK(s.imageAcqCounter       == 2);
+    CHECK(s.currentScanNumber     == 3);
+    CHECK(s.previousScanNumber    == 2);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // index 2: 3%1==0 → boundary; current already == numScans, no further advance
+    bool sc2 = advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
+    CHECK(sc2);
+    CHECK(s.imageAcqCounter       == 3);
+    CHECK(s.currentScanNumber     == 3);
+    CHECK(s.previousScanNumber    == 3);
+
+    // Completion condition holds
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Swept mode, 3 scans × 2 steps
+// ---------------------------------------------------------------------------
+static void test_swept_three_scans()
+{
+    const int numScans = 3;
+    const int numSteps = 2;
+    AcquisitionCounterState s = sweptInitialState();
+
+    // Scan 1 step 1: index 0 → not a boundary
+    bool sc0 = advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
+    CHECK(!sc0);
+    CHECK(s.currentScanNumber     == 1);
+    CHECK(s.currentScanStepNumber == 1);
+
+    // Scan 1 boundary: index 1 → boundary, advance to scan 2
+    bool sc1 = advanceAcquisitionCounters(s, numScans, numSteps, 1, "Swept");
+    CHECK(sc1);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // Scan 2 step 1: index 2 → not a boundary
+    bool sc2 = advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
+    CHECK(!sc2);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.currentScanStepNumber == 1);
+
+    // Scan 2 boundary: index 3 → boundary, advance to scan 3
+    bool sc3 = advanceAcquisitionCounters(s, numScans, numSteps, 3, "Swept");
+    CHECK(sc3);
+    CHECK(s.currentScanNumber     == 3);
+    CHECK(s.previousScanNumber    == 2);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // Scan 3 step 1: index 4 → not a boundary; already at numScans so no update
+    bool sc4 = advanceAcquisitionCounters(s, numScans, numSteps, 4, "Swept");
+    CHECK(!sc4);
+    CHECK(s.currentScanNumber     == 3);
+    CHECK(s.previousScanNumber    == 2);   // not yet updated
+
+    // Scan 3 last step: index 5 → boundary, already at numScans
+    bool sc5 = advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");
+    CHECK(sc5);
+    CHECK(s.imageAcqCounter       == 6);
+    CHECK(s.currentScanNumber     == 3);
+    CHECK(s.previousScanNumber    == 3);
+
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Two consecutive swept acquisitions (2 scans × 2 steps each)
+// ---------------------------------------------------------------------------
+static void test_swept_consecutive_acquisitions()
+{
+    const int numScans = 2;
+    const int numSteps = 2;
+
+    // ---- First acquisition ----
+    AcquisitionCounterState s = sweptInitialState();
+    advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 1, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 3, "Swept");
+
+    CHECK(s.imageAcqCounter    == 4);
+    CHECK(s.currentScanNumber  == 2);
+    CHECK(s.previousScanNumber == 2);
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+
+    // ---- Reset ----
+    s = sweptInitialState();
+    CHECK(s.imageAcqCounter       == 0);
+    CHECK(s.currentScanNumber     == 1);
+    CHECK(s.previousScanNumber    == 0);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // ---- Second acquisition ----
+    advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 1, "Swept");
+    CHECK(s.currentScanNumber  == 2);
+    CHECK(s.previousScanNumber == 1);
+
+    advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 3, "Swept");
+    CHECK(s.imageAcqCounter    == 4);
+    CHECK(s.currentScanNumber  == 2);
+    CHECK(s.previousScanNumber == 2);
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Unknown mode string is treated the same as Fixed
+// ---------------------------------------------------------------------------
+static void test_unknown_mode_treated_as_fixed()
+{
+    AcquisitionCounterState s = fixedInitialState();
+
+    // Any mode string that is not "Swept" behaves like Fixed.
+    bool sc = advanceAcquisitionCounters(s, 2, 1, 1, "Dithered_Custom");
+    CHECK(sc);                            // always a boundary in non-Swept mode
+    CHECK(s.currentScanNumber     == 2);  // advances like Fixed
+    CHECK(s.currentScanStepNumber == 1);  // always 1 in Fixed-like mode
+}
+
 int main()
 {
     test_fixed_single_scan();
@@ -344,6 +486,10 @@ int main()
     test_swept_single_scan();
     test_swept_infinite();
     test_fixed_consecutive_acquisitions();
+    test_swept_numsteps_one();
+    test_swept_three_scans();
+    test_swept_consecutive_acquisitions();
+    test_unknown_mode_treated_as_fixed();
 
     if (g_passed == g_tests) {
         std::cout << "All " << g_tests << " checks passed.\n";
