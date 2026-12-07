@@ -1,8 +1,8 @@
-// ADMBProtocolHandler.cpp
+// ADMBSProtocolHandler.cpp
 //
-// Protocol and communication member functions of ADMBAnalyser, grouped in a
+// Protocol and communication member functions of ADMBSAnalyser, grouped in a
 // separate translation unit for readability. The class declaration remains in
-// ADMBAnalyser.h; no new class is introduced here.
+// ADMBSAnalyser.h; no new class is introduced here.
 //
 // Methods contained:
 //   asynPortConnect()        - connect to an asyn port
@@ -22,17 +22,17 @@
 #include <arpa/inet.h>
 #include <epicsThread.h>
 #include <epicsTime.h>
-#include "ADMBAnalyser.h"
+#include "ADMBSAnalyser.h"
 #include "FrameProtocol.h"
 
 
-asynStatus ADMBAnalyser::asynPortConnect(const char *port, int addr, asynUser **ppasynUser, const char *inputEos, const char *outputEos)
+asynStatus ADMBSAnalyser::asynPortConnect(const char *port, int addr, asynUser **ppasynUser, const char *inputEos, const char *outputEos)
 /**
  * Low-level asyn port connect helper shared by connect()/connectData()/connectLiveData():
  * opens the port and sets its input/output end-of-string terminators.
  */
 {
-    DEBUG(5, "ADMBAnalyser::asynPortConnect(const char*, int, asynUser**, const char*, const char*) has been called.");
+    DEBUG(5, "ADMBSAnalyser::asynPortConnect(const char*, int, asynUser**, const char*, const char*) has been called.");
 
     int status;
     status = pasynOctetSyncIO->connect(port, addr, ppasynUser, NULL);
@@ -42,18 +42,18 @@ asynStatus ADMBAnalyser::asynPortConnect(const char *port, int addr, asynUser **
     status |= pasynOctetSyncIO->setOutputEos(*ppasynUser, outputEos, strlen(outputEos));
 
     // Record that we are connected
-    if (addr == 0) { setIntegerParam(ADMBAnalyserConnected_, 1); }
+    if (addr == 0) { setIntegerParam(ADMBSAnalyserConnected_, 1); }
 
     return (asynStatus)status;
 }
 
 
-asynStatus ADMBAnalyser::asynPortDisconnect(asynUser *pasynUser)
+asynStatus ADMBSAnalyser::asynPortDisconnect(asynUser *pasynUser)
 /**
  * Low-level asyn port disconnect helper; counterpart to asynPortConnect().
  */
 {
-    DEBUG(5, "ADMBAnalyser::asynPortDisconnect(asynUser*) has been called.");
+    DEBUG(5, "ADMBSAnalyser::asynPortDisconnect(asynUser*) has been called.");
 
     asynStatus status = asynSuccess;
 
@@ -62,19 +62,19 @@ asynStatus ADMBAnalyser::asynPortDisconnect(asynUser *pasynUser)
         DEBUG(0, "Asyn port disconnection failed.");
     }
     // Record that we are not connected
-    setIntegerParam(ADMBAnalyserConnected_, 0);
+    setIntegerParam(ADMBSAnalyserConnected_, 0);
 
     return status;
 }
 
 
-asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize)
+asynStatus ADMBSAnalyser::asynWriteRead(const char *command, int returnBufferSize)
 {
-    DEBUG(5, "ADMBAnalyser::asynWriteRead(const char*, int) has been called.");
+    DEBUG(5, "ADMBSAnalyser::asynWriteRead(const char*, int) has been called.");
 
     // Only proceed if we are connected and the transport is available.
     int connected;
-    getIntegerParam(ADMBAnalyserConnected_, &connected);
+    getIntegerParam(ADMBSAnalyserConnected_, &connected);
     if (connected != 1) {
         return asynSuccess;
     }
@@ -94,7 +94,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
     std::vector<char> replyArray(returnBufferSize, 0);
     size_t nwrite = 0, nread = 0;
     double controlTimeout = WRITEREAD_TIMEOUT * 16.0;
-    getDoubleParam(ADMBAnalyserControlTimeout_, &controlTimeout);
+    getDoubleParam(ADMBSAnalyserControlTimeout_, &controlTimeout);
     TransportStatus ts = controlTransport_->writeRead(
         command, strlen(command),
         replyArray.data(), returnBufferSize,
@@ -121,13 +121,13 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 }
 
 
-asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[EA_MAX_STRING])
+asynStatus ADMBSAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[EA_MAX_STRING])
 /**
  * Parse a raw JSON reply and dispatch it via doJsonCommand(), rejecting replies whose index
  * doesn't match the command just sent (stale/out-of-order reply protection).
  */
 {
-    DEBUG(5, "ADMBAnalyser::tryWriteReadCommand(JsonGenerator, char[]) has been called.");
+    DEBUG(5, "ADMBSAnalyser::tryWriteReadCommand(JsonGenerator, char[]) has been called.");
 
     if (jg.parseResponse(replyArray)) {
         DEBUG(0, "ERROR parsing json");
@@ -165,13 +165,13 @@ asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[
 }
 
 
-asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
+asynStatus ADMBSAnalyser::doJsonCommand(JsonGenerator &jg)
 /**
  * Act on a successfully-parsed JSON reply: log ACTION replies, or import GET/SET replies'
  * returned variables into EPICS parameters via updateParameters().
  */
 {
-    DEBUG(5, "ADMBAnalyser::doJsonCommand(JsonGenerator) has been called.");
+    DEBUG(5, "ADMBSAnalyser::doJsonCommand(JsonGenerator) has been called.");
 
     asynStatus status = asynSuccess;
 
@@ -197,13 +197,13 @@ asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
 }
 
 
-asynStatus ADMBAnalyser::flushData()
+asynStatus ADMBSAnalyser::flushData()
 /**
  * Drain and discard any bytes currently buffered on the data channel, used to resync after
  * a corrupt/unexpected frame header or before a fresh acquisition's first poll.
  */
 {
-    DEBUG(5, "ADMBAnalyser::flushData() has been called.");
+    DEBUG(5, "ADMBSAnalyser::flushData() has been called.");
 
     EpicsMutexGuard guard(dataMutex_);
     if (!dataTransport_) return asynSuccess;
@@ -222,13 +222,13 @@ asynStatus ADMBAnalyser::flushData()
 }
 
 
-asynStatus ADMBAnalyser::flushLiveData()
+asynStatus ADMBSAnalyser::flushLiveData()
 /**
  * Drain and discard any bytes currently buffered on the live-preview channel; see flushData()
  * for the data-channel equivalent and the reasons a resync is needed.
  */
 {
-    DEBUG(5, "ADMBAnalyser::flushLiveData() has been called.");
+    DEBUG(5, "ADMBSAnalyser::flushLiveData() has been called.");
 
     EpicsMutexGuard guard(liveMutex_);
     if (!liveDataTransport_) return asynSuccess;
@@ -247,16 +247,16 @@ asynStatus ADMBAnalyser::flushLiveData()
 }
 
 
-asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receivedIndex, int *receivedActScan)
+asynStatus ADMBSAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receivedIndex, int *receivedActScan)
 {
-    DEBUG(5, "ADMBAnalyser::asynDataStatsWriteRead(int*, int*, int*) has been called.");
+    DEBUG(5, "ADMBSAnalyser::asynDataStatsWriteRead(int*, int*, int*) has been called.");
 
     *receivedIndex  = -999;
     *receivedStatus = 0;
     *receivedActScan = 0;
 
     int connected;
-    getIntegerParam(ADMBAnalyserDataConnected_, &connected);
+    getIntegerParam(ADMBSAnalyserDataConnected_, &connected);
     if (connected != 1) {
         DEBUG(1, "Not connected to analyser; no frame currently available.");
         return asynError;
@@ -288,7 +288,7 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
             *receivedIndex  = frame.index;
             *receivedStatus = frame.acqState;
             *receivedActScan = frame.activeScan;
-            setIntegerParam(ADMBAnalyserState_, frame.acqState);
+            setIntegerParam(ADMBSAnalyserState_, frame.acqState);
             callParamCallbacks();
             return asynSuccess;
         case StatsFrame::Timeout:
@@ -310,14 +310,14 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
 }
 
 
-asynStatus ADMBAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *receivedIndex)
+asynStatus ADMBSAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *receivedIndex)
 {
-    DEBUG(5, "ADMBAnalyser::asynDataWriteRead(int, int*) has been called.");
+    DEBUG(5, "ADMBSAnalyser::asynDataWriteRead(int, int*) has been called.");
 
     *receivedIndex = -999;
 
     int connected;
-    getIntegerParam(ADMBAnalyserDataConnected_, &connected);
+    getIntegerParam(ADMBSAnalyserDataConnected_, &connected);
     if (connected != 1) {
         DEBUG(1, "Not connected to analyser; no frame currently available.");
         return asynError;
@@ -385,7 +385,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *received
         int arrayCounter;
         getIntegerParam(NDArrayCounter, &arrayCounter);
         setIntegerParam(NDArrayCounter, arrayCounter + 1);
-        setIntegerParam(ADMBAnalyserCompletedScans_, frame.completedScans);
+        setIntegerParam(ADMBSAnalyserCompletedScans_, frame.completedScans);
         callParamCallbacks();
     } else if (frame.index >= 0 && (frame.width2 <= 0 || frame.height2 <= 0 || frame.acqState == 2)) {
         DEBUG(2, "Skipping ImageBuff: index=" << frame.index
@@ -397,14 +397,14 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *received
 }
 
 
-asynStatus ADMBAnalyser::asynLiveDataRead()
+asynStatus ADMBSAnalyser::asynLiveDataRead()
 {
-    DEBUG(5, "ADMBAnalyser::asynLiveDataRead() has been called.");
+    DEBUG(5, "ADMBSAnalyser::asynLiveDataRead() has been called.");
 
     int connected;
     {
         DriverLockGuard driverLock(this);
-        getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
+        getIntegerParam(ADMBSAnalyserLiveDataConnected_, &connected);
     }
 
     if (connected != 1) {
@@ -438,7 +438,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
             DEBUG(0, "Corruption in live data messages: incorrect header marker (expected 0xF0F0).");
             {
                 DriverLockGuard driverLock(this);
-                getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
+                getIntegerParam(ADMBSAnalyserLiveDataConnected_, &connected);
             }
             if (connected) { this->flushLiveData(); }
             return asynError;
@@ -447,7 +447,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
             DEBUG(0, "Corruption in live data messages: invalid body length in frame header.");
             {
                 DriverLockGuard driverLock(this);
-                getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
+                getIntegerParam(ADMBSAnalyserLiveDataConnected_, &connected);
             }
             if (connected) { this->flushLiveData(); }
             return asynError;

@@ -1,8 +1,8 @@
-// ADMBConnectionManager.h
+// ADMBSConnectionManager.h
 //
-// Sentinel header for ADMBConnectionManager.cpp.
-// No new class is declared here; all methods below are members of ADMBAnalyser
-// (declared in ADMBAnalyser.h) and are defined in ADMBConnectionManager.cpp.
+// Sentinel header for ADMBSConnectionManager.cpp.
+// No new class is declared here; all methods below are members of ADMBSAnalyser
+// (declared in ADMBSAnalyser.h) and are defined in ADMBSConnectionManager.cpp.
 //
 // Methods contained:
 //   makeConnection()    - establish control, data and live-data channel connections

@@ -14,7 +14,7 @@ Three independent TCP connections use default ports 1234 (control), 1235
 (requested stats/images) and 1236 (live images). The IOC configures the
 underlying asyn IP ports. Control uses CRLF-terminated JSON request/reply
 messages. The driver increments command IDs and expects matching reply IDs;
-see [protocol handler](../ADMBSAnalyserApp/src/ADMBProtocolHandler.cpp) for
+see [protocol handler](../ADMBSAnalyserApp/src/ADMBSProtocolHandler.cpp) for
 its first-reply and mismatch handling.
 
 ```json
@@ -83,7 +83,7 @@ support for a big-endian IOC. Validate actual numeric values using the
 ## Parameters and mode constraints
 
 The authoritative mapping is `createEAParams()` and `updateParameters()` in
-[ADMBParameterManager.cpp](../ADMBSAnalyserApp/src/ADMBParameterManager.cpp),
+[ADMBSParameterManager.cpp](../ADMBSAnalyserApp/src/ADMBSParameterManager.cpp),
 plus the [database](../ADMBSAnalyserApp/Db/detApp.template).
 
 The following table maps server names to record suffixes under `$(P)$(R)`.

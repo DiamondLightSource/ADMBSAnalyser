@@ -55,7 +55,7 @@ smoke test does not validate image pixels or all acquisition modes.
 
 ## Configure an IOC
 
-Configure three asyn IP ports before calling `ADMBAnalyserConfig`. These are
+Configure three asyn IP ports before calling `ADMBSAnalyserConfig`. These are
 **asyn port names**, not host names or TCP port numbers passed directly to the
 driver. For example, adapt the host and use a real database/plugin configuration:
 
@@ -63,7 +63,7 @@ driver. For example, adapt the host and use a real database/plugin configuration
 drvAsynIPPortConfigure("MB.IP", "localhost:1234", 100, 0, 0)
 drvAsynIPPortConfigure("MB.IPDATA", "localhost:1235", 100, 0, 0)
 drvAsynIPPortConfigure("MB.IPLIVEDATA", "localhost:1236", 100, 0, 0)
-ADMBAnalyserConfig("MB.CAM", "MB.IP", "MB.IPDATA", "MB.IPLIVEDATA", 50, 0, 0, 100000, 2)
+ADMBSAnalyserConfig("MB.CAM", "MB.IP", "MB.IPDATA", "MB.IPLIVEDATA", 50, 0, 0, 100000, 2)
 ```
 
 Arguments are driver port, control/data/live asyn ports, maximum NDArray
@@ -74,7 +74,7 @@ with address 0 for accumulated images, 2 for per-scan images, and 1 for live
 images. Set `EPICS_CA_MAX_ARRAY_BYTES` on both IOC and clients as needed for
 the selected image size. Debug level 2 reports lifecycle events; 0 limits
 output to errors and 5 enables trace output. Optional connection log fields
-can be enabled with `ADMBAnalyserSetStructuredLogging(1)` in the IOC shell.
+can be enabled with `ADMBSAnalyserSetStructuredLogging(1)` in the IOC shell.
 
 ## Operating essentials
 

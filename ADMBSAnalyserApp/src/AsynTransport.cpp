@@ -4,9 +4,9 @@
 // Thin delegation: every method converts between asynStatus and TransportStatus.
 
 #include <cassert>
-#include <iostream>  // the DEBUG() macro pulled in via ADMBAnalyser.h uses std::cout
+#include <iostream>  // the DEBUG() macro pulled in via ADMBSAnalyser.h uses std::cout
 #include "AsynTransport.h"
-#include "ADMBAnalyser.h"  // DEBUG() macro only; this file is never compiled into etc/tests
+#include "ADMBSAnalyser.h"  // DEBUG() macro only; this file is never compiled into etc/tests
 
 AsynTransport::AsynTransport(asynUser *pUser) : pUser_(pUser)
 {

@@ -36,7 +36,7 @@
 #include "rapidjson.h"
 #include "document.h"
 
-#include "ADMBAnalyser.h"
+#include "ADMBSAnalyser.h"
 #include "ModeRestriction.h"
 #include "EAVariable.h"
 #include "FrameProtocol.h"
@@ -64,35 +64,35 @@ void set_structured_logging(bool enabled) {
 }
 
 // WRITEREAD_TIMEOUT, MAX_ENERGY_SCALE, MAX_LENS_SCALE, MAX_NO_OF_STEPS, THREAD_STACK_SIZE
-// -> defined in ADMBAnalyser.h
+// -> defined in ADMBSAnalyser.h
 
 
-static void ADMBAnalyserTaskC(void *drvPvt)
+static void ADMBSAnalyserTaskC(void *drvPvt)
 {
-    ADMBAnalyser *pPvt = (ADMBAnalyser *)drvPvt;
-    pPvt->ADMBAnalyserTask();
+    ADMBSAnalyser *pPvt = (ADMBSAnalyser *)drvPvt;
+    pPvt->ADMBSAnalyserTask();
 }
 
-static void ADMBAnalyserLiveDataTaskC(void *drvPvt)
+static void ADMBSAnalyserLiveDataTaskC(void *drvPvt)
 {
-    ADMBAnalyser *pPvt = (ADMBAnalyser *)drvPvt;
-    pPvt->ADMBAnalyserLiveDataTask();
+    ADMBSAnalyser *pPvt = (ADMBSAnalyser *)drvPvt;
+    pPvt->ADMBSAnalyserLiveDataTask();
 }
 
-// epicsAtExit callback (registered in the constructor, below) so ADMBAnalyserTask()/
-// ADMBAnalyserLiveDataTask() get a chance to exit their loops and sockets get closed
+// epicsAtExit callback (registered in the constructor, below) so ADMBSAnalyserTask()/
+// ADMBSAnalyserLiveDataTask() get a chance to exit their loops and sockets get closed
 // deterministically on IOC shutdown, instead of only ever being torn down by process exit.
-static void ADMBAnalyserShutdownC(void *drvPvt)
+static void ADMBSAnalyserShutdownC(void *drvPvt)
 {
-    ADMBAnalyser *pPvt = (ADMBAnalyser *)drvPvt;
+    ADMBSAnalyser *pPvt = (ADMBSAnalyser *)drvPvt;
     pPvt->shutdown();
 }
 
-/** Constructor for ADMBAnalyser
+/** Constructor for ADMBSAnalyser
  * This function initializes the driver, creates the necessary parameters, and establishes the initial connection to the analyser.
  * It also creates the threads for handling acquisition and live data updates.
  */
-ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort,
+ADMBSAnalyser::ADMBSAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort,
                          int maxBuffers, size_t maxMemory, int priority, int stackSize, int debugLevel)
             : ADDriver(portName, 4, 100, maxBuffers, maxMemory,
                 asynEnumMask | asynFloat64ArrayMask, /* Interfaces that we implement */
@@ -102,11 +102,11 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
 {
     set_debug_level(debugLevel);
     
-    const char *functionName = "ADMBAnalyser";
+    const char *functionName = "ADMBSAnalyser";
 
     srand(time(NULL));
     int status = asynSuccess;
-    ADMBAnalyserParamsInstantiated_ = false;
+    ADMBSAnalyserParamsInstantiated_ = false;
     detectorIsOn_ = true;  // conservative: assume on until we know otherwise
     totStepsSeeded_ = false;
     lastAcqStatsMsgId_ = -1;
@@ -136,35 +136,35 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createEAParams();
 
     // Create the parameters for the connection status and acquisition progress
-    createParam(ADMBAnalyserConnectString,           asynParamInt32,         &ADMBAnalyserConnect_);
-    createParam(ADMBAnalyserConnectedString,         asynParamInt32,         &ADMBAnalyserConnected_);
-    createParam(ADMBAnalyserDataConnectedString,     asynParamInt32,         &ADMBAnalyserDataConnected_);
-    createParam(ADMBAnalyserLiveDataConnectedString, asynParamInt32,         &ADMBAnalyserLiveDataConnected_);
-    createParam(ADMBAnalyserLiveDataEnabledString,   asynParamInt32,         &ADMBAnalyserLiveDataEnabled_);
-    createParam(ADMBAnalyserPauseAcqString,          asynParamInt32,         &ADMBAnalyserPauseAcq_);
-    createParam(ADMBAnalyserTotalProgressString,     asynParamInt32,         &ADMBAnalyserTotalProgress_);
-    createParam(ADMBAnalyserPreProgressString,       asynParamInt32,         &ADMBAnalyserPreProgress_);
-    createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,         &ADMBAnalyserProgressCounter_);
-    createParam(ADMBAnalyserProgressPctString,       asynParamInt32,         &ADMBAnalyserProgressPct_);
-    createParam(ADMBAnalyserImageIndexString,        asynParamInt32,         &ADMBAnalyserImageIndex_);
-    createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,         &ADMBAnalyserDetectorOff_);
-    createParam(ADMBAnalyserStateString,             asynParamInt32,         &ADMBAnalyserState_);
-    createParam(ADMBAnalyserLastBufferString,        asynParamInt32,         &ADMBAnalyserLastBuffer_);
-    createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
-    createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
-    createParam(ADMBAnalyserStepNumberString,        asynParamInt32,         &ADMBAnalyserStepNumber_);
-    createParam(ADMBAnalyserScanNumberString,        asynParamInt32,         &ADMBAnalyserScanNumber_);
-    createParam(ADMBAnalyserScanTimeString,          asynParamFloat64,       &ADMBAnalyserScanTime_);
-    createParam(ADMBAnalyserLastScanTimeString,      asynParamFloat64,       &ADMBAnalyserLastScanTime_);
-    createParam(ADMBAnalyserAcquireTimeString,       asynParamFloat64,       &ADMBAnalyserAcquireTime_);
-    createParam(ADMBAnalyserCompletedScansString,    asynParamInt32,         &ADMBAnalyserCompletedScans_);
-    createParam(ADMBAnalyserAbortAfterScanString,    asynParamInt32,         &ADMBAnalyserAbortAfterScan_);
-    createParam(ADMBAnalyserAcqStartDelayString,     asynParamFloat64,       &ADMBAnalyserAcqStartDelay_);
-    createParam(ADMBAnalyserControlTimeoutString,    asynParamFloat64,       &ADMBAnalyserControlTimeout_);
-    createParam(ADMBAnalyserStandbyTimeoutMsString,  asynParamInt32,         &ADMBAnalyserStandbyTimeoutMs_);
-    createParam(ADMBAnalyserLastFrameLatencyMsString, asynParamInt32,        &ADMBAnalyserLastFrameLatencyMs_);
-    createParam(ADMBAnalyserReconnectCountString,    asynParamInt32,         &ADMBAnalyserReconnectCount_);
-    createParam(ADMBAnalyserStuckCountString,        asynParamInt32,         &ADMBAnalyserStuckCount_);
+    createParam(ADMBSAnalyserConnectString,           asynParamInt32,         &ADMBSAnalyserConnect_);
+    createParam(ADMBSAnalyserConnectedString,         asynParamInt32,         &ADMBSAnalyserConnected_);
+    createParam(ADMBSAnalyserDataConnectedString,     asynParamInt32,         &ADMBSAnalyserDataConnected_);
+    createParam(ADMBSAnalyserLiveDataConnectedString, asynParamInt32,         &ADMBSAnalyserLiveDataConnected_);
+    createParam(ADMBSAnalyserLiveDataEnabledString,   asynParamInt32,         &ADMBSAnalyserLiveDataEnabled_);
+    createParam(ADMBSAnalyserPauseAcqString,          asynParamInt32,         &ADMBSAnalyserPauseAcq_);
+    createParam(ADMBSAnalyserTotalProgressString,     asynParamInt32,         &ADMBSAnalyserTotalProgress_);
+    createParam(ADMBSAnalyserPreProgressString,       asynParamInt32,         &ADMBSAnalyserPreProgress_);
+    createParam(ADMBSAnalyserProgressCounterString,   asynParamInt32,         &ADMBSAnalyserProgressCounter_);
+    createParam(ADMBSAnalyserProgressPctString,       asynParamInt32,         &ADMBSAnalyserProgressPct_);
+    createParam(ADMBSAnalyserImageIndexString,        asynParamInt32,         &ADMBSAnalyserImageIndex_);
+    createParam(ADMBSAnalyserDetectorOffString,       asynParamInt32,         &ADMBSAnalyserDetectorOff_);
+    createParam(ADMBSAnalyserStateString,             asynParamInt32,         &ADMBSAnalyserState_);
+    createParam(ADMBSAnalyserLastBufferString,        asynParamInt32,         &ADMBSAnalyserLastBuffer_);
+    createParam(ADMBSAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBSAnalyserEScale_);
+    createParam(ADMBSAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBSAnalyserLScale_);
+    createParam(ADMBSAnalyserStepNumberString,        asynParamInt32,         &ADMBSAnalyserStepNumber_);
+    createParam(ADMBSAnalyserScanNumberString,        asynParamInt32,         &ADMBSAnalyserScanNumber_);
+    createParam(ADMBSAnalyserScanTimeString,          asynParamFloat64,       &ADMBSAnalyserScanTime_);
+    createParam(ADMBSAnalyserLastScanTimeString,      asynParamFloat64,       &ADMBSAnalyserLastScanTime_);
+    createParam(ADMBSAnalyserAcquireTimeString,       asynParamFloat64,       &ADMBSAnalyserAcquireTime_);
+    createParam(ADMBSAnalyserCompletedScansString,    asynParamInt32,         &ADMBSAnalyserCompletedScans_);
+    createParam(ADMBSAnalyserAbortAfterScanString,    asynParamInt32,         &ADMBSAnalyserAbortAfterScan_);
+    createParam(ADMBSAnalyserAcqStartDelayString,     asynParamFloat64,       &ADMBSAnalyserAcqStartDelay_);
+    createParam(ADMBSAnalyserControlTimeoutString,    asynParamFloat64,       &ADMBSAnalyserControlTimeout_);
+    createParam(ADMBSAnalyserStandbyTimeoutMsString,  asynParamInt32,         &ADMBSAnalyserStandbyTimeoutMs_);
+    createParam(ADMBSAnalyserLastFrameLatencyMsString, asynParamInt32,        &ADMBSAnalyserLastFrameLatencyMs_);
+    createParam(ADMBSAnalyserReconnectCountString,    asynParamInt32,         &ADMBSAnalyserReconnectCount_);
+    createParam(ADMBSAnalyserStuckCountString,        asynParamInt32,         &ADMBSAnalyserStuckCount_);
 
     // Set some default values specific to the MBS parameters
     status =  setStringParam (ADManufacturer, "MB Scientific");
@@ -186,16 +186,16 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     // All of these default to 0 (int) / 0.0 (double), so initialise them from a table
     // instead of one repeated setXxxParam(..., 0) line per parameter.
     static const int zeroIntParams[] = {
-        ADMBAnalyserConnected_,         ADMBAnalyserDataConnected_,
-        ADMBAnalyserLiveDataConnected_, ADMBAnalyserLiveDataEnabled_,
-        ADMBAnalyserPauseAcq_,          ADMBAnalyserTotalProgress_,
-        ADMBAnalyserPreProgress_,       ADMBAnalyserProgressCounter_,
-        ADMBAnalyserProgressPct_,       ADMBAnalyserImageIndex_,
-        ADMBAnalyserDetectorOff_,       ADMBAnalyserState_,
-        ADMBAnalyserLastBuffer_,        ADMBAnalyserStepNumber_,
-        ADMBAnalyserScanNumber_,        ADMBAnalyserCompletedScans_,
-        ADMBAnalyserAbortAfterScan_,
-        ADMBAnalyserLastFrameLatencyMs_, ADMBAnalyserReconnectCount_, ADMBAnalyserStuckCount_,
+        ADMBSAnalyserConnected_,         ADMBSAnalyserDataConnected_,
+        ADMBSAnalyserLiveDataConnected_, ADMBSAnalyserLiveDataEnabled_,
+        ADMBSAnalyserPauseAcq_,          ADMBSAnalyserTotalProgress_,
+        ADMBSAnalyserPreProgress_,       ADMBSAnalyserProgressCounter_,
+        ADMBSAnalyserProgressPct_,       ADMBSAnalyserImageIndex_,
+        ADMBSAnalyserDetectorOff_,       ADMBSAnalyserState_,
+        ADMBSAnalyserLastBuffer_,        ADMBSAnalyserStepNumber_,
+        ADMBSAnalyserScanNumber_,        ADMBSAnalyserCompletedScans_,
+        ADMBSAnalyserAbortAfterScan_,
+        ADMBSAnalyserLastFrameLatencyMs_, ADMBSAnalyserReconnectCount_, ADMBSAnalyserStuckCount_,
     };
     for (int param : zeroIntParams) {
         status |= setIntegerParam(param, 0);
@@ -203,8 +203,8 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     status |= setIntegerParam(NDArrayCallbacks, 1);
 
     static const int zeroDoubleParams[] = {
-        ADMBAnalyserScanTime_, ADMBAnalyserLastScanTime_,
-        ADMBAnalyserAcquireTime_, ADMBAnalyserAcqStartDelay_,
+        ADMBSAnalyserScanTime_, ADMBSAnalyserLastScanTime_,
+        ADMBSAnalyserAcquireTime_, ADMBSAnalyserAcqStartDelay_,
     };
     for (int param : zeroDoubleParams) {
         status |= setDoubleParam(param, 0.0);
@@ -212,8 +212,8 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
 
     // Seeded from the compile-time constants they replace at their call sites; a client can
     // still override them at runtime via these two PVs.
-    status |= setDoubleParam(ADMBAnalyserControlTimeout_, WRITEREAD_TIMEOUT * 16.0);
-    status |= setIntegerParam(ADMBAnalyserStandbyTimeoutMs_, LABVIEW_STANDBY_TIMEOUT_MS);
+    status |= setDoubleParam(ADMBSAnalyserControlTimeout_, WRITEREAD_TIMEOUT * 16.0);
+    status |= setIntegerParam(ADMBSAnalyserStandbyTimeoutMs_, LABVIEW_STANDBY_TIMEOUT_MS);
 
     if (status) {
         DEBUG(0, "" << functionName << ": unable to set camera parameters\n");
@@ -246,35 +246,35 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     }
 
     /* Create the background thread that updates the acquisition images */
-    status = (epicsThreadCreate("ADMBAnalyserTask",
+    status = (epicsThreadCreate("ADMBSAnalyserTask",
                                 epicsThreadPriorityMedium,
                                 THREAD_STACK_SIZE,
-                                (EPICSTHREADFUNC)ADMBAnalyserTaskC,
+                                (EPICSTHREADFUNC)ADMBSAnalyserTaskC,
                                 this) == NULL);
     if (status) {
-        DEBUG(0, "" << driverName << ":" << functionName << " epicsThreadCreate failure for ADMBAnalyser task\n");
+        DEBUG(0, "" << driverName << ":" << functionName << " epicsThreadCreate failure for ADMBSAnalyser task\n");
         return;
     }
 
     /* Create the background thread that updates the live preview images */
-    status = (epicsThreadCreate("ADMBAnalyserLiveDataTask",
+    status = (epicsThreadCreate("ADMBSAnalyserLiveDataTask",
                                 epicsThreadPriorityMedium,
                                 THREAD_STACK_SIZE,
-                                (EPICSTHREADFUNC)ADMBAnalyserLiveDataTaskC,
+                                (EPICSTHREADFUNC)ADMBSAnalyserLiveDataTaskC,
                                 this) == NULL);
     if (status) {
-        DEBUG(0, "" << driverName << ":" << functionName << " epicsThreadCreate failure for ADMBAnalyser Live Data task\n");
+        DEBUG(0, "" << driverName << ":" << functionName << " epicsThreadCreate failure for ADMBSAnalyser Live Data task\n");
         return;
     }
 
-    epicsAtExit(ADMBAnalyserShutdownC, this);
+    epicsAtExit(ADMBSAnalyserShutdownC, this);
 }
 
 
-ADMBAnalyser::~ADMBAnalyser()
+ADMBSAnalyser::~ADMBSAnalyser()
 {
     // Follow the same locking rule as every other deleter of these pointers (see
-    // ADMBAnalyser.h), even though in practice the acquisition/live-data threads
+    // ADMBSAnalyser.h), even though in practice the acquisition/live-data threads
     // outlive this destructor for the lifetime of a running IOC.
     { EpicsMutexGuard guard(controlMutex_); delete controlTransport_; }
     { EpicsMutexGuard guard(dataMutex_);    delete dataTransport_; }
@@ -283,19 +283,19 @@ ADMBAnalyser::~ADMBAnalyser()
 
 
 // This file's original content was split out into:
-//   ADMBAcquisitionController.cpp  - acquisition state machine and command methods
-//   ADMBDataProcessor.cpp          - energy/lens scales, image callbacks, image arithmetic
-//   ADMBConnectionManager.cpp      - connect/disconnect/getAll/readStatus
-//   ADMBParameterManager.cpp       - EA parameter creation, sync, and lookup
+//   ADMBSAcquisitionController.cpp  - acquisition state machine and command methods
+//   ADMBSDataProcessor.cpp          - energy/lens scales, image callbacks, image arithmetic
+//   ADMBSConnectionManager.cpp      - connect/disconnect/getAll/readStatus
+//   ADMBSParameterManager.cpp       - EA parameter creation, sync, and lookup
 // See each file's own header comment for its exact method list.
 
 
-// setEAParam template definitions are in ADMBAnalyser.h (inline member templates)
+// setEAParam template definitions are in ADMBSAnalyser.h (inline member templates)
 
 
 // Maps a string-backed enum parameter's varIndex to its corresponding comma-separated
 // list parameter's index. Returns -1 if varIndex is not one of these enum parameters.
-int ADMBAnalyser::enumListParamIndex(int varIndex)
+int ADMBSAnalyser::enumListParamIndex(int varIndex)
 {
     if (varIndex == AcqMode)    return AcqModeList;
     if (varIndex == LensMode)   return LMList;
@@ -305,7 +305,7 @@ int ADMBAnalyser::enumListParamIndex(int varIndex)
 }
 
 // Splits a comma-separated string into its (non-empty) items.
-std::vector<std::string> ADMBAnalyser::splitCommaList(const std::string &str)
+std::vector<std::string> ADMBSAnalyser::splitCommaList(const std::string &str)
 {
     std::vector<std::string> items;
     std::stringstream ss(str);
@@ -321,7 +321,7 @@ std::vector<std::string> ADMBAnalyser::splitCommaList(const std::string &str)
 // it can be unit-tested (etc/tests/test_ModeRestriction.cpp) without an EPICS runtime; only
 // the table itself needs building here, since NumSteps/DithSteps/StepSize/StartKE/EndKE are
 // asyn parameter indices assigned at runtime (createParam()), not compile-time constants.
-bool ADMBAnalyser::paramRestrictedInMode(int varIndex, const std::string &mode, std::string &errorMessage)
+bool ADMBSAnalyser::paramRestrictedInMode(int varIndex, const std::string &mode, std::string &errorMessage)
 {
     const ModeRestriction restrictions[] = {
         { NumSteps,  "NumSteps",     "Fixed"  },
@@ -342,9 +342,9 @@ bool ADMBAnalyser::paramRestrictedInMode(int varIndex, const std::string &mode, 
 
 // Rejects a write whose value falls outside the stored EAInt bounds for varIndex. Only
 // called for StartX/EndX/StartY/EndY/NumSteps/DithSteps - the parameters with a
-// LabVIEW-confirmed bound (see ADMBParameterManager.cpp::createEAParams()); CentreKE/
+// LabVIEW-confirmed bound (see ADMBSParameterManager.cpp::createEAParams()); CentreKE/
 // StartKE/EndKE have no known safe bound and are deliberately never passed here.
-bool ADMBAnalyser::checkIntRange(int varIndex, int value, std::string &errorMessage)
+bool ADMBSAnalyser::checkIntRange(int varIndex, int value, std::string &errorMessage)
 {
     EAVariable *p = getEAParam(varIndex);
     int lo = p->getIntMin();
@@ -360,9 +360,9 @@ bool ADMBAnalyser::checkIntRange(int varIndex, int value, std::string &errorMess
 }
 
 
-asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
+asynStatus ADMBSAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 {
-    DEBUG(5, "ADMBAnalyser::writeInt32(asynUser, epicsInt32) has been called.");
+    DEBUG(5, "ADMBSAnalyser::writeInt32(asynUser, epicsInt32) has been called.");
 
     int varIndex = pasynUser->reason;
 
@@ -382,9 +382,9 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     int alternateVariableValue;
 
     // Guard against attempts to write to parameters before the first successful connection and parameter initialization.
-    if (!ADMBAnalyserParamsInstantiated_) {
+    if (!ADMBSAnalyserParamsInstantiated_) {
         DEBUG(1, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
-        if (varIndex == ADMBAnalyserConnect_) {
+        if (varIndex == ADMBSAnalyserConnect_) {
             DEBUG(1, "Attempting a reconnection...");
             status = makeConnection();
             return status;
@@ -395,15 +395,15 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 
     // If the connection to LabVIEW has been lost, only allow writes to the connect parameter to enable reconnection.
     // This is to avoid attempts to write to other parameters which would fail and cause errors in the absence of a connection.
-    getIntegerParam(ADMBAnalyserConnected_, &connected);
+    getIntegerParam(ADMBSAnalyserConnected_, &connected);
     if (!connected){
         DEBUG(1, "Not connected to LabVIEW, only allowing writes to the connect parameter to enable reconnection.");
-        if (varIndex != ADMBAnalyserConnect_){
+        if (varIndex != ADMBSAnalyserConnect_){
             setStringParam(ADStatusMessage, "Disconnected from the LabVIEW application");
             setIntegerParam(ADStatus, ADStatusError);
             return asynError;
         } else {
-            DEBUG(1, "ADMBAnalyserConnect: " << value);
+            DEBUG(1, "ADMBSAnalyserConnect: " << value);
         }
     }
 
@@ -417,10 +417,10 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     if (isAquiring
         && (varIndex != ADAcquire)
         && (varIndex != ADReadStatus)
-        && (varIndex != ADMBAnalyserAbortAfterScan_)
-        && (varIndex != ADMBAnalyserPauseAcq_)
-        && (varIndex != ADMBAnalyserDetectorOff_)
-        && (varIndex != ADMBAnalyserLiveDataEnabled_)
+        && (varIndex != ADMBSAnalyserAbortAfterScan_)
+        && (varIndex != ADMBSAnalyserPauseAcq_)
+        && (varIndex != ADMBSAnalyserDetectorOff_)
+        && (varIndex != ADMBSAnalyserLiveDataEnabled_)
         && (varIndex >= FIRST_MBS_DETECTOR_PARAM)) {
 
         mode = getEAParam("acqMode")->getStringValue();
@@ -438,7 +438,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         // the driver has processed the updated NumScans value, leaving the driver stuck acquiring.
         if (varIndex == NumScans || varIndex == ADNumExposures) {
             int currentScan = 0;
-            getIntegerParam(ADMBAnalyserScanNumber_, &currentScan);
+            getIntegerParam(ADMBSAnalyserScanNumber_, &currentScan);
             if (value <= currentScan + 1) {
                 setStringParam(ADStatusMessage, "ERROR: NumScans must be at least 2 greater than current scan number during acquisition");
                 DEBUG(1, "NumScans value " << value << " must be > currentScan+1 (" << (currentScan + 1) << ") to avoid a race condition.");
@@ -472,11 +472,11 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     // Before sending a SET to LabVIEW, wait for it to reach STANDBY so that the
     // previous parameter write has been fully applied.  Only poll EA/MBS params
     // (varIndex >= FIRST_MBS_DETECTOR_PARAM) when not acquiring and connected.
-    // ADMBAnalyserLastBuffer_ is excluded: it's not a SET to LabVIEW, and it must stay
+    // ADMBSAnalyserLastBuffer_ is excluded: it's not a SET to LabVIEW, and it must stay
     // callable while LabVIEW is genuinely still acquiring after an IOC restart (only
     // this driver's own ADAcquire, checked inside getLastBuffer() itself, should gate it).
     if (!isAquiring && connected && (varIndex == ADAcquire ||
-        (varIndex >= FIRST_MBS_DETECTOR_PARAM && varIndex != ADMBAnalyserLastBuffer_))) {
+        (varIndex >= FIRST_MBS_DETECTOR_PARAM && varIndex != ADMBSAnalyserLastBuffer_))) {
         asynStatus waitSt;
         {
             DriverUnlockGuard unlockForWait(this);
@@ -542,7 +542,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             DEBUG(1, "Aborting - detectorOff called");
             status = detectorOff();
             // Reset the paused state
-            setIntegerParam(ADMBAnalyserPauseAcq_, 0);
+            setIntegerParam(ADMBSAnalyserPauseAcq_, 0);
             DEBUG(1, "Aborting - set acquire off");
             setIntegerParam(ADAcquire, 0);
             setIntegerParam(ADStatus, ADStatusAborted);
@@ -671,15 +671,15 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         status = readStatus();
     }
 
-    else if (varIndex == ADMBAnalyserPauseAcq_) {
+    else if (varIndex == ADMBSAnalyserPauseAcq_) {
         setIntegerParam(varIndex, value);
     }
 
-    else if (varIndex == ADMBAnalyserAbortAfterScan_) {
+    else if (varIndex == ADMBSAnalyserAbortAfterScan_) {
         setIntegerParam(varIndex, value);
     }
 
-    else if (varIndex == ADMBAnalyserLiveDataEnabled_) {
+    else if (varIndex == ADMBSAnalyserLiveDataEnabled_) {
         if (value) {
             status = startLiveData();   // sends STARTLD to LabVIEW and sets the flag
             if (status) {
@@ -694,16 +694,16 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         }
     }
 
-    else if (varIndex == ADMBAnalyserConnect_) {
+    else if (varIndex == ADMBSAnalyserConnect_) {
         DEBUG(1, "Attempting a reconnection to the LabVIEW application...");
         status = makeConnection();
     }
 
-    else if (varIndex == ADMBAnalyserDetectorOff_) {
+    else if (varIndex == ADMBSAnalyserDetectorOff_) {
         status = detectorOff();
     }
 
-    else if (varIndex == ADMBAnalyserLastBuffer_) {
+    else if (varIndex == ADMBSAnalyserLastBuffer_) {
         status = getLastBuffer();
     }
     
@@ -730,7 +730,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         }
         if (!setEAParam(varIndex, value)) {
             setIntegerParam(varIndex, value);
-            if (ADMBAnalyserParamsInstantiated_) {
+            if (ADMBSAnalyserParamsInstantiated_) {
                 std::vector<EAVariable*> v;
                 v.push_back(getEAParam(varIndex));
                 std::string jsonOut(jg->put(v));
@@ -751,7 +751,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     }
     else if (!setEAParam(varIndex, value)) {
         setIntegerParam(varIndex, value);
-        if (ADMBAnalyserParamsInstantiated_) {
+        if (ADMBSAnalyserParamsInstantiated_) {
             std::vector<EAVariable*> v;
             v.push_back(getEAParam(varIndex));
             std::string jsonOut(jg->put(v));
@@ -836,11 +836,11 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 }
 
 
-asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
+asynStatus ADMBSAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 {
-    DEBUG(5, "ADMBAnalyser::writeFloat64(asynUser, epicsFloat64) has been called.");
+    DEBUG(5, "ADMBSAnalyser::writeFloat64(asynUser, epicsFloat64) has been called.");
 
-    if (!ADMBAnalyserParamsInstantiated_) {
+    if (!ADMBSAnalyserParamsInstantiated_) {
         DEBUG(1, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
         return asynSuccess;
     }
@@ -897,7 +897,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     // (varIndex >= FIRST_MBS_DETECTOR_PARAM) when not acquiring and connected.
     if (!isAcquiring && varIndex >= FIRST_MBS_DETECTOR_PARAM) {
         int connected = 0;
-        getIntegerParam(ADMBAnalyserConnected_, &connected);
+        getIntegerParam(ADMBSAnalyserConnected_, &connected);
         if (connected) {
             asynStatus waitSt;
             {
@@ -1032,7 +1032,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     else if (!setEAParam(varIndex, value)) {
         setDoubleParam(varIndex, value);
 
-        if (ADMBAnalyserParamsInstantiated_) {
+        if (ADMBSAnalyserParamsInstantiated_) {
             std::vector<EAVariable*> v;
             v.push_back(getEAParam(varIndex));
             std::string jsonOut(jg->put(v));
@@ -1065,11 +1065,11 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 }
 
 
-asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size_t nChars, size_t *nActual)
+asynStatus ADMBSAnalyser::writeOctet(asynUser *pasynUser, const char *value, size_t nChars, size_t *nActual)
 {
-    DEBUG(5, "ADMBAnalyser::writeOctet(asynUser, const char*, size_t, size_t) has been called.");
+    DEBUG(5, "ADMBSAnalyser::writeOctet(asynUser, const char*, size_t, size_t) has been called.");
 
-    if (!ADMBAnalyserParamsInstantiated_) {
+    if (!ADMBSAnalyserParamsInstantiated_) {
         DEBUG(1, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
         return asynSuccess;
     }
@@ -1092,7 +1092,7 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
         
         // For parameters which are mapped to EAVariables but don't require any special handling,
         // set the new value in the EAVariable and send it to LabVIEW.
-        if (ADMBAnalyserParamsInstantiated_) {
+        if (ADMBSAnalyserParamsInstantiated_) {
             std::vector<EAVariable*> v;
             v.push_back(getEAParam(varIndex));
             std::string jsonOut(jg->put(v));
@@ -1123,9 +1123,9 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
 }
 
 
-asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements, size_t *nIn)
+asynStatus ADMBSAnalyser::readEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements, size_t *nIn)
 {
-    DEBUG(5, "ADMBAnalyser::readEnum(asynUser, char[], int[], int[], size_t, size_t*) has been called.");
+    DEBUG(5, "ADMBSAnalyser::readEnum(asynUser, char[], int[], int[], size_t, size_t*) has been called.");
 
     asynStatus status = asynSuccess;
 
@@ -1167,9 +1167,9 @@ asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int valu
 
 
 /** Set a new value to four random EA parameters. */
-std::string ADMBAnalyser::makePutRandoms()
+std::string ADMBSAnalyser::makePutRandoms()
 {
-    DEBUG(5, "ADMBAnalyser::makePutRandoms() has been called.");
+    DEBUG(5, "ADMBSAnalyser::makePutRandoms() has been called.");
 
     int indices[8] = { 0,1,2,3,4,5,6,7 };
     std::random_shuffle(indices, indices + 8);
@@ -1187,9 +1187,9 @@ std::string ADMBAnalyser::makePutRandoms()
 
 
 /** Get a list of four random EA parameters. */
-std::string ADMBAnalyser::makeGetRandoms()
+std::string ADMBSAnalyser::makeGetRandoms()
 {
-    DEBUG(5, "ADMBAnalyser::makeGetRandoms() has been called.");
+    DEBUG(5, "ADMBSAnalyser::makeGetRandoms() has been called.");
 
     int indices[8] = { 0,1,2,3,4,5,6,7 };
     std::random_shuffle(indices, indices + 8);
@@ -1205,14 +1205,14 @@ std::string ADMBAnalyser::makeGetRandoms()
 
 
 /** Set a new value to an MBS parameter. */
-asynStatus ADMBAnalyser::setMBSValue(int param, double value)
+asynStatus ADMBSAnalyser::setMBSValue(int param, double value)
 /**
  * Push a single EA parameter's new value to LabVIEW outside the normal writeFloat64() path
  * (used by StartKE/EndKE's interdependent-recompute handling, which needs to set StepSize
  * from inside another parameter's write handler).
  */
 {
-    DEBUG(5, "ADMBAnalyser::setMBSValue() has been called.");
+    DEBUG(5, "ADMBSAnalyser::setMBSValue() has been called.");
 
     asynStatus status = asynSuccess;
 
@@ -1234,15 +1234,15 @@ asynStatus ADMBAnalyser::setMBSValue(int param, double value)
 
 
 /*########################################################################################
-IOC shell command registration for ADMBAnalyserConfig
-ADMBSAnalyserMain.cpp main() → iocsh → ADMBAnalyserConfig() → ADMBAnalyser() constructor
+IOC shell command registration for ADMBSAnalyserConfig
+ADMBSAnalyserMain.cpp main() → iocsh → ADMBSAnalyserConfig() → ADMBSAnalyser() constructor
 ########################################################################################*/
 
 /** Configuration command, called directly or from iocsh */
-extern "C" int ADMBAnalyserConfig(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort, 
+extern "C" int ADMBSAnalyserConfig(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort, 
                                  int maxBuffers, int maxMemory, int priority, int stackSize, int debugLevel)
 {
-    new ADMBAnalyser(portName, driverPort, driverDataPort, driverLiveDataPort,
+    new ADMBSAnalyser(portName, driverPort, driverDataPort, driverLiveDataPort,
                     (maxBuffers < 0) ? 0 : maxBuffers,
                     (maxMemory < 0) ? 0 : maxMemory,
                     priority, stackSize,
@@ -1251,37 +1251,37 @@ extern "C" int ADMBAnalyserConfig(const char *portName, const char *driverPort, 
 }
 
 /** Code for iocsh registration */
-static const iocshArg ADMBAnalyserConfigArg0 = {"Port name", iocshArgString};
-static const iocshArg ADMBAnalyserConfigArg1 = {"Driver Port name", iocshArgString};
-static const iocshArg ADMBAnalyserConfigArg2 = {"Driver Data Port name", iocshArgString};
-static const iocshArg ADMBAnalyserConfigArg3 = {"Driver Live Data Port name", iocshArgString};
-static const iocshArg ADMBAnalyserConfigArg4 = {"maxBuffers", iocshArgInt};
-static const iocshArg ADMBAnalyserConfigArg5 = {"maxMemory", iocshArgInt};
-static const iocshArg ADMBAnalyserConfigArg6 = {"priority", iocshArgInt};
-static const iocshArg ADMBAnalyserConfigArg7 = {"stackSize", iocshArgInt};
-static const iocshArg ADMBAnalyserConfigArg8 = {"debug", iocshArgInt};
-static const iocshArg * const ADMBAnalyserConfigArgs[] =  {&ADMBAnalyserConfigArg0,
-                                                          &ADMBAnalyserConfigArg1,
-                                                          &ADMBAnalyserConfigArg2,
-                                                          &ADMBAnalyserConfigArg3,
-                                                          &ADMBAnalyserConfigArg4,
-                                                          &ADMBAnalyserConfigArg5,
-                                                          &ADMBAnalyserConfigArg6,
-                                                          &ADMBAnalyserConfigArg7,
-                                                          &ADMBAnalyserConfigArg8,
+static const iocshArg ADMBSAnalyserConfigArg0 = {"Port name", iocshArgString};
+static const iocshArg ADMBSAnalyserConfigArg1 = {"Driver Port name", iocshArgString};
+static const iocshArg ADMBSAnalyserConfigArg2 = {"Driver Data Port name", iocshArgString};
+static const iocshArg ADMBSAnalyserConfigArg3 = {"Driver Live Data Port name", iocshArgString};
+static const iocshArg ADMBSAnalyserConfigArg4 = {"maxBuffers", iocshArgInt};
+static const iocshArg ADMBSAnalyserConfigArg5 = {"maxMemory", iocshArgInt};
+static const iocshArg ADMBSAnalyserConfigArg6 = {"priority", iocshArgInt};
+static const iocshArg ADMBSAnalyserConfigArg7 = {"stackSize", iocshArgInt};
+static const iocshArg ADMBSAnalyserConfigArg8 = {"debug", iocshArgInt};
+static const iocshArg * const ADMBSAnalyserConfigArgs[] =  {&ADMBSAnalyserConfigArg0,
+                                                          &ADMBSAnalyserConfigArg1,
+                                                          &ADMBSAnalyserConfigArg2,
+                                                          &ADMBSAnalyserConfigArg3,
+                                                          &ADMBSAnalyserConfigArg4,
+                                                          &ADMBSAnalyserConfigArg5,
+                                                          &ADMBSAnalyserConfigArg6,
+                                                          &ADMBSAnalyserConfigArg7,
+                                                          &ADMBSAnalyserConfigArg8,
 														  };
 
-static const iocshFuncDef configADMBAnalyser = {"ADMBAnalyserConfig", 9, ADMBAnalyserConfigArgs};
+static const iocshFuncDef configADMBSAnalyser = {"ADMBSAnalyserConfig", 9, ADMBSAnalyserConfigArgs};
 
-static void configADMBAnalyserCallFunc(const iocshArgBuf *args)
+static void configADMBSAnalyserCallFunc(const iocshArgBuf *args)
 {
-	ADMBAnalyserConfig(args[0].sval, args[1].sval, args[2].sval, args[3].sval,
+	ADMBSAnalyserConfig(args[0].sval, args[1].sval, args[2].sval, args[3].sval,
 					args[4].ival, args[5].ival, args[6].ival, args[7].ival, args[8].ival);
 }
 
 /** Toggle structured (key=value) logging at runtime, callable from iocsh: e.g.
- * "ADMBAnalyserSetStructuredLogging(1)". See the DEBUG_KV() comment in ADMBAnalyser.h. */
-extern "C" int ADMBAnalyserSetStructuredLogging(int enabled)
+ * "ADMBSAnalyserSetStructuredLogging(1)". See the DEBUG_KV() comment in ADMBSAnalyser.h. */
+extern "C" int ADMBSAnalyserSetStructuredLogging(int enabled)
 {
     set_structured_logging(enabled != 0);
     return asynSuccess;
@@ -1289,19 +1289,19 @@ extern "C" int ADMBAnalyserSetStructuredLogging(int enabled)
 
 static const iocshArg structuredLoggingArg0 = {"enabled (0 or 1)", iocshArgInt};
 static const iocshArg * const structuredLoggingArgs[] = {&structuredLoggingArg0};
-static const iocshFuncDef structuredLoggingFuncDef = {"ADMBAnalyserSetStructuredLogging", 1, structuredLoggingArgs};
+static const iocshFuncDef structuredLoggingFuncDef = {"ADMBSAnalyserSetStructuredLogging", 1, structuredLoggingArgs};
 
 static void structuredLoggingCallFunc(const iocshArgBuf *args)
 {
-    ADMBAnalyserSetStructuredLogging(args[0].ival);
+    ADMBSAnalyserSetStructuredLogging(args[0].ival);
 }
 
-static void ADMBAnalyserRegister(void)
+static void ADMBSAnalyserRegister(void)
 {
-    iocshRegister(&configADMBAnalyser, configADMBAnalyserCallFunc);
+    iocshRegister(&configADMBSAnalyser, configADMBSAnalyserCallFunc);
     iocshRegister(&structuredLoggingFuncDef, structuredLoggingCallFunc);
 }
 
 extern "C" {
-    epicsExportRegistrar(ADMBAnalyserRegister);
+    epicsExportRegistrar(ADMBSAnalyserRegister);
 }

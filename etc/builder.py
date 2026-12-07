@@ -47,7 +47,7 @@ class ADMBSAnalyser(AsynPort):
 
     # Template instance initialisation parameters
     def Initialise(self):
-        print('# ADMBAnalyserConfig(portName, AsynIPPort, AsynIPDataPort, AsynIPLivePort, buffers, memory, priority, stackSize, debug)')
-        print('ADMBAnalyserConfig("%(PORT)s", "%(IPDRIVER)s", "%(IPDATADRIVER)s", "%(IPLIVEDATADRIVER)s", \
+        print('# ADMBSAnalyserConfig(portName, AsynIPPort, AsynIPDataPort, AsynIPLivePort, buffers, memory, priority, stackSize, debug)')
+        print('ADMBSAnalyserConfig("%(PORT)s", "%(IPDRIVER)s", "%(IPDATADRIVER)s", "%(IPLIVEDATADRIVER)s", \
                                 %(BUFFERS)d, %(MEMORY)d, %(PRIORITY)d, %(STACKSIZE)d, %(DEBUG)d)' % self.__dict__)
 

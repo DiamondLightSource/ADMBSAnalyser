@@ -249,7 +249,7 @@ class LabViewSimulator:
                        (clamp to MAX_NO_OF_STEPS if needed)
           numSteps  → keep startKe and stepSize fixed → update endKe
         """
-        MAX_STEPS = 8192   # LabVIEW upper limit (ADMBAnalyser.h: MAX_NO_OF_STEPS)
+        MAX_STEPS = 8192   # LabVIEW upper limit (ADMBSAnalyser.h: MAX_NO_OF_STEPS)
         changed = changed or set()
         mode = self._pval("acqMode", "Fixed")
 

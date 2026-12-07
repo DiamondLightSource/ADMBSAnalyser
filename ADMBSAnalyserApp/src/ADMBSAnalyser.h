@@ -21,7 +21,7 @@
 #define EA_MAX_STRING 8192 //4096
 #define RETURN_BUFFER 8192
 #define RETURN_BUFFER_DATA 40000000
-#define ADMB_UPDATE_RATE 0.001
+#define ADMBS_UPDATE_RATE 0.001
 
 #define DRIVER_VERSION      1
 #define DRIVER_REVISION     193
@@ -44,47 +44,47 @@
                                    // used as the initial/reset value of lastIndex in Swept mode so the
                                    // first real frame's index never accidentally matches it.
 
-#define ADMBAnalyserConnectString           "ADMBAnalyser_CONNECT"
-#define ADMBAnalyserConnectedString         "ADMBAnalyser_CONNECTED"
-#define ADMBAnalyserDataConnectedString     "ADMBAnalyserData_CONNECTED"
-#define ADMBAnalyserLiveDataConnectedString "ADMBAnalyserLiveData_CONNECTED"
-#define ADMBAnalyserLiveDataEnabledString    "ADMBAnalyser_LIVEDATA_ENABLE"
-#define ADMBAnalyserPauseAcqString          "ADMBAnalyser_PAUSE_ACQ"
-#define ADMBAnalyserTotalProgressString     "ADMBAnalyser_TOT_PROG"
-#define ADMBAnalyserPreProgressString       "ADMBAnalyser_PRE_PROG"
-#define ADMBAnalyserProgressCounterString   "ADMBAnalyser_PROG_CNTR"
-#define ADMBAnalyserProgressPctString       "ADMBAnalyser_PROG_PCT"
-#define ADMBAnalyserImageIndexString        "ADMBAnalyser_IMG_IDX"
+#define ADMBSAnalyserConnectString           "ADMBSAnalyser_CONNECT"
+#define ADMBSAnalyserConnectedString         "ADMBSAnalyser_CONNECTED"
+#define ADMBSAnalyserDataConnectedString     "ADMBSAnalyserData_CONNECTED"
+#define ADMBSAnalyserLiveDataConnectedString "ADMBSAnalyserLiveData_CONNECTED"
+#define ADMBSAnalyserLiveDataEnabledString    "ADMBSAnalyser_LIVEDATA_ENABLE"
+#define ADMBSAnalyserPauseAcqString          "ADMBSAnalyser_PAUSE_ACQ"
+#define ADMBSAnalyserTotalProgressString     "ADMBSAnalyser_TOT_PROG"
+#define ADMBSAnalyserPreProgressString       "ADMBSAnalyser_PRE_PROG"
+#define ADMBSAnalyserProgressCounterString   "ADMBSAnalyser_PROG_CNTR"
+#define ADMBSAnalyserProgressPctString       "ADMBSAnalyser_PROG_PCT"
+#define ADMBSAnalyserImageIndexString        "ADMBSAnalyser_IMG_IDX"
 
-#define ADMBAnalyserEnergyScaleString       "ADMBAnalyser_EScale"
-#define ADMBAnalyserLensScaleString         "ADMBAnalyser_LScale"
+#define ADMBSAnalyserEnergyScaleString       "ADMBSAnalyser_EScale"
+#define ADMBSAnalyserLensScaleString         "ADMBSAnalyser_LScale"
 
-#define ADMBAnalyserStepNumberString        "ADMBAnalyser_StepNumber"
-#define ADMBAnalyserScanNumberString        "ADMBAnalyser_ScanNumber"
-#define ADMBAnalyserCompletedScansString    "ADMBAnalyser_CompletedScans"
-#define ADMBAnalyserAbortAfterScanString    "ADMBAnalyser_AbortAfterScan"
+#define ADMBSAnalyserStepNumberString        "ADMBSAnalyser_StepNumber"
+#define ADMBSAnalyserScanNumberString        "ADMBSAnalyser_ScanNumber"
+#define ADMBSAnalyserCompletedScansString    "ADMBSAnalyser_CompletedScans"
+#define ADMBSAnalyserAbortAfterScanString    "ADMBSAnalyser_AbortAfterScan"
 
-#define ADMBAnalyserScanTimeString          "ADMBAnalyser_ScanTime"
-#define ADMBAnalyserLastScanTimeString      "ADMBAnalyser_LastScanTime"
-#define ADMBAnalyserAcquireTimeString       "ADMBAnalyser_TotalTime"
+#define ADMBSAnalyserScanTimeString          "ADMBSAnalyser_ScanTime"
+#define ADMBSAnalyserLastScanTimeString      "ADMBSAnalyser_LastScanTime"
+#define ADMBSAnalyserAcquireTimeString       "ADMBSAnalyser_TotalTime"
 
-#define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
-#define ADMBAnalyserAcqStartDelayString     "ADMBAnalyser_ACQ_START_DELAY"
-#define ADMBAnalyserStateString             "ADMBAnalyser_ANALYSER_STATE"
-#define ADMBAnalyserLastBufferString        "ADMBAnalyser_LAST_BUFFER"
+#define ADMBSAnalyserDetectorOffString       "ADMBSAnalyser_DETECTOR_OFF"
+#define ADMBSAnalyserAcqStartDelayString     "ADMBSAnalyser_ACQ_START_DELAY"
+#define ADMBSAnalyserStateString             "ADMBSAnalyser_ANALYSER_STATE"
+#define ADMBSAnalyserLastBufferString        "ADMBSAnalyser_LAST_BUFFER"
 // Runtime-tunable timeouts, defaulting to the same values as the
 // WRITEREAD_TIMEOUT/LABVIEW_STANDBY_TIMEOUT_MS compile-time constants they replace at their
-// one call site each (ADMBProtocolHandler.cpp::asynWriteRead(), waitForLabViewStandby()'s
+// one call site each (ADMBSProtocolHandler.cpp::asynWriteRead(), waitForLabViewStandby()'s
 // default argument), so a slow/loaded LabVIEW host can be tuned without a rebuild.
-#define ADMBAnalyserControlTimeoutString    "ADMBAnalyser_CONTROL_TIMEOUT"
-#define ADMBAnalyserStandbyTimeoutMsString   "ADMBAnalyser_STANDBY_TIMEOUT_MS"
+#define ADMBSAnalyserControlTimeoutString    "ADMBSAnalyser_CONTROL_TIMEOUT"
+#define ADMBSAnalyserStandbyTimeoutMsString   "ADMBSAnalyser_STANDBY_TIMEOUT_MS"
 // Observability PVs: cheap to expose since the underlying state already exists internally
 // (frame timestamps in dataCallback(), the stuck-sentinel watchdog in
-// handleUnchangedIndexConditions(), and firstConnect_/ADMBAnalyserParamsInstantiated_ in
+// handleUnchangedIndexConditions(), and firstConnect_/ADMBSAnalyserParamsInstantiated_ in
 // makeConnection()) -- these just surface it for the control-room operator/alerting.
-#define ADMBAnalyserLastFrameLatencyMsString "ADMBAnalyser_LAST_FRAME_LATENCY_MS"
-#define ADMBAnalyserReconnectCountString     "ADMBAnalyser_RECONNECT_COUNT"
-#define ADMBAnalyserStuckCountString         "ADMBAnalyser_STUCK_COUNT"
+#define ADMBSAnalyserLastFrameLatencyMsString "ADMBSAnalyser_LAST_FRAME_LATENCY_MS"
+#define ADMBSAnalyserReconnectCountString     "ADMBSAnalyser_RECONNECT_COUNT"
+#define ADMBSAnalyserStuckCountString         "ADMBSAnalyser_STUCK_COUNT"
 
 extern int debug_level;
 
@@ -93,7 +93,7 @@ void set_debug_level(unsigned int level);
 // When enabled, DEBUG_KV() (below) prefixes its message with a grep/ingest-friendly
 // "key=value ..." field list; has no effect on plain DEBUG() calls. Off by default so the
 // human-readable format everyone is used to doesn't change unless explicitly requested.
-// Toggle at runtime via the ADMBAnalyserSetStructuredLogging iocsh command.
+// Toggle at runtime via the ADMBSAnalyserSetStructuredLogging iocsh command.
 extern bool structured_logging_enabled;
 void set_structured_logging(bool enabled);
 
@@ -180,9 +180,9 @@ private:
 
 
 // Groups the acquisition-loop state threaded through processNewIndex() and
-// handleImageDataReading() in ADMBAcquisitionController.cpp, replacing what were previously
+// handleImageDataReading() in ADMBSAcquisitionController.cpp, replacing what were previously
 // ~10 individual reference parameters on each. receivedIndex is deliberately NOT a member
-// here: processNewIndex() receives it by value from ADMBAnalyserTask() and only its own
+// here: processNewIndex() receives it by value from ADMBSAnalyserTask() and only its own
 // local copy is passed on (by reference) to handleImageDataReading() -- folding it into this
 // shared, by-reference struct would let handleImageDataReading()'s internal correction of it
 // leak back to the caller, which is not the current behaviour.
@@ -200,20 +200,20 @@ struct AcquisitionFrameState {
 };
 
 
-class epicsShareClass ADMBAnalyser : public ADDriver {
+class epicsShareClass ADMBSAnalyser : public ADDriver {
 
 public:
-    ADMBAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort,
+    ADMBSAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort,
         int maxBuffers, size_t maxMemory, int priority, int stackSize, int debugLevel);
 
-	virtual                         ~ADMBAnalyser();
+	virtual                         ~ADMBSAnalyser();
 
     asynStatus                      readEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements, size_t *nIn);
 	asynStatus                      writeInt32(asynUser *pasynUser, epicsInt32 value);
 	asynStatus                      writeFloat64(asynUser *pasynUser, epicsFloat64 value);
     asynStatus                      writeOctet(asynUser *pasynUser, const char *value, size_t nChars, size_t *nActual);
-    void                            ADMBAnalyserTask();
-    void                            ADMBAnalyserLiveDataTask();
+    void                            ADMBSAnalyserTask();
+    void                            ADMBSAnalyserLiveDataTask();
     void                            shutdown();
     void                            setEnergyScales();
     asynStatus                      setMBSValue(int param, double value);
@@ -227,7 +227,7 @@ public:
     asynStatus                      flushData();
     asynStatus                      flushLiveData();
     asynStatus                      readStatus();
-    // timeoutMs < 0 (the default) reads ADMBAnalyserStandbyTimeoutMs_ (runtime-tunable,
+    // timeoutMs < 0 (the default) reads ADMBSAnalyserStandbyTimeoutMs_ (runtime-tunable,
     // defaults to LABVIEW_STANDBY_TIMEOUT_MS); pass an explicit value to override per-call.
     asynStatus                      waitForLabViewStandby(int timeoutMs = -1);
     asynStatus                      asynDataStatsWriteRead(int *receivedStatus, int *receivedIndex, int *receivedActScan);
@@ -255,7 +255,7 @@ private:
     // Rejects a write whose value falls outside the stored EAInt bounds for varIndex,
     // filling errorMessage for the caller to put in ADStatusMessage. Only called for
     // parameters where a LabVIEW-confirmed bound is actually known - see
-    // ADMBParameterManager.cpp::createEAParams() for the per-parameter rationale.
+    // ADMBSParameterManager.cpp::createEAParams() for the per-parameter rationale.
     bool                            checkIntRange(int varIndex, int value, std::string &errorMessage);
     template <class T1> int setEAParam(int index, T1 v)
     {
@@ -286,8 +286,8 @@ private:
     asynUser                        *portUser_;
     asynUser                        *portDataUser_;
     asynUser                        *portLiveDataUser_;
-    // Transport abstractions used by ADMBProtocolHandler.cpp.
-    // Production instances (AsynTransport) are created in ADMBConnectionManager.cpp
+    // Transport abstractions used by ADMBSProtocolHandler.cpp.
+    // Production instances (AsynTransport) are created in ADMBSConnectionManager.cpp
     // after each port is connected; tests may inject mock implementations.
     //
     // Locking rule: controlTransport_/dataTransport_/liveDataTransport_ may be replaced
@@ -331,13 +331,13 @@ private:
     bool                            firstConnect_;
     bool                            detectorIsOn_;
     // Set by shutdown() (registered as an epicsAtExit hook in the constructor) so
-    // ADMBAnalyserTask()/ADMBAnalyserLiveDataTask() can notice and return instead of
+    // ADMBSAnalyserTask()/ADMBSAnalyserLiveDataTask() can notice and return instead of
     // running until the process is killed. Best-effort: epicsAtExit hooks run just
     // before process termination, so there is no guarantee either thread is scheduled
     // again before exit() completes -- see shutdown()'s comment for what this does and
     // does not guarantee.
     volatile bool                   shutdownRequested_;
-    // Backing state for the observability PVs (ADMBAnalyserLastFrameLatencyMs_/
+    // Backing state for the observability PVs (ADMBSAnalyserLastFrameLatencyMs_/
     // ReconnectCount_/StuckCount_ below): haveLastFrameTimeStamp_ guards against computing a
     // latency from an uninitialised lastFrameTimeStamp_ on the very first frame of a run.
     epicsTimeStamp                  lastFrameTimeStamp_;
@@ -394,7 +394,7 @@ private:
     asynStatus                      getImageSize();
     asynStatus                      validateImageSize();
 
-    // Helper methods for ADMBAnalyserTask() state machine
+    // Helper methods for ADMBSAnalyserTask() state machine
     bool                            handleMultiImageSequence(int &acquire, int &imageCounter, int &numImages, int &imageMode,
                                                              int &numScans, int &previousScanNumber, int &currentScanNumber,
                                                              int &currentIndex, int &lastIndex, int &receivedIndex,
@@ -412,7 +412,7 @@ private:
                                                           int numSteps, int numScans, int totSteps, std::string &mode);
     void                            handleAcquisitionEndSequence(int &acquire);
 
-    // Methods extracted from ADMBAnalyserTask() to reduce function length
+    // Methods extracted from ADMBSAnalyserTask() to reduce function length
     void                            initAcquisitionParameters(std::string &mode, int &numSteps, int &numScans,
                                                               int &totSteps, int &currentIndex, int &lastIndex,
                                                               int &currentScanStepNumber, int imageAcqCounter,
@@ -441,43 +441,43 @@ private:
     bool                            last_scan_;
     // Set once the driver has computed and pushed the first TotSteps value for this connection;
     // guards against a later idle GET * heartbeat overwriting a total now owned by the
-    // acquisition state machine (see the totSteps case in ADMBParameterManager::updateParameters()).
+    // acquisition state machine (see the totSteps case in ADMBSParameterManager::updateParameters()).
     bool                            totStepsSeeded_;
     std::vector<char>               substract_images(const char* image1, const char* image2, int length, int dataSize);
 
 protected:
-    int ADMBAnalyserPauseAcq_;
-    int ADMBAnalyserConnect_;
-    int ADMBAnalyserConnected_;
-    int ADMBAnalyserDataConnected_;
-    int ADMBAnalyserLiveDataConnected_;
-    int ADMBAnalyserLiveDataEnabled_;
-    bool ADMBAnalyserParamsInstantiated_;
-    int ADMBAnalyserTotalProgress_;
-    int ADMBAnalyserPreProgress_;
-    int ADMBAnalyserProgressCounter_;
-    int ADMBAnalyserProgressPct_;
-    int ADMBAnalyserImageIndex_;
+    int ADMBSAnalyserPauseAcq_;
+    int ADMBSAnalyserConnect_;
+    int ADMBSAnalyserConnected_;
+    int ADMBSAnalyserDataConnected_;
+    int ADMBSAnalyserLiveDataConnected_;
+    int ADMBSAnalyserLiveDataEnabled_;
+    bool ADMBSAnalyserParamsInstantiated_;
+    int ADMBSAnalyserTotalProgress_;
+    int ADMBSAnalyserPreProgress_;
+    int ADMBSAnalyserProgressCounter_;
+    int ADMBSAnalyserProgressPct_;
+    int ADMBSAnalyserImageIndex_;
 
-    int ADMBAnalyserDetectorOff_;
-    int ADMBAnalyserState_;
-    int ADMBAnalyserLastBuffer_;
+    int ADMBSAnalyserDetectorOff_;
+    int ADMBSAnalyserState_;
+    int ADMBSAnalyserLastBuffer_;
 
-    int ADMBAnalyserEScale_;
-    int ADMBAnalyserLScale_;
-    int ADMBAnalyserStepNumber_;
-    int ADMBAnalyserScanNumber_;
-    int ADMBAnalyserCompletedScans_;
-    int ADMBAnalyserAbortAfterScan_;
-    int ADMBAnalyserAcqStartDelay_;
-    int ADMBAnalyserScanTime_;
-    int ADMBAnalyserLastScanTime_;
-    int ADMBAnalyserAcquireTime_;
-    int ADMBAnalyserControlTimeout_;
-    int ADMBAnalyserStandbyTimeoutMs_;
-    int ADMBAnalyserLastFrameLatencyMs_;
-    int ADMBAnalyserReconnectCount_;
-    int ADMBAnalyserStuckCount_;
+    int ADMBSAnalyserEScale_;
+    int ADMBSAnalyserLScale_;
+    int ADMBSAnalyserStepNumber_;
+    int ADMBSAnalyserScanNumber_;
+    int ADMBSAnalyserCompletedScans_;
+    int ADMBSAnalyserAbortAfterScan_;
+    int ADMBSAnalyserAcqStartDelay_;
+    int ADMBSAnalyserScanTime_;
+    int ADMBSAnalyserLastScanTime_;
+    int ADMBSAnalyserAcquireTime_;
+    int ADMBSAnalyserControlTimeout_;
+    int ADMBSAnalyserStandbyTimeoutMs_;
+    int ADMBSAnalyserLastFrameLatencyMs_;
+    int ADMBSAnalyserReconnectCount_;
+    int ADMBSAnalyserStuckCount_;
 
     int AcqMode;
     #define FIRST_MBS_DETECTOR_PARAM AcqMode

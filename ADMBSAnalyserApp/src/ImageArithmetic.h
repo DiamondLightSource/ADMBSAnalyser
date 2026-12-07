@@ -1,7 +1,7 @@
 // ImageArithmetic.h
 //
 // Pure image arithmetic — no EPICS/asyn/NDArray dependencies.
-// Extracted from ADMBDataProcessor::substract_images() so the arithmetic
+// Extracted from ADMBSDataProcessor::substract_images() so the arithmetic
 // can be unit-tested without linking against EPICS.
 
 #ifndef IMAGE_ARITHMETIC_H

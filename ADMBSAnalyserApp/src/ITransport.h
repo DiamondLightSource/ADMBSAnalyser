@@ -22,7 +22,7 @@
 // this status alone. Widening this enum would require updating every switch/if
 // over TransportStatus in this driver plus MockTransport in etc/tests, for a
 // benefit that is marginal while the only two real callers (FrameProtocol.cpp
-// and ADMBProtocolHandler.cpp) already treat all such errors the same way
+// and ADMBSProtocolHandler.cpp) already treat all such errors the same way
 // (flush and/or reconnect) -- left as a documented limitation rather than
 // widened speculatively.
 enum TransportStatus {

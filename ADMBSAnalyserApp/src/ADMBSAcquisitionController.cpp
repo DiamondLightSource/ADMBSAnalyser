@@ -1,12 +1,12 @@
-// ADMBAcquisitionController.cpp
+// ADMBSAcquisitionController.cpp
 //
-// Acquisition state-machine and command member functions of ADMBAnalyser,
+// Acquisition state-machine and command member functions of ADMBSAnalyser,
 // grouped in a separate translation unit for readability. The class declaration
-// remains in ADMBAnalyser.h; no new class is introduced here.
+// remains in ADMBSAnalyser.h; no new class is introduced here.
 //
 // Task entry points:
-//   ADMBAnalyserTask()          - main acquisition state-machine loop
-//   ADMBAnalyserLiveDataTask()  - live-preview data streaming loop
+//   ADMBSAnalyserTask()          - main acquisition state-machine loop
+//   ADMBSAnalyserLiveDataTask()  - live-preview data streaming loop
 //
 // Acquisition command methods:
 //   startAcquisition()          - send start command to LabVIEW
@@ -36,7 +36,7 @@
 #include <epicsTime.h>
 #include <epicsThread.h>
 #include <epicsEvent.h>
-#include "ADMBAnalyser.h"
+#include "ADMBSAnalyser.h"
 #include "AcquisitionCounters.h"
 
 // Fixed, FixedTrigd, and Dither modes share the same frame-index/scan-boundary behaviour
@@ -52,9 +52,9 @@ static bool isFixedLikeMode(const std::string &mode)
 // Acquisition command methods
 // ============================================================================
 
-asynStatus ADMBAnalyser::startAcquisition()
+asynStatus ADMBSAnalyser::startAcquisition()
 {
-    DEBUG(5, "ADMBAnalyser::startAcquisition() has been called.");
+    DEBUG(5, "ADMBSAnalyser::startAcquisition() has been called.");
 
     DEBUG(2, "Starting acquisition...");
 
@@ -87,16 +87,16 @@ asynStatus ADMBAnalyser::startAcquisition()
 
     // LabVIEW continues streaming on the live data port during an acquisition,
     // so enable the flag to reflect that live data is active.
-    setIntegerParam(ADMBAnalyserLiveDataEnabled_, 1);
+    setIntegerParam(ADMBSAnalyserLiveDataEnabled_, 1);
     callParamCallbacks();
 
     return status;
 }
 
 
-asynStatus ADMBAnalyser::stopAcquisition()
+asynStatus ADMBSAnalyser::stopAcquisition()
 {
-    DEBUG(5, "ADMBAnalyser::stopAcquisition() has been called.");
+    DEBUG(5, "ADMBSAnalyser::stopAcquisition() has been called.");
 
     DEBUG(2, "Stopping acquisition...");
 
@@ -119,9 +119,9 @@ asynStatus ADMBAnalyser::stopAcquisition()
 }
 
 
-asynStatus ADMBAnalyser::getAcquisitionStats()
+asynStatus ADMBSAnalyser::getAcquisitionStats()
 {
-    DEBUG(5, "ADMBAnalyser::getAcquisitionStats() has been called.");
+    DEBUG(5, "ADMBSAnalyser::getAcquisitionStats() has been called.");
 
     DEBUG(2, "Getting acquisition statuses...");
 
@@ -138,9 +138,9 @@ asynStatus ADMBAnalyser::getAcquisitionStats()
 }
 
 
-asynStatus ADMBAnalyser::getAcquisitionImage()
+asynStatus ADMBSAnalyser::getAcquisitionImage()
 {
-    DEBUG(5, "ADMBAnalyser::getAcquisitionImage() has been called.");
+    DEBUG(5, "ADMBSAnalyser::getAcquisitionImage() has been called.");
 
     DEBUG(3, "Getting acquisition image...");
 
@@ -157,9 +157,9 @@ asynStatus ADMBAnalyser::getAcquisitionImage()
 }
 
 
-asynStatus ADMBAnalyser::getLastBuffer()
+asynStatus ADMBSAnalyser::getLastBuffer()
 {
-    DEBUG(5, "ADMBAnalyser::getLastBuffer() has been called.");
+    DEBUG(5, "ADMBSAnalyser::getLastBuffer() has been called.");
     DEBUG(2, "Requesting last image buffer held in LabVIEW memory...");
 
     // Reject a concurrent call while this IOC is driving an acquisition.
@@ -175,8 +175,8 @@ asynStatus ADMBAnalyser::getLastBuffer()
 
     // Check if the IOC is connected to LabVIEW control and data ports before attempting to fetch the last buffer.
     int connected, dataConnected;
-    getIntegerParam(ADMBAnalyserConnected_, &connected);
-    getIntegerParam(ADMBAnalyserDataConnected_, &dataConnected);
+    getIntegerParam(ADMBSAnalyserConnected_, &connected);
+    getIntegerParam(ADMBSAnalyserDataConnected_, &dataConnected);
     if (!connected || !dataConnected) {
         DEBUG(0, "Cannot fetch last buffer: not connected to LabVIEW control/data port.");
         setStringParam(ADStatusMessage, "ERROR: Not connected to LabVIEW");
@@ -213,9 +213,9 @@ asynStatus ADMBAnalyser::getLastBuffer()
 }
 
 
-asynStatus ADMBAnalyser::detectorOff()
+asynStatus ADMBSAnalyser::detectorOff()
 {
-    DEBUG(5, "ADMBAnalyser::detectorOff() has been called.");
+    DEBUG(5, "ADMBSAnalyser::detectorOff() has been called.");
 
     DEBUG(2, "Switching detector off...");
 
@@ -241,13 +241,13 @@ asynStatus ADMBAnalyser::detectorOff()
 
 
 
-asynStatus ADMBAnalyser::startLiveData()
+asynStatus ADMBSAnalyser::startLiveData()
 {
-    DEBUG(5, "ADMBAnalyser::startLiveData() has been called.");
+    DEBUG(5, "ADMBSAnalyser::startLiveData() has been called.");
 
     // Check the current state of the Live Acquisition enabled flag
     int liveDataEnabled;
-    getIntegerParam(ADMBAnalyserLiveDataEnabled_, &liveDataEnabled);
+    getIntegerParam(ADMBSAnalyserLiveDataEnabled_, &liveDataEnabled);
     
     asynStatus status = asynSuccess;
     if (!liveDataEnabled) {
@@ -258,7 +258,7 @@ asynStatus ADMBAnalyser::startLiveData()
         DEBUG(3, "Start Live Data Command: " << cmd);
         status = asynWriteRead(cmd, EA_MAX_STRING);
         if (!status) {
-            setIntegerParam(ADMBAnalyserLiveDataEnabled_, 1);
+            setIntegerParam(ADMBSAnalyserLiveDataEnabled_, 1);
             callParamCallbacks();
         } else {
             DEBUG(0, "startLiveData: STARTLD command failed, live data NOT enabled.");
@@ -276,11 +276,11 @@ asynStatus ADMBAnalyser::startLiveData()
 // -> handles pre-images in swept mode (negative indices)
 // -> detects missing frames with recovery
 // -> manages out-of-order detection
-asynStatus ADMBAnalyser::processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
+asynStatus ADMBSAnalyser::processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
                                                     int &currentScanNumber, int &currentPreImage, int &totPreImages,
                                                     int numSteps, std::string &mode, int &acquisitionState)
 {
-    DEBUG(5, "ADMBAnalyser::processReceivedImageIndex() has been called.");
+    DEBUG(5, "ADMBSAnalyser::processReceivedImageIndex() has been called.");
 
     if (receivedIndex < currentIndex) {
         // Check if we are receiving negative frames (pre-images in swept mode)
@@ -292,7 +292,7 @@ asynStatus ADMBAnalyser::processReceivedImageIndex(int receivedIndex, int &curre
             }
             // Update the pre-image acquisition progress bar
             currentPreImage = totPreImages + receivedIndex + 1;
-            setIntegerParam(ADMBAnalyserPreProgress_, (currentPreImage * 100 / totPreImages));
+            setIntegerParam(ADMBSAnalyserPreProgress_, (currentPreImage * 100 / totPreImages));
             callParamCallbacks();
             DEBUG(2, "Swept mode, acquisition of pre-image " << currentPreImage << " completed.");
             // Do not advance the frame index; the next real frame still starts at currentIndex.
@@ -349,12 +349,12 @@ asynStatus ADMBAnalyser::processReceivedImageIndex(int receivedIndex, int &curre
 // -> re-initializes if multiple images needed
 // Returns true if the calling loop should 'continue' (restart failed — abandon
 // the current iteration), false otherwise.
-bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int &numImages, int &imageMode,
+bool ADMBSAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int &numImages, int &imageMode,
                                             int &numScans, int &previousScanNumber, int &currentScanNumber,
                                             int &currentIndex, int &lastIndex, int &receivedIndex,
                                             int &currentPreImage, int &imageAcqCounter, std::string &mode)
 {
-    DEBUG(5, "ADMBAnalyser::handleMultiImageSequence() has been called.");
+    DEBUG(5, "ADMBSAnalyser::handleMultiImageSequence() has been called.");
 
     if ((previousScanNumber == currentScanNumber) && (numScans != 0)) {
         imageCounter++;
@@ -368,7 +368,7 @@ bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int
             DEBUG(2, "Acquisition succeeded: mode=" << mode << ", " << numImages << " image(s) made of " << previousScanNumber << " scan(s) each.");
             setIntegerParam(ADAcquire, 0);
             setIntegerParam(ADStatus, ADStatusIdle);
-            setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
+            setIntegerParam(ADMBSAnalyserLiveDataEnabled_, 0);
             callParamCallbacks();
             acquire = 0;
         } else {
@@ -385,7 +385,7 @@ bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int
             if (startAcquisition()) {
                 setIntegerParam(ADAcquire, 0);
                 setIntegerParam(ADStatus, ADStatusError);
-                setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
+                setIntegerParam(ADMBSAnalyserLiveDataEnabled_, 0);
                 setStringParam(ADStatusMessage, "ERROR: Could not start acquisition again");
                 callParamCallbacks();
                 DEBUG(0, "Acquisition failed: mode=" << mode << ", could not restart for image " << imageCounter + 1 << ".");
@@ -404,9 +404,9 @@ bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int
 
 
 // Helper method: Handle errors from acquisition stats query
-asynStatus ADMBAnalyser::handleAcquisitionStatsError(int connectionStatus, const std::string &mode)
+asynStatus ADMBSAnalyser::handleAcquisitionStatsError(int connectionStatus, const std::string &mode)
 {
-    DEBUG(5, "ADMBAnalyser::handleAcquisitionStatsError() has been called.");
+    DEBUG(5, "ADMBSAnalyser::handleAcquisitionStatsError() has been called.");
 
     if (connectionStatus == asynTimeout) {
         // Data port timed out: LabVIEW has not pushed the first frame header yet.
@@ -427,9 +427,9 @@ asynStatus ADMBAnalyser::handleAcquisitionStatsError(int connectionStatus, const
 
 
 // Helper method: Read acquisition statistics from protocol
-asynStatus ADMBAnalyser::readAcquisitionStats(int &acquisitionState, int &receivedIndex, int &receivedActScan)
+asynStatus ADMBSAnalyser::readAcquisitionStats(int &acquisitionState, int &receivedIndex, int &receivedActScan)
 {
-    DEBUG(5, "ADMBAnalyser::readAcquisitionStats() has been called.");
+    DEBUG(5, "ADMBSAnalyser::readAcquisitionStats() has been called.");
 
     asynStatus status = asynDataStatsWriteRead(&acquisitionState, &receivedIndex, &receivedActScan);
     if (!status) {
@@ -443,15 +443,15 @@ asynStatus ADMBAnalyser::readAcquisitionStats(int &acquisitionState, int &receiv
 //
 // acquire and numScans are intentionally unused: this function stops acquisition directly
 // via setIntegerParam(ADAcquire, 0) rather than through the acquire reference. Confirmed
-// (by tracing the call site in ADMBAnalyserTask()) that this is not stale-reference bug:
+// (by tracing the call site in ADMBSAnalyserTask()) that this is not stale-reference bug:
 // the very next call after this one, handleAcquisitionEndSequence(acquire), immediately
 // re-reads ADAcquire via getIntegerParam() into the same local variable before using it.
-void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumber, int &/*acquire*/,
+void ADMBSAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumber, int &/*acquire*/,
                                         std::string &mode, int completedScans, int /*numScans*/)
 {
-    DEBUG(5, "ADMBAnalyser::handleAbortAfterScan() has been called.");
+    DEBUG(5, "ADMBSAnalyser::handleAbortAfterScan() has been called.");
 
-    getIntegerParam(ADMBAnalyserAbortAfterScan_, &abortAfterScan);
+    getIntegerParam(ADMBSAnalyserAbortAfterScan_, &abortAfterScan);
 
     if (abortAfterScan != 0) {
         if ((mode == "Swept") && (abortScanNumber == -1)) {
@@ -468,10 +468,10 @@ void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumbe
 
 
 // Helper method: Handle image data reading and processing
-asynStatus ADMBAnalyser::handleImageDataReading(AcquisitionFrameState &frameState, int &receivedIndex,
+asynStatus ADMBSAnalyser::handleImageDataReading(AcquisitionFrameState &frameState, int &receivedIndex,
                                                 int numSteps, int numScans, int totSteps, std::string &mode)
 {
-    DEBUG(5, "ADMBAnalyser::handleImageDataReading() has been called.");
+    DEBUG(5, "ADMBSAnalyser::handleImageDataReading() has been called.");
 
     // A1Soft resets Image32Main to 0 for the last scan in fixed mode (see dataCallback() and
     // documentation/Interface_Improvement_Suggestions.md); flag it here so dataCallback()
@@ -487,9 +487,9 @@ asynStatus ADMBAnalyser::handleImageDataReading(AcquisitionFrameState &frameStat
     // Update the measurement time progress following data reading.
     epicsTimeGetCurrent(&scanCurrent_);
     double time_diff = epicsTimeDiffInSeconds(&scanCurrent_, &acquireStart_);
-    setDoubleParam(ADMBAnalyserAcquireTime_, time_diff);
+    setDoubleParam(ADMBSAnalyserAcquireTime_, time_diff);
     time_diff = epicsTimeDiffInSeconds(&scanCurrent_, &scanStart_);
-    setDoubleParam(ADMBAnalyserScanTime_, time_diff);
+    setDoubleParam(ADMBSAnalyserScanTime_, time_diff);
 
     // If no error returned from data reading process, then update the acquisition parameters.
     if (!status) {
@@ -515,23 +515,23 @@ asynStatus ADMBAnalyser::handleImageDataReading(AcquisitionFrameState &frameStat
         // Update EPICS parameters.
         setIntegerParam(ADNumExposuresCounter, frameState.imageAcqCounter);
         if (totSteps > 0) {
-            setIntegerParam(ADMBAnalyserProgressPct_, (frameState.imageAcqCounter * 100 / totSteps));
+            setIntegerParam(ADMBSAnalyserProgressPct_, (frameState.imageAcqCounter * 100 / totSteps));
         }
-        setIntegerParam(ADMBAnalyserProgressCounter_, frameState.imageAcqCounter);
+        setIntegerParam(ADMBSAnalyserProgressCounter_, frameState.imageAcqCounter);
 
         // Check if the current scan has completed
         if (scanCompleted) {
-            setDoubleParam(ADMBAnalyserLastScanTime_, time_diff);
+            setDoubleParam(ADMBSAnalyserLastScanTime_, time_diff);
             epicsTimeGetCurrent(&scanStart_);
-            setIntegerParam(ADMBAnalyserPreProgress_, 0);
+            setIntegerParam(ADMBSAnalyserPreProgress_, 0);
             // LabVIEW automatically reapplies detector voltages after each scan
             // completes (ready for the next scan or the end of the acquisition),
             // so the detector is on again from this point.
             detectorIsOn_ = true;
         }
 
-        setIntegerParam(ADMBAnalyserStepNumber_, frameState.currentScanStepNumber);
-        setIntegerParam(ADMBAnalyserScanNumber_, frameState.currentScanNumber);
+        setIntegerParam(ADMBSAnalyserStepNumber_, frameState.currentScanStepNumber);
+        setIntegerParam(ADMBSAnalyserScanNumber_, frameState.currentScanNumber);
         return asynSuccess;
     }
     else if (status == 1) {
@@ -545,15 +545,15 @@ asynStatus ADMBAnalyser::handleImageDataReading(AcquisitionFrameState &frameStat
 
 
 // Helper method: Handle acquisition end sequence (stop and cleanup)
-void ADMBAnalyser::handleAcquisitionEndSequence(int &acquire)
+void ADMBSAnalyser::handleAcquisitionEndSequence(int &acquire)
 {
-    DEBUG(5, "ADMBAnalyser::handleAcquisitionEndSequence() has been called.");
+    DEBUG(5, "ADMBSAnalyser::handleAcquisitionEndSequence() has been called.");
 
     getIntegerParam(ADAcquire, &acquire);
     if (!acquire) {
         DEBUG(2, "Acquisition loop - stopAcquisition() called");
         stopAcquisition();
-        setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
+        setIntegerParam(ADMBSAnalyserLiveDataEnabled_, 0);
         callParamCallbacks();
         epicsEventSignal(this->stopEventId_);
     }
@@ -563,13 +563,13 @@ void ADMBAnalyser::handleAcquisitionEndSequence(int &acquire)
 // Helper method: Initialise mode-specific acquisition parameters before sending START.
 // Reads numSteps/numScans/acqMode from the EAVariable map, computes totSteps and the
 // starting index values, then pushes the initial values to all relevant EPICS params.
-void ADMBAnalyser::initAcquisitionParameters(
+void ADMBSAnalyser::initAcquisitionParameters(
         std::string &mode, int &numSteps, int &numScans, int &totSteps,
         int &currentIndex, int &lastIndex, int &currentScanStepNumber,
         int imageAcqCounter, int imageCounter, int currentScanNumber,
         int &totPreImages)
 {
-    DEBUG(5, "ADMBAnalyser::initAcquisitionParameters() has been called.");
+    DEBUG(5, "ADMBSAnalyser::initAcquisitionParameters() has been called.");
     DEBUG(2, "Initialising acquisition and progress parameters.");
 
     numSteps = getEAParam("numSteps")->getIntValue();
@@ -620,11 +620,11 @@ void ADMBAnalyser::initAcquisitionParameters(
 
     setIntegerParam(ADNumExposuresCounter, imageAcqCounter);
     setIntegerParam(ADNumImagesCounter, imageCounter);
-    setIntegerParam(ADMBAnalyserScanNumber_, currentScanNumber);
-    setIntegerParam(ADMBAnalyserProgressCounter_, 0);
-    setIntegerParam(ADMBAnalyserTotalProgress_, totSteps);
-    setDoubleParam(ADMBAnalyserAcquireTime_, 0);
-    setDoubleParam(ADMBAnalyserScanTime_, 0);
+    setIntegerParam(ADMBSAnalyserScanNumber_, currentScanNumber);
+    setIntegerParam(ADMBSAnalyserProgressCounter_, 0);
+    setIntegerParam(ADMBSAnalyserTotalProgress_, totSteps);
+    setDoubleParam(ADMBSAnalyserAcquireTime_, 0);
+    setDoubleParam(ADMBSAnalyserScanTime_, 0);
     setIntegerParam(TotSteps, totSteps);
     DEBUG(4, "Acquisition parameters: steps=" << (mode == "Swept" ? numSteps : 1)
           << ", scans=" << numScans << ", totSteps=" << totSteps);
@@ -641,13 +641,13 @@ void ADMBAnalyser::initAcquisitionParameters(
 //     (fast-completion path — intermediate frames were never observed by the driver).
 //   - Swept watchdog: LabVIEW stuck in STANDBY at the initialisation sentinel
 //     (SWEPT_INIT_SENTINEL), indicating the acquisition was aborted on the LabVIEW side.
-void ADMBAnalyser::handleUnchangedIndexConditions(
+void ADMBSAnalyser::handleUnchangedIndexConditions(
         int receivedIndex, int totSteps, int acquisitionState, int receivedActScan,
         int numScans, std::string &mode,
         int &previousScanNumber, int currentScanNumber,
         int &stuckSentinelCount, int &acquire)
 {
-    DEBUG(5, "ADMBAnalyser::handleUnchangedIndexConditions() has been called.");
+    DEBUG(5, "ADMBSAnalyser::handleUnchangedIndexConditions() has been called.");
     DEBUG(4, "Received image index is unchanged, Labview data frame hasn't updated yet.");
 
     // Terminal condition for swept mode: LabVIEW returns to STANDBY
@@ -688,7 +688,7 @@ void ADMBAnalyser::handleUnchangedIndexConditions(
         stuckSentinelCount++;
         if (stuckSentinelCount > 50) {
             stuckSentinelTriggerCount_++;
-            setIntegerParam(ADMBAnalyserStuckCount_, stuckSentinelTriggerCount_);
+            setIntegerParam(ADMBSAnalyserStuckCount_, stuckSentinelTriggerCount_);
             DEBUG(0, "Acquisition failed: mode=Swept, LabVIEW stuck in standby at sentinel index "
                   << SWEPT_INIT_SENTINEL << ". Data port may have been stale — check connectData() reconnection.");
             setIntegerParam(ADAcquire, 0);
@@ -719,12 +719,12 @@ void ADMBAnalyser::handleUnchangedIndexConditions(
 //   - Delegate index validation and pre-image handling to processReceivedImageIndex().
 //   - Trigger the data read via getAcquisitionImage() + handleImageDataReading().
 //   - Update lastIndex and emit summary diagnostics.
-bool ADMBAnalyser::processNewIndex(
+bool ADMBSAnalyser::processNewIndex(
         AcquisitionFrameState &frameState, int receivedIndex, int totSteps,
         int acquisitionState, int receivedActScan, int numScans, std::string &mode,
         int numSteps, int /*imageMode*/, int numImages)
 {
-    DEBUG(5, "ADMBAnalyser::processNewIndex() has been called.");
+    DEBUG(5, "ADMBSAnalyser::processNewIndex() has been called.");
     DEBUG(2, "Image index has been updated; index " << receivedIndex << " has been received.");
     DEBUG(3, "\treceivedIndex=" << receivedIndex << ", currentIndex=" << frameState.currentIndex << ", lastIndex=" << frameState.lastIndex);
     DEBUG(3, "Acquisition loop: activeScan=" << receivedActScan << ", imageIndex=" << receivedIndex << ", statusFlag=" << acquisitionState);
@@ -839,7 +839,7 @@ bool ADMBAnalyser::processNewIndex(
 // Task entry points
 // ============================================================================
 
-void ADMBAnalyser::ADMBAnalyserTask()
+void ADMBSAnalyser::ADMBSAnalyserTask()
 /**
  * Main acquisition state-machine loop.  Waits for a start command, initialises
  * acquisition parameters, then polls LabVIEW for new image frames until the
@@ -852,7 +852,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
  *   handleUnchangedIndexConditions() — detect terminal and watchdog conditions
  */
 {
-    DEBUG(2, "ADMBAnalyserTask running...");
+    DEBUG(2, "ADMBSAnalyserTask running...");
     epicsTimeStamp timeStamp;
     epicsTimeGetCurrent(&timeStamp);
     int status = asynSuccess;
@@ -880,7 +880,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
         status = epicsEventWaitWithTimeout(stopEventId_, 1);
     }
     if (shutdownRequested_) {
-        DEBUG(2, "ADMBAnalyserTask: shutdown requested before the initial connection completed, exiting task.");
+        DEBUG(2, "ADMBSAnalyserTask: shutdown requested before the initial connection completed, exiting task.");
         return;
     }
 
@@ -894,14 +894,14 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
     while (!shutdownRequested_) {
         getIntegerParam(ADAcquire, &acquire);
-        getIntegerParam(ADMBAnalyserPauseAcq_, &pauseAcquire);
+        getIntegerParam(ADMBSAnalyserPauseAcq_, &pauseAcquire);
 
         // -------------------------------------------------------------------
         // Idle branch: reset all state and block until a start command arrives.
         // -------------------------------------------------------------------
         if (!acquire) {
             // Reset the paused state in case the previous acquisition had been paused
-            status |= setIntegerParam(ADMBAnalyserPauseAcq_, 0);
+            status |= setIntegerParam(ADMBSAnalyserPauseAcq_, 0);
             jg->reset_image_index();
             setEAParam("actScans", 0);
             receivedActScan = 0;
@@ -917,7 +917,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
             imageCounter = 0;
             stuckSentinelCount = 0;
             last_scan_ = false;
-            setIntegerParam(ADMBAnalyserImageIndex_, 0);
+            setIntegerParam(ADMBSAnalyserImageIndex_, 0);
 
             if (!status) {
                 setStringParam(ADStatusMessage, "Waiting for the acquire command");
@@ -941,7 +941,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
                 // shutdown() signals startEventId_ to unblock this wait rather than leaving
                 // the task parked here until process exit; the driver lock is not held at
                 // this point (released by this->unlock() above), so just return directly.
-                DEBUG(2, "ADMBAnalyserTask: shutdown requested while idle, exiting task.");
+                DEBUG(2, "ADMBSAnalyserTask: shutdown requested while idle, exiting task.");
                 return;
             }
             DEBUG(2, "Start of the acquisition has been triggered...");
@@ -960,12 +960,12 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
             // Acquire the driver lock for all parameter operations and the START command.
             this->lock();
-            setIntegerParam(ADMBAnalyserProgressPct_, 0);
-            setIntegerParam(ADMBAnalyserPreProgress_, 0);
-            setIntegerParam(ADMBAnalyserStepNumber_, 0);
-            setIntegerParam(ADMBAnalyserScanNumber_, 0);
-            setIntegerParam(ADMBAnalyserCompletedScans_, 0);
-            setIntegerParam(ADMBAnalyserAbortAfterScan_, 0);
+            setIntegerParam(ADMBSAnalyserProgressPct_, 0);
+            setIntegerParam(ADMBSAnalyserPreProgress_, 0);
+            setIntegerParam(ADMBSAnalyserStepNumber_, 0);
+            setIntegerParam(ADMBSAnalyserScanNumber_, 0);
+            setIntegerParam(ADMBSAnalyserCompletedScans_, 0);
+            setIntegerParam(ADMBSAnalyserAbortAfterScan_, 0);
 
             // Initialise mode, index counters, and EPICS parameters before sending START.
             // All getEAParam() reads are in-memory (no network round-trip) so this adds
@@ -1000,9 +1000,9 @@ void ADMBAnalyser::ADMBAnalyserTask()
             DEBUG(2, "Start acquisition complete, entering data loop");
 
             // Give LabVIEW time to prime its data port before the first poll.
-            // Increase ADMBAnalyser_ACQ_START_DELAY (seconds) to test this.
+            // Increase ADMBSAnalyser_ACQ_START_DELAY (seconds) to test this.
             double acqStartDelay;
-            getDoubleParam(ADMBAnalyserAcqStartDelay_, &acqStartDelay);
+            getDoubleParam(ADMBSAnalyserAcqStartDelay_, &acqStartDelay);
             if (acqStartDelay > 0.0) {
                 DEBUG(2, "Startup delay: waiting " << acqStartDelay << " s for LabVIEW to initialise data streaming.");
                 DriverUnlockGuard unlockForSleep(this);
@@ -1022,7 +1022,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
         // Acquiring branch: poll LabVIEW for new frames and update counters.
         // -------------------------------------------------------------------
         else {
-            if (!pauseAcquire && ADMBAnalyserParamsInstantiated_) {
+            if (!pauseAcquire && ADMBSAnalyserParamsInstantiated_) {
                 // Refresh numScans from the EAVariable in case it was changed mid-acquisition.
                 // totSteps must be kept consistent so that all terminal conditions
                 // (handleUnchangedIndexConditions, processNewIndex) and the scan counter
@@ -1033,7 +1033,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
                         DEBUG(2, "numScans updated mid-acquisition: " << numScans << " -> " << newNumScans);
                         numScans = newNumScans;
                         totSteps = (mode == "Swept") ? numScans * numSteps : numScans;
-                        setIntegerParam(ADMBAnalyserTotalProgress_, totSteps);
+                        setIntegerParam(ADMBSAnalyserTotalProgress_, totSteps);
                         setIntegerParam(TotSteps, totSteps);
                     }
                 }
@@ -1081,12 +1081,12 @@ void ADMBAnalyser::ADMBAnalyserTask()
                             // Raw LabVIEW-reported index (pre-images included, before any
                             // skip/staleness validation) so users can monitor swept-mode
                             // pre-frame progress and detect LabVIEW getting stuck.
-                            setIntegerParam(ADMBAnalyserImageIndex_, receivedIndex);
+                            setIntegerParam(ADMBSAnalyserImageIndex_, receivedIndex);
 
                             if (receivedIndex != lastIndex) {
                                 // A new frame index is available — validate and process it.
                                 // frameState bundles the loop's acquisition-tracking locals (see
-                                // AcquisitionFrameState in ADMBAnalyser.h); all fields are copied
+                                // AcquisitionFrameState in ADMBSAnalyser.h); all fields are copied
                                 // back unconditionally afterward since processNewIndex() mutates
                                 // them regardless of its return value (which only controls
                                 // whether this iteration should 'continue' immediately).
@@ -1120,7 +1120,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
                             // Check for abort after scan condition
                             int completedScans;
-                            getIntegerParam(ADMBAnalyserCompletedScans_, &completedScans);
+                            getIntegerParam(ADMBSAnalyserCompletedScans_, &completedScans);
                             handleAbortAfterScan(abortAfterScan, abortScanNumber, acquire, mode, completedScans, numScans);
 
                         } else if (handleAcquisitionStatsError(status, mode) != asynSuccess) {
@@ -1134,7 +1134,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
                         setIntegerParam(ADAcquire, 0);
                         setIntegerParam(ADStatus, ADStatusError);
                         setStringParam(ADStatusMessage, "ERROR: failed stats command");
-                        setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
+                        setIntegerParam(ADMBSAnalyserLiveDataEnabled_, 0);
                     }
 
                     callParamCallbacks();
@@ -1146,23 +1146,23 @@ void ADMBAnalyser::ADMBAnalyserTask()
     // lock (acquired before the while loop and re-acquired after every blocking wait inside
     // it) -- release it before returning so the lock isn't left held forever.
     this->unlock();
-    DEBUG(2, "ADMBAnalyserTask: shutdown requested, exiting task.");
+    DEBUG(2, "ADMBSAnalyserTask: shutdown requested, exiting task.");
 }
 
 
-void ADMBAnalyser::ADMBAnalyserLiveDataTask()
+void ADMBSAnalyser::ADMBSAnalyserLiveDataTask()
 /**
  * Live-preview streaming loop: while enabled, continuously polls the live-data channel and
  * pushes frames to the live NDArray plugin, independently of the main acquisition state
- * machine in ADMBAnalyserTask().
+ * machine in ADMBSAnalyserTask().
  */
 {
-    DEBUG(2, "ADMBAnalyserLiveDataTask running...");
+    DEBUG(2, "ADMBSAnalyserLiveDataTask running...");
     int status = asynSuccess;
     int connected;
 
     while (!shutdownRequested_) {
-        getIntegerParam(ADMBAnalyserConnected_, &connected);
+        getIntegerParam(ADMBSAnalyserConnected_, &connected);
         if (connected) {
             status = asynLiveDataRead();
             if (!status) {
@@ -1174,5 +1174,5 @@ void ADMBAnalyser::ADMBAnalyserLiveDataTask()
             epicsThreadSleep(0.1);
         }
     }
-    DEBUG(2, "ADMBAnalyserLiveDataTask: shutdown requested, exiting task.");
+    DEBUG(2, "ADMBSAnalyserLiveDataTask: shutdown requested, exiting task.");
 }

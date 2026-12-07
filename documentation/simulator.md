@@ -22,7 +22,7 @@ Default control/data/live ports are 1234/1235/1236; `--json-port`,
 1 Hz and `--live-rate` to 3 Hz. Stop with Ctrl-C. The server binds to all
 interfaces; run it only on a trusted network or restrict access externally.
 Point the IOC's three `drvAsynIPPortConfigure` calls at the simulator host and
-ports, then pass the **asyn port names** to `ADMBAnalyserConfig`, as in the
+ports, then pass the **asyn port names** to `ADMBSAnalyserConfig`, as in the
 [example IOC definition](../etc/makeIocs/example.xml).
 
 ## What it implements

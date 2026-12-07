@@ -59,7 +59,7 @@ TARGETS = $(TARGET_AC) $(TARGET_EAV) $(TARGET_JG) $(TARGET_FP) $(TARGET_IA) $(TA
 
 # -----------------------------------------------------------------------
 # test_ConcurrentTransportPattern — locking-pattern stress test for the per-channel
-# transport mutexes (controlMutex_/dataMutex_/liveMutex_, see ADMBAnalyser.h).
+# transport mutexes (controlMutex_/dataMutex_/liveMutex_, see ADMBSAnalyser.h).
 # Opt-in only (`make CONCURRENCY=1 run`): unlike every other target above, this one
 # needs a real EPICS base (epicsMutex) and pulls in libCom, so it is not part of the
 # default dependency-light build.

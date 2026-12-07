@@ -8,7 +8,7 @@ open work see [development status](Development_Status.md).
 
 ```mermaid
 flowchart LR
-    PV[EPICS records] --> Driver[ADMBAnalyser : ADDriver]
+    PV[EPICS records] --> Driver[ADMBSAnalyser : ADDriver]
     Driver --> Params[Parameter manager / EAVariable]
     Driver --> Acq[Acquisition controller]
     Driver --> Conn[Connection manager]
@@ -24,19 +24,19 @@ flowchart LR
     Data --> Plugins[NDArray plugins]
 ```
 
-The subsystem `.cpp` files implement methods of **one** `ADMBAnalyser` class,
+The subsystem `.cpp` files implement methods of **one** `ADMBSAnalyser` class,
 not independent manager objects. The headers beside them are navigation aids;
 the class and shared state are declared in
-[ADMBAnalyser.h](../ADMBSAnalyserApp/src/ADMBAnalyser.h).
+[ADMBSAnalyser.h](../ADMBSAnalyserApp/src/ADMBSAnalyser.h).
 
 | Location | Responsibility |
 |---|---|
-| [ADMBAnalyser.cpp](../ADMBSAnalyserApp/src/ADMBAnalyser.cpp) | IOC configuration, construction, EPICS writes, validation and enum reads |
-| [ADMBAcquisitionController.cpp](../ADMBSAnalyserApp/src/ADMBAcquisitionController.cpp) | Acquisition and live threads, commands, index tracking and termination |
-| [ADMBConnectionManager.cpp](../ADMBSAnalyserApp/src/ADMBConnectionManager.cpp) | Three connections, heartbeat, standby polling and shutdown |
-| [ADMBParameterManager.cpp](../ADMBSAnalyserApp/src/ADMBParameterManager.cpp) | EA parameter registration, name lookup and JSON-to-EPICS import |
-| [ADMBProtocolHandler.cpp](../ADMBSAnalyserApp/src/ADMBProtocolHandler.cpp) | Control I/O, frame reads, error handling and callbacks |
-| [ADMBDataProcessor.cpp](../ADMBSAnalyserApp/src/ADMBDataProcessor.cpp) | Image conversion/callbacks, ROI sizing and axis waveforms |
+| [ADMBSAnalyser.cpp](../ADMBSAnalyserApp/src/ADMBSAnalyser.cpp) | IOC configuration, construction, EPICS writes, validation and enum reads |
+| [ADMBSAcquisitionController.cpp](../ADMBSAnalyserApp/src/ADMBSAcquisitionController.cpp) | Acquisition and live threads, commands, index tracking and termination |
+| [ADMBSConnectionManager.cpp](../ADMBSAnalyserApp/src/ADMBSConnectionManager.cpp) | Three connections, heartbeat, standby polling and shutdown |
+| [ADMBSParameterManager.cpp](../ADMBSAnalyserApp/src/ADMBSParameterManager.cpp) | EA parameter registration, name lookup and JSON-to-EPICS import |
+| [ADMBSProtocolHandler.cpp](../ADMBSAnalyserApp/src/ADMBSProtocolHandler.cpp) | Control I/O, frame reads, error handling and callbacks |
+| [ADMBSDataProcessor.cpp](../ADMBSAnalyserApp/src/ADMBSDataProcessor.cpp) | Image conversion/callbacks, ROI sizing and axis waveforms |
 | [EAVariable.cpp](../ADMBSAnalyserApp/src/EAVariable.cpp), [JsonGenerator.cpp](../ADMBSAnalyserApp/JsonGenerator/JsonGenerator.cpp) | Typed EA values and JSON serialisation/parsing using vendored RapidJSON |
 | [FrameProtocol.cpp](../ADMBSAnalyserApp/src/FrameProtocol.cpp), [ITransport.h](../ADMBSAnalyserApp/src/ITransport.h), [AsynTransport.cpp](../ADMBSAnalyserApp/src/AsynTransport.cpp) | Binary parsing and transport abstraction; `MockTransport` supports standalone tests |
 | [AcquisitionCounters.cpp](../ADMBSAnalyserApp/src/AcquisitionCounters.cpp), [ModeRestriction.h](../ADMBSAnalyserApp/src/ModeRestriction.h), [ImageArithmetic.h](../ADMBSAnalyserApp/src/ImageArithmetic.h) | Testable counter, mode-restriction and pixel arithmetic helpers |
@@ -70,7 +70,7 @@ sequenceDiagram
     participant IOC
     participant Driver
     participant Server as LabVIEW
-    IOC->>Driver: ADMBAnalyserConfig (three asyn port names)
+    IOC->>Driver: ADMBSAnalyserConfig (three asyn port names)
     Driver->>Server: connect control, data, live
     Note over Driver: Control connect waits 1 s
     Driver->>Server: GET *
@@ -271,7 +271,7 @@ The live thread uses the live transport mutex for reads and the driver lock
 for parameter access/callback preparation. Each transport pointer is protected
 by its channel mutex across I/O and replacement. When releasing the driver
 lock around data I/O, release the channel mutex **before** reacquiring the
-driver lock; see the invariant in `ADMBAnalyser.h`. Control commands and the
+driver lock; see the invariant in `ADMBSAnalyser.h`. Control commands and the
 shared `JsonGenerator` have additional concurrency limitations: a channel
 mutex does not by itself serialize command construction with response parsing.
 Do not assume the generator is independently thread-safe.
@@ -296,7 +296,7 @@ triggers. These are diagnostics, not proofs of data integrity.
 
 ## Logging
 
-`ADMBAnalyserConfig` sets a cumulative debug level from 0 to 5; level 2 is
+`ADMBSAnalyserConfig` sets a cumulative debug level from 0 to 5; level 2 is
 the recommended production starting point. Higher levels can generate
 substantial output and level 3 includes JSON command/reply contents.
 
@@ -309,5 +309,5 @@ substantial output and level 3 includes JSON command/reply contents.
 | 4 | High-frequency polling and array counters |
 | 5 | Function and iteration traces |
 
-`ADMBAnalyserSetStructuredLogging(1)` enables key-value fields on the
+`ADMBSAnalyserSetStructuredLogging(1)` enables key-value fields on the
 instrumented messages; it does not convert every message to structured form.

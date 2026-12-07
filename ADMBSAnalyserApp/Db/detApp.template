@@ -134,7 +134,7 @@ record(bo, "$(P)$(R)PAUSE")
 {
   field(DESC, "Pause an acquisition")
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_PAUSE_ACQ")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_PAUSE_ACQ")
   field(VAL,  "0")
   field(ZNAM, "RUN")
   field(ONAM, "PAUSE")
@@ -144,7 +144,7 @@ record(bi, "$(P)$(R)PAUSE_RBV")
 {
   field(DESC, "Current paused status")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PAUSE_ACQ")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_PAUSE_ACQ")
   field(SCAN, "I/O Intr")
   field(ZNAM, "RUN")
   field(ONAM, "PAUSED")
@@ -155,7 +155,7 @@ record(bo, "$(P)$(R)LiveDataEnable")
 {
   field(DESC, "Enable live data thread")
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_LIVEDATA_ENABLE")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_LIVEDATA_ENABLE")
   field(VAL,  "1")
   field(ZNAM, "Disabled")
   field(ONAM, "Enabled")
@@ -165,7 +165,7 @@ record(bi, "$(P)$(R)LiveDataEnable_RBV")
 {
   field(DESC, "Live data thread enable status")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_LIVEDATA_ENABLE")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_LIVEDATA_ENABLE")
   field(SCAN, "I/O Intr")
   field(ZNAM, "Disabled")
   field(ONAM, "Enabled")
@@ -185,7 +185,7 @@ record(longout, "$(P)$(R)CONNECT")
 {
   field(DESC, "Force a connection")
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_CONNECT")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_CONNECT")
   field(VAL,  "0")
 }
 
@@ -194,19 +194,19 @@ record(bi, "$(P)$(R)CONNECTED_RBV")
 {
   field(DESC, "Current connected status")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_CONNECTED")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_CONNECTED")
   field(SCAN, "I/O Intr")
   field(ZNAM, "Not Connected")
   field(ONAM, "Connected")
 }
 
-# Runtime-tunable timeouts (see ADMBAnalyser.h for the compile-time
+# Runtime-tunable timeouts (see ADMBSAnalyser.h for the compile-time
 # defaults these seed from at IOC startup).
 record(ao, "$(P)$(R)ControlTimeout")
 {
   field(DESC, "Control-channel write/read timeout")
   field(DTYP, "asynFloat64")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_CONTROL_TIMEOUT")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_CONTROL_TIMEOUT")
   field(PREC, "1")
   field(EGU,  "s")
   field(VAL,  "24.0")
@@ -216,7 +216,7 @@ record(ai, "$(P)$(R)ControlTimeout_RBV")
 {
   field(DESC, "Control-channel write/read timeout")
   field(DTYP, "asynFloat64")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_CONTROL_TIMEOUT")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_CONTROL_TIMEOUT")
   field(SCAN, "I/O Intr")
   field(PREC, "1")
   field(EGU,  "s")
@@ -226,7 +226,7 @@ record(longout, "$(P)$(R)StandbyTimeout")
 {
   field(DESC, "Max wait for LabVIEW STANDBY before a SET")
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_STANDBY_TIMEOUT_MS")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_STANDBY_TIMEOUT_MS")
   field(EGU,  "ms")
   field(VAL,  "5000")
 }
@@ -235,18 +235,18 @@ record(longin, "$(P)$(R)StandbyTimeout_RBV")
 {
   field(DESC, "Max wait for LabVIEW STANDBY before a SET")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_STANDBY_TIMEOUT_MS")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_STANDBY_TIMEOUT_MS")
   field(SCAN, "I/O Intr")
   field(EGU,  "ms")
 }
 
 # Observability: cheap to expose since the underlying state already exists internally
-# (see ADMBAnalyser.h next to reconnectCount_/stuckSentinelTriggerCount_/lastFrameTimeStamp_).
+# (see ADMBSAnalyser.h next to reconnectCount_/stuckSentinelTriggerCount_/lastFrameTimeStamp_).
 record(longin, "$(P)$(R)LastFrameLatency_RBV")
 {
   field(DESC, "ms since the previous acquired frame")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_LAST_FRAME_LATENCY_MS")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_LAST_FRAME_LATENCY_MS")
   field(SCAN, "I/O Intr")
   field(EGU,  "ms")
 }
@@ -255,7 +255,7 @@ record(longin, "$(P)$(R)ReconnectCount_RBV")
 {
   field(DESC, "Count of reconnects since IOC boot")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_RECONNECT_COUNT")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_RECONNECT_COUNT")
   field(SCAN, "I/O Intr")
 }
 
@@ -263,7 +263,7 @@ record(longin, "$(P)$(R)StuckCount_RBV")
 {
   field(DESC, "Count of stuck-sentinel watchdog triggers")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_STUCK_COUNT")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_STUCK_COUNT")
   field(SCAN, "I/O Intr")
 }
 
@@ -455,7 +455,7 @@ record(longin, "$(P)$(R)TotSteps_RBV")
 {
   field(DESC, "TotSteps")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_TOT_PROG")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_TOT_PROG")
   field(SCAN, "I/O Intr")
 }
 
@@ -463,7 +463,7 @@ record(longout, "$(P)$(R)TotSteps")
 {
   field(DESC, "TotSteps")
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_TOT_PROG")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_TOT_PROG")
 }
 
 record(ai, "$(P)$(R)DeflX_RBV") 
@@ -745,7 +745,7 @@ record(longin, "$(P)$(R)PreProgress_RBV")
 {
   field(DESC, "Swept mode pre-progress")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PRE_PROG")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_PRE_PROG")
   field(SCAN, "I/O Intr")
 }
 
@@ -753,7 +753,7 @@ record(longin, "$(P)$(R)ProgressCounter_RBV")
 {
   field(DESC, "Progress counter")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PROG_CNTR")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_PROG_CNTR")
   field(SCAN, "I/O Intr")
 }
 
@@ -761,7 +761,7 @@ record(longin, "$(P)$(R)ProgressPct_RBV")
 {
   field(DESC, "Progress counter")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_PROG_PCT")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_PROG_PCT")
   field(SCAN, "I/O Intr")
 }
 
@@ -769,7 +769,7 @@ record(longin, "$(P)$(R)ImageIndex_RBV")
 {
   field(DESC, "Raw Labview image index")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_IMG_IDX")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_IMG_IDX")
   field(SCAN, "I/O Intr")
 }
 
@@ -777,7 +777,7 @@ record(waveform, "$(P)$(R)EScale_RBV")
 {
   field(DESC, "Energy Scale")
   field(DTYP, "asynFloat64ArrayIn")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_EScale")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_EScale")
   field(SCAN, "I/O Intr")
   field(FTVL, "DOUBLE")
   field(NELM, "100000")
@@ -814,7 +814,7 @@ record(waveform, "$(P)$(R)LensScale_RBV")
 {
   field(DESC, "Energy Scale")
   field(DTYP, "asynFloat64ArrayIn")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_LScale")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_LScale")
   field(SCAN, "I/O Intr")
   field(FTVL, "DOUBLE")
   field(NELM, "2000")
@@ -918,7 +918,7 @@ record(mbbi, "$(P)$(R)AnalyserState_RBV")
 {
   field(DESC, "LabVIEW analyser state")
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ANALYSER_STATE")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_ANALYSER_STATE")
   field(SCAN, "I/O Intr")
   field(ZRVL, "0")
   field(ZRST, "Standby")
@@ -939,21 +939,21 @@ record(stringin, "$(P)$(R)Connection_RBV")
 record(longin, "$(P)$(R)CurrentStepNumber_RBV") 
 {
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_StepNumber")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_StepNumber")
   field(SCAN, "I/O Intr")
 }
 
 record(longin, "$(P)$(R)CurrentScanNumber_RBV") 
 {
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ScanNumber")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_ScanNumber")
   field(SCAN, "I/O Intr")
 }
 
 record(longin, "$(P)$(R)CompletedScans_RBV") 
 {
   field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_CompletedScans")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_CompletedScans")
   field(SCAN, "I/O Intr")
 }
 
@@ -961,7 +961,7 @@ record(bo, "$(P)$(R)DetectorOff")
 {
   field(DESC, "Send the detector off command")
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_DETECTOR_OFF")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_DETECTOR_OFF")
   field(ZNAM, "Off")
   field(ONAM, "Off")
   field(VAL,  "0")
@@ -973,7 +973,7 @@ record(bo, "$(P)$(R)LastBuffer")
 {
   field(DESC, "Fetch last image held in LabVIEW")
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_LAST_BUFFER")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_LAST_BUFFER")
   field(ZNAM, "Fetch")
   field(ONAM, "Fetch")
   field(VAL,  "0")
@@ -983,7 +983,7 @@ record(ai, "$(P)$(R)ScanTime_RBV")
 {
   field(DESC, "ScanTime")
   field(DTYP, "asynFloat64")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ScanTime")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_ScanTime")
   field(SCAN, "I/O Intr")
   field(PREC, "1")
 }
@@ -992,7 +992,7 @@ record(ai, "$(P)$(R)LastScanTime_RBV")
 {
   field(DESC, "LastScanTime")
   field(DTYP, "asynFloat64")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_LastScanTime")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_LastScanTime")
   field(SCAN, "I/O Intr")
   field(PREC, "1")
 }
@@ -1001,7 +1001,7 @@ record(ai, "$(P)$(R)TotalTime_RBV")
 {
   field(DESC, "AcquireTime")
   field(DTYP, "asynFloat64")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_TotalTime")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_TotalTime")
   field(SCAN, "I/O Intr")
   field(PREC, "1")
 }
@@ -1010,7 +1010,7 @@ record(ai, "$(P)$(R)TotalTime_RBV")
 record(longout, "$(P)$(R)AbortAfterScan")
 {
   field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_AbortAfterScan")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_AbortAfterScan")
   field(VAL,  "0")
 }
 
@@ -1020,7 +1020,7 @@ record(ao, "$(P)$(R)AcqStartDelay")
 {
   field(DESC, "Acq startup delay (s)")
   field(DTYP, "asynFloat64")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_ACQ_START_DELAY")
+  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_ACQ_START_DELAY")
   field(VAL,  "0.0")
   field(PREC, "2")
   field(EGU,  "s")
@@ -1030,7 +1030,7 @@ record(ai, "$(P)$(R)AcqStartDelay_RBV")
 {
   field(DESC, "Acq startup delay (s)")
   field(DTYP, "asynFloat64")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ACQ_START_DELAY")
+  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_ACQ_START_DELAY")
   field(SCAN, "I/O Intr")
   field(PREC, "2")
   field(EGU,  "s")

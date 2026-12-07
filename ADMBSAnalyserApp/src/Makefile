@@ -25,26 +25,27 @@ LIBRARY_IOC = ADMBSAnalyser
 DBD += ADMBSAnalyser.dbd
 
 #############
-ADMBSAnalyser_SRCS     += ADMBAnalyser.cpp
-ADMBSAnalyser_INC      += ADMBAnalyser.h
+ADMBSAnalyser_SRCS     += ADMBSAnalyser.cpp
+ADMBSAnalyser_INC      += ADMBSAnalyser.h
+ADMBSAnalyser_INC      += ModeRestriction.h
 
 ADMBSAnalyser_SRCS     += EAVariable.cpp
 ADMBSAnalyser_INC      += EAVariable.h
 
-ADMBSAnalyser_SRCS     += ADMBProtocolHandler.cpp
-ADMBSAnalyser_INC      += ADMBProtocolHandler.h
+ADMBSAnalyser_SRCS     += ADMBSProtocolHandler.cpp
+ADMBSAnalyser_INC      += ADMBSProtocolHandler.h
 
-ADMBSAnalyser_SRCS     += ADMBDataProcessor.cpp
-ADMBSAnalyser_INC      += ADMBDataProcessor.h
+ADMBSAnalyser_SRCS     += ADMBSDataProcessor.cpp
+ADMBSAnalyser_INC      += ADMBSDataProcessor.h
 
-ADMBSAnalyser_SRCS     += ADMBParameterManager.cpp
-ADMBSAnalyser_INC      += ADMBParameterManager.h
+ADMBSAnalyser_SRCS     += ADMBSParameterManager.cpp
+ADMBSAnalyser_INC      += ADMBSParameterManager.h
 
-ADMBSAnalyser_SRCS     += ADMBConnectionManager.cpp
-ADMBSAnalyser_INC      += ADMBConnectionManager.h
+ADMBSAnalyser_SRCS     += ADMBSConnectionManager.cpp
+ADMBSAnalyser_INC      += ADMBSConnectionManager.h
 
-ADMBSAnalyser_SRCS     += ADMBAcquisitionController.cpp
-ADMBSAnalyser_INC      += ADMBAcquisitionController.h
+ADMBSAnalyser_SRCS     += ADMBSAcquisitionController.cpp
+ADMBSAnalyser_INC      += ADMBSAcquisitionController.h
 
 ADMBSAnalyser_SRCS     += AcquisitionCounters.cpp
 ADMBSAnalyser_INC      += AcquisitionCounters.h

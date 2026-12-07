@@ -1,8 +1,8 @@
-// ADMBParameterManager.cpp
+// ADMBSParameterManager.cpp
 //
-// Parameter management member functions of ADMBAnalyser, grouped in a
+// Parameter management member functions of ADMBSAnalyser, grouped in a
 // separate translation unit for readability. The class declaration remains in
-// ADMBAnalyser.h; no new class is introduced here.
+// ADMBSAnalyser.h; no new class is introduced here.
 //
 // Methods contained:
 //   updateParameters()  - sync JSON response values back to EPICS parameters
@@ -14,25 +14,25 @@
 //   printParams()       - debug: print all parameter names and values
 //   pushParam()         - push a single parameter to the device via JSON
 //
-// Note: setEAParam() template implementations remain in ADMBAnalyser.cpp
+// Note: setEAParam() template implementations remain in ADMBSAnalyser.cpp
 //       because template definitions must be visible wherever they are
-//       instantiated (ADMBAnalyser.cpp, ADMBDataProcessor.cpp).
+//       instantiated (ADMBSAnalyser.cpp, ADMBSDataProcessor.cpp).
 
 #include <iostream>
 #include <algorithm>
 #include <sstream>
 #include <string>
 #include <epicsString.h>
-#include "ADMBAnalyser.h"
+#include "ADMBSAnalyser.h"
 
-asynStatus ADMBAnalyser::updateParameters()
+asynStatus ADMBSAnalyser::updateParameters()
 /**
  * Sync the latest parameter values from the JSON response back to the EPICS
  * parameters. Called after every JSON command to ensure EPICS parameters are
  * up to date.
  */
 {
-    DEBUG(5, "ADMBAnalyser::updateParameters() has been called.");
+    DEBUG(5, "ADMBSAnalyser::updateParameters() has been called.");
 
     asynStatus status = asynSuccess;
     bool updateImageSize = false;
@@ -124,7 +124,7 @@ asynStatus ADMBAnalyser::updateParameters()
                     // afterwards the driver's own computed total (initAcquisitionParameters()) is
                     // authoritative and must not be clobbered by a later idle-time getAll().
                     if (!totStepsSeeded_) {
-                        setIntegerParam(ADMBAnalyserTotalProgress_, newParam->getIntValue());
+                        setIntegerParam(ADMBSAnalyserTotalProgress_, newParam->getIntValue());
                     }
                 }
                 break;
@@ -155,7 +155,7 @@ asynStatus ADMBAnalyser::updateParameters()
                     if      (sv == "STANDBY") acqState = 0;
                     else if (sv == "RUNNING") acqState = 1;
                     else if (sv == "MOVING")  acqState = 2;
-                    setIntegerParam(ADMBAnalyserState_, acqState);
+                    setIntegerParam(ADMBSAnalyserState_, acqState);
                     DEBUG(3, "AnalyserState updated from JSON state '" << sv << "' -> " << acqState);
                 }
                 // When a list parameter changes, refresh enum choices for the corresponding mbbo/mbbi parameter
@@ -227,13 +227,13 @@ asynStatus ADMBAnalyser::updateParameters()
     return status;
 }
 
-int ADMBAnalyser::getParamIndex(std::string paramName)
+int ADMBSAnalyser::getParamIndex(std::string paramName)
 /**
  * Look up the parameter index associated with a given parameter name.
  * Returns -1 if the parameter name is not found.
  */
 {
-    DEBUG(6, "ADMBAnalyser::getParamIndex(std::string) has been called.");
+    DEBUG(5, "ADMBSAnalyser::getParamIndex(std::string) has been called.");
 
     DEBUG(6, "Getting index associated with parameter '" << paramName << "'");
     auto it = paramNameMap.find(paramName);
@@ -245,12 +245,12 @@ int ADMBAnalyser::getParamIndex(std::string paramName)
     return -1;
 }
 
-void ADMBAnalyser::createEAParams()
+void ADMBSAnalyser::createEAParams()
 /**
  * Initialise all EA parameters and register them in the parameter map. Called from the constructor.
  */
 {
-    DEBUG(5, "ADMBAnalyser::createEAParams() has been called.");
+    DEBUG(5, "ADMBSAnalyser::createEAParams() has been called.");
 
     DEBUG(1, "Creating MBS EA parameters...");
 
@@ -328,14 +328,14 @@ void ADMBAnalyser::createEAParams()
     createEAParam(OverRArr, std::unique_ptr<EAVariable>(new EAString("OverRArr", "")));
 }
 
-void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v)
+void ADMBSAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v)
 /**
  * Create a single EA parameter and register it with the driver.
  * The parameter is created with asyn types according to the EAVariable type,
  * and stored in the paramMap for later retrieval.
  */
 {
-    DEBUG(5, "ADMBAnalyser::createEAParam(int, unique_ptr<EAVariable>) has been called.");
+    DEBUG(5, "ADMBSAnalyser::createEAParam(int, unique_ptr<EAVariable>) has been called.");
 
     DEBUG(2, "Create EAParam: " << v->name << ", EAValuetype=" << v->getType());
     std::string name = v->name;
@@ -363,14 +363,14 @@ void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v)
     callParamCallbacks();
 }
 
-void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v, asynParamType forceType)
+void ADMBSAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v, asynParamType forceType)
 /**
  * Create a single EA parameter with an explicitly specified asyn parameter type.
  * Use this when the EAVariable storage type differs from the asyn interface type
  * (e.g. EAString backed by asynParamInt32 for mbbo/mbbi records).
  */
 {
-    DEBUG(5, "ADMBAnalyser::createEAParam(int, unique_ptr<EAVariable>, asynParamType) has been called.");
+    DEBUG(5, "ADMBSAnalyser::createEAParam(int, unique_ptr<EAVariable>, asynParamType) has been called.");
 
     DEBUG(2, "Create EAParam: " << v->name << ", forced asynParamType=" << forceType);
     std::string name = v->name;
@@ -382,7 +382,7 @@ void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v, asyn
     callParamCallbacks();
 }
 
-EAVariable *ADMBAnalyser::getEAParam(std::string name)
+EAVariable *ADMBSAnalyser::getEAParam(std::string name)
 /**
  * Retrieve a parameter by name.
  * Returns nullptr if the parameter is not found.
@@ -391,7 +391,7 @@ EAVariable *ADMBAnalyser::getEAParam(std::string name)
     return paramMap[getParamIndex(name)].get();
 }
 
-EAVariable *ADMBAnalyser::getEAParam(int index)
+EAVariable *ADMBSAnalyser::getEAParam(int index)
 /**
  * Retrieve a parameter by index.
  * Returns nullptr if the parameter is not found.
@@ -400,13 +400,13 @@ EAVariable *ADMBAnalyser::getEAParam(int index)
     return paramMap[index].get();
 }
 
-void ADMBAnalyser::pushParams()
+void ADMBSAnalyser::pushParams()
 /**
  * Send the full EA parameters list to the json generator
  * (map including parameter name and indicating if string/number).
  */
 {
-    DEBUG(5, "ADMBAnalyser::pushParams() has been called.");
+    DEBUG(5, "ADMBSAnalyser::pushParams() has been called.");
 
     jg->flushStringList();
     for (auto it = paramMap.begin(); it != paramMap.end(); ++it)
@@ -422,12 +422,12 @@ void ADMBAnalyser::pushParams()
     DEBUG(2, "Pushed parameters to json generator");
 }
 
-void ADMBAnalyser::printParams()
+void ADMBSAnalyser::printParams()
 /**
  * Print a list of all MBS-specific parameter names and their current values.
  */
 {
-    DEBUG(5, "ADMBAnalyser::printParams() has been called.");
+    DEBUG(5, "ADMBSAnalyser::printParams() has been called.");
 
     DEBUG(0, "Current EA Parameters:");
     DEBUG(0, "Qty: " << paramMap.size());
@@ -438,12 +438,12 @@ void ADMBAnalyser::printParams()
     }
 }
 
-asynStatus ADMBAnalyser::pushParam(EAVariable *ea)
+asynStatus ADMBSAnalyser::pushParam(EAVariable *ea)
 /**
  * Send a single parameter to the device via JSON.
  */
 {
-    DEBUG(5, "ADMBAnalyser::pushParam() has been called.");
+    DEBUG(5, "ADMBSAnalyser::pushParam() has been called.");
 
     DEBUG(2, "Pushing EA Parameter...");
 

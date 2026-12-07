@@ -1,8 +1,8 @@
-#ifndef ADMB_PROTOCOL_HANDLER_H
-#define ADMB_PROTOCOL_HANDLER_H
+#ifndef ADMBS_PROTOCOL_HANDLER_H
+#define ADMBS_PROTOCOL_HANDLER_H
 
-// This file (together with ADMBProtocolHandler.cpp) groups the protocol and
-// communication member functions of ADMBAnalyser into a dedicated translation
+// This file (together with ADMBSProtocolHandler.cpp) groups the protocol and
+// communication member functions of ADMBSAnalyser into a dedicated translation
 // unit:
 //
 //   asynPortConnect()        - connect to an asyn port
@@ -16,6 +16,6 @@
 //   asynDataWriteRead()      - read a full image frame from the data port
 //   asynLiveDataRead()       - read a live-preview frame from the live port
 //
-// ADMBAnalyser.h is included in the .cpp; no additional header is needed here.
+// ADMBSAnalyser.h is included in the .cpp; no additional header is needed here.
 
-#endif // ADMB_PROTOCOL_HANDLER_H
+#endif // ADMBS_PROTOCOL_HANDLER_H

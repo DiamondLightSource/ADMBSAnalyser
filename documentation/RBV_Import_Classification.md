@@ -7,11 +7,11 @@ the alias side effects listed below.
 
 Source records: `ADMBSAnalyserApp/Db/ADMBSAnalyser_detail.template` and
 `ADMBSAnalyserApp/Db/detApp.template`.
-Update logic: `ADMBSAnalyserApp/src/ADMBParameterManager.cpp` (`updateParameters()`),
-`ADMBSAnalyserApp/src/ADMBAcquisitionController.cpp`,
-`ADMBSAnalyserApp/src/ADMBConnectionManager.cpp`,
-`ADMBSAnalyserApp/src/ADMBDataProcessor.cpp`,
-`ADMBSAnalyserApp/src/ADMBProtocolHandler.cpp`.
+Update logic: `ADMBSAnalyserApp/src/ADMBSParameterManager.cpp` (`updateParameters()`),
+`ADMBSAnalyserApp/src/ADMBSAcquisitionController.cpp`,
+`ADMBSAnalyserApp/src/ADMBSConnectionManager.cpp`,
+`ADMBSAnalyserApp/src/ADMBSDataProcessor.cpp`,
+`ADMBSAnalyserApp/src/ADMBSProtocolHandler.cpp`.
 
 ## Classification key
 
@@ -56,31 +56,31 @@ Update logic: `ADMBSAnalyserApp/src/ADMBParameterManager.cpp` (`updateParameters
 | SizeX_RBV / SizeY_RBV | ADSizeX / ADSizeY | Aliased | `getImageSize()`, from EA `startX`/`endX`/`startY`/`endY` |
 | MaxSizeX_RBV / MaxSizeY_RBV | ADMaxSizeX / ADMaxSizeY | Aliased | `getImageSize()` |
 | ArraySizeX_RBV / ArraySizeY_RBV / ArraySize_RBV | NDArraySizeX/Y, NDArraySize | Aliased | `getImageSize()` |
-| TotSteps_RBV | ADMBAnalyser_TOT_PROG | Aliased (see note) | `updateParameters()`, from EA `totSteps` (fixed); overwritten by acquisition |
-| CONNECTED_RBV | ADMBAnalyser_CONNECTED | Acquisition/status-derived | `ADMBConnectionManager.cpp` |
-| AnalyserState_RBV | ADMBAnalyser_ANALYSER_STATE | Acquisition/status-derived (dual-source) | `updateParameters()` (idle JSON state) and `ADMBProtocolHandler.cpp` (data-port header) |
-| CompletedScans_RBV | ADMBAnalyser_CompletedScans | Acquisition/status-derived | `ADMBProtocolHandler.cpp` |
-| ScanTime_RBV | ADMBAnalyser_ScanTime | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| LastScanTime_RBV | ADMBAnalyser_LastScanTime | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| TotalTime_RBV | ADMBAnalyser_TotalTime | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| ImageIndex_RBV | ADMBAnalyser_IMG_IDX | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| ProgressCounter_RBV | ADMBAnalyser_PROG_CNTR | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| ProgressPct_RBV | ADMBAnalyser_PROG_PCT | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| PreProgress_RBV | ADMBAnalyser_PRE_PROG | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| NumExposuresCounter_RBV | ADNumExposuresCounter | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| NumImagesCounter_RBV | ADNumImagesCounter | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| LiveDataEnable_RBV | ADMBAnalyser_LIVEDATA_ENABLE | Acquisition/status-derived | `ADMBAcquisitionController.cpp` |
-| EScale_RBV / LensScale_RBV | ADMBAnalyser_EScale / ADMBAnalyser_LScale | Acquisition/status-derived | `setEnergyScales()` (`ADMBDataProcessor.cpp`), called at acquisition setup and on some energy writes |
-| LastFrameLatency_RBV | ADMBAnalyser_LAST_FRAME_LATENCY_MS | Acquisition/status-derived | `dataCallback()` |
-| ReconnectCount_RBV | ADMBAnalyser_RECONNECT_COUNT | Acquisition/status-derived | `makeConnection()` after parameter initialisation |
-| StuckCount_RBV | ADMBAnalyser_STUCK_COUNT | Acquisition/status-derived | Swept sentinel watchdog |
+| TotSteps_RBV | ADMBSAnalyser_TOT_PROG | Aliased (see note) | `updateParameters()`, from EA `totSteps` (fixed); overwritten by acquisition |
+| CONNECTED_RBV | ADMBSAnalyser_CONNECTED | Acquisition/status-derived | `ADMBSConnectionManager.cpp` |
+| AnalyserState_RBV | ADMBSAnalyser_ANALYSER_STATE | Acquisition/status-derived (dual-source) | `updateParameters()` (idle JSON state) and `ADMBSProtocolHandler.cpp` (data-port header) |
+| CompletedScans_RBV | ADMBSAnalyser_CompletedScans | Acquisition/status-derived | `ADMBSProtocolHandler.cpp` |
+| ScanTime_RBV | ADMBSAnalyser_ScanTime | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| LastScanTime_RBV | ADMBSAnalyser_LastScanTime | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| TotalTime_RBV | ADMBSAnalyser_TotalTime | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| ImageIndex_RBV | ADMBSAnalyser_IMG_IDX | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| ProgressCounter_RBV | ADMBSAnalyser_PROG_CNTR | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| ProgressPct_RBV | ADMBSAnalyser_PROG_PCT | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| PreProgress_RBV | ADMBSAnalyser_PRE_PROG | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| NumExposuresCounter_RBV | ADNumExposuresCounter | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| NumImagesCounter_RBV | ADNumImagesCounter | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| LiveDataEnable_RBV | ADMBSAnalyser_LIVEDATA_ENABLE | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| EScale_RBV / LensScale_RBV | ADMBSAnalyser_EScale / ADMBSAnalyser_LScale | Acquisition/status-derived | `setEnergyScales()` (`ADMBSDataProcessor.cpp`), called at acquisition setup and on some energy writes |
+| LastFrameLatency_RBV | ADMBSAnalyser_LAST_FRAME_LATENCY_MS | Acquisition/status-derived | `dataCallback()` |
+| ReconnectCount_RBV | ADMBSAnalyser_RECONNECT_COUNT | Acquisition/status-derived | `makeConnection()` after parameter initialisation |
+| StuckCount_RBV | ADMBSAnalyser_STUCK_COUNT | Acquisition/status-derived | Swept sentinel watchdog |
 
 ## Special cases
 
 - **NumExposures_RBV** — `NumExposures` has `PINI=NO` in `detApp.template` so
   the IOC does not overwrite the LabVIEW value at boot. Import mirrors
   `numScans` when a change is detected.
-- **TotSteps_RBV** — bound to `ADMBAnalyser_TOT_PROG`, not the EA `totSteps`
+- **TotSteps_RBV** — bound to `ADMBSAnalyser_TOT_PROG`, not the EA `totSteps`
   parameter directly. A changed imported `totSteps` seeds it before the first
   acquisition, but
   `initAcquisitionParameters()` recomputes and overwrites it

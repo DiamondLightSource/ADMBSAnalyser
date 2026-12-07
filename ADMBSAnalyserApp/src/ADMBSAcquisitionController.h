@@ -1,12 +1,12 @@
-// ADMBAcquisitionController.h
+// ADMBSAcquisitionController.h
 //
-// Sentinel header for ADMBAcquisitionController.cpp.
-// No new class is declared here; all methods below are members of ADMBAnalyser
-// (declared in ADMBAnalyser.h) and are defined in ADMBAcquisitionController.cpp.
+// Sentinel header for ADMBSAcquisitionController.cpp.
+// No new class is declared here; all methods below are members of ADMBSAnalyser
+// (declared in ADMBSAnalyser.h) and are defined in ADMBSAcquisitionController.cpp.
 //
 // Task entry points:
-//   ADMBAnalyserTask()          - main acquisition state-machine loop
-//   ADMBAnalyserLiveDataTask()  - live-preview data streaming loop
+//   ADMBSAnalyserTask()          - main acquisition state-machine loop
+//   ADMBSAnalyserLiveDataTask()  - live-preview data streaming loop
 //
 // Acquisition command methods:
 //   startAcquisition()          - send start command to LabVIEW

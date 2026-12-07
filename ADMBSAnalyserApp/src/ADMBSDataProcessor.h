@@ -1,8 +1,8 @@
-#ifndef ADMB_DATA_PROCESSOR_H
-#define ADMB_DATA_PROCESSOR_H
+#ifndef ADMBS_DATA_PROCESSOR_H
+#define ADMBS_DATA_PROCESSOR_H
 
-// This file (together with ADMBDataProcessor.cpp) groups the data-processing
-// member functions of ADMBAnalyser into a dedicated translation unit:
+// This file (together with ADMBSDataProcessor.cpp) groups the data-processing
+// member functions of ADMBSAnalyser into a dedicated translation unit:
 //
 //   setEnergyScales()     - energy and lens scale setup
 //   getSpectra()          - spectral data request
@@ -13,6 +13,6 @@
 //   getImageSize()        - image dimension update
 //   validateImageSize()   - image dimension validation
 //
-// ADMBAnalyser.h is included in the .cpp; no additional header is needed.
+// ADMBSAnalyser.h is included in the .cpp; no additional header is needed.
 
-#endif // ADMB_DATA_PROCESSOR_H
+#endif // ADMBS_DATA_PROCESSOR_H

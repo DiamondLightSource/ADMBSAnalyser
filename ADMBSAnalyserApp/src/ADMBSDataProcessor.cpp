@@ -1,8 +1,8 @@
-// ADMBDataProcessor.cpp
+// ADMBSDataProcessor.cpp
 //
-// Data-processing member functions of ADMBAnalyser, grouped in a separate
+// Data-processing member functions of ADMBSAnalyser, grouped in a separate
 // translation unit for readability. The class declaration remains in
-// ADMBAnalyser.h; no new class is introduced here.
+// ADMBSAnalyser.h; no new class is introduced here.
 //
 // Methods contained:
 //   setEnergyScales()    - energy and lens scale setup
@@ -19,17 +19,17 @@
 #include <epicsTime.h>
 #include <epicsTypes.h>
 #include "NDArray.h"
-#include "ADMBAnalyser.h"
+#include "ADMBSAnalyser.h"
 #include "ImageArithmetic.h"
 
 
-void ADMBAnalyser::setEnergyScales()
+void ADMBSAnalyser::setEnergyScales()
 /**
  * Recompute and push the energy-scale and lens-scale waveform arrays (EScale_RBV/LScale_RBV)
  * from LabVIEW's current min/mult/count EA parameters.
  */
 {
-    DEBUG(5, "ADMBAnalyser::setEnergyScales() has been called.");
+    DEBUG(5, "ADMBSAnalyser::setEnergyScales() has been called.");
 
     int numSteps = getEAParam("numSteps")->getIntValue();
     if (numSteps < 1) {
@@ -43,7 +43,7 @@ void ADMBAnalyser::setEnergyScales()
     for (int index = 0; index < numSteps; index++) {
         energy_scale[index] = escalemin + ((double)index * escalemult);
     }
-    doCallbacksFloat64Array(energy_scale.data(), numSteps, ADMBAnalyserEScale_, 0);
+    doCallbacksFloat64Array(energy_scale.data(), numSteps, ADMBSAnalyserEScale_, 0);
 
     DEBUG(2, "Setting up the Analyser lens scale.");
     std::fill(lens_scale.begin(), lens_scale.end(), 0.0);
@@ -53,11 +53,11 @@ void ADMBAnalyser::setEnergyScales()
     for (int index = 0; index < numSlices; index++) {
         lens_scale[index] = lscalemin + ((double)index * lscalemult);
     }
-    doCallbacksFloat64Array(lens_scale.data(), numSlices, ADMBAnalyserLScale_, 0);
+    doCallbacksFloat64Array(lens_scale.data(), numSlices, ADMBSAnalyserLScale_, 0);
 }
 
 
-std::vector<char> ADMBAnalyser::substract_images(const char* image1, const char* image2,
+std::vector<char> ADMBSAnalyser::substract_images(const char* image1, const char* image2,
                                                  int length, int /*dataSize*/)
 /**
  * Get the difference between two image data arrays.
@@ -72,7 +72,7 @@ std::vector<char> ADMBAnalyser::substract_images(const char* image1, const char*
  * @returns a new data array consisting of the difference between the two input arrays
  */
 {
-    DEBUG(5, "ADMBAnalyser::substract_images(const char*, const char*, int, int) has been called.");
+    DEBUG(5, "ADMBSAnalyser::substract_images(const char*, const char*, int, int) has been called.");
 
     std::vector<char> result(length * sizeof(epicsInt32));
     subtractImages(reinterpret_cast<const int32_t*>(image1),
@@ -83,9 +83,9 @@ std::vector<char> ADMBAnalyser::substract_images(const char* image1, const char*
 }
 
 
-asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int index)
+asynStatus ADMBSAnalyser::dataCallback(char *pDataIn, int width, int height, int index)
 {
-    DEBUG(5, "ADMBAnalyser::dataCallback(char*, int, int, int) has been called.");
+    DEBUG(5, "ADMBSAnalyser::dataCallback(char*, int, int, int) has been called.");
 
     DEBUG(3, "Image Data Callback...");
     asynStatus status = asynSuccess;
@@ -116,7 +116,7 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
     // a run, since there is no previous frame to measure against).
     if (haveLastFrameTimeStamp_) {
         double latencySec = epicsTimeDiffInSeconds(&timeStamp, &lastFrameTimeStamp_);
-        setIntegerParam(ADMBAnalyserLastFrameLatencyMs_, (int)(latencySec * 1000.0));
+        setIntegerParam(ADMBSAnalyserLastFrameLatencyMs_, (int)(latencySec * 1000.0));
     }
     lastFrameTimeStamp_ = timeStamp;
     haveLastFrameTimeStamp_ = true;
@@ -200,9 +200,9 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
 }
 
 
-asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, int index)
+asynStatus ADMBSAnalyser::liveDataCallback(char *pDataIn, int width, int height, int index)
 {
-    DEBUG(5, "ADMBAnalyser::liveDataCallback(char*, int, int, int) has been called.");
+    DEBUG(5, "ADMBSAnalyser::liveDataCallback(char*, int, int, int) has been called.");
 
     asynStatus status = asynSuccess;
     NDArray *pImage;
@@ -266,13 +266,13 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
 }
 
 
-asynStatus ADMBAnalyser::getImageSize()
+asynStatus ADMBSAnalyser::getImageSize()
 /**
  * Update the Json generator and areaDetector parameters with the current image size values.
  * ROI and binning values are mapped to areaDetector dimensions.
  */
 {
-    DEBUG(5, "ADMBAnalyser::getImageSize() has been called.");
+    DEBUG(5, "ADMBSAnalyser::getImageSize() has been called.");
     DEBUG(5, "Updating image dimensions...");
 
     int xStart = getEAParam("startX")->getIntValue();
@@ -336,9 +336,9 @@ asynStatus ADMBAnalyser::getImageSize()
 }
 
 
-asynStatus ADMBAnalyser::validateImageSize()
+asynStatus ADMBSAnalyser::validateImageSize()
 {
-    DEBUG(5, "ADMBAnalyser::validateImageSize() has been called.");
+    DEBUG(5, "ADMBSAnalyser::validateImageSize() has been called.");
 
     int startX = getEAParam("startX")->getIntValue();
     int startY = getEAParam("startY")->getIntValue();
