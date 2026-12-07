@@ -5,7 +5,6 @@
 // ADMBAnalyser.h; no new class is introduced here.
 //
 // Methods contained:
-//   hardcodeDefaults()  - send hardcoded initial parameter values to LabVIEW
 //   makeConnection()    - establish control, data and live-data channel connections
 //   connect()           - connect the control (JSON command) asyn port
 //   connectData()       - connect the image data asyn port
@@ -23,83 +22,12 @@
 #include "ADMBAnalyser.h"
 
 
-asynStatus ADMBAnalyser::hardcodeDefaults()
-/**
- * Send hardcoded initial parameter values to LabVIEW. Called on the first
- * connection to ensure the Analyser is in a known state.
-*/
-{
-    DEBUG(3, "ADMBAnalyser::hardcodeDefaults() has been called.");
-
-    int status = asynSuccess;
-    std::vector<EAVariable*> v;
-
-    int dither_steps = 18;
-    float centre_KE = 200.0;
-
-    //  Set the number of dither steps (mode must be set to dither first).
-    DEBUG(0, "Setting default number of dither steps to " << dither_steps);
-    setEAParam(AcqMode, "Dither");
-    v.clear();
-    v.push_back(getEAParam(AcqMode));
-    std::string jsonOutDM(jg->put(v));
-    status |= asynWriteRead(jsonOutDM.c_str(), EA_MAX_STRING);
-
-    setEAParam(DithSteps, dither_steps);
-    v.clear();
-    v.push_back(getEAParam(DithSteps));
-    std::string jsonOutDS(jg->put(v));
-    status |= asynWriteRead(jsonOutDS.c_str(), EA_MAX_STRING);
-
-    setEAParam(AcqMode, "Fixed");
-    v.clear();
-    v.push_back(getEAParam(AcqMode));
-    std::string jsonOutFM(jg->put(v));
-    status |= asynWriteRead(jsonOutFM.c_str(), EA_MAX_STRING);
-
-    // Verify that LabVIEW accepted the mode change back to Fixed.
-    // LabVIEW sometimes silently rejects this SET (returning "Dither" in its
-    // response), which causes updateParameters() to overwrite the local param
-    // back to Dither.  Retry up to 3 times with a short delay.
-    for (int retry = 0; retry < 3; ++retry) {
-        std::string currentMode = getEAParam(AcqMode)->getStringValue();
-        if (currentMode == "Fixed") {
-            break;
-        }
-        DEBUG(0, "acqMode is '" << currentMode << "' after SET Fixed (retry " << (retry + 1) << "/3), resending...");
-        setEAParam(AcqMode, "Fixed");
-        v.clear();
-        v.push_back(getEAParam(AcqMode));
-        std::string jsonOutFMRetry(jg->put(v));
-        status |= asynWriteRead(jsonOutFMRetry.c_str(), EA_MAX_STRING);
-    }
-    if (getEAParam(AcqMode)->getStringValue() != "Fixed") {
-        DEBUG(0, "WARNING: failed to restore acqMode to Fixed after hardcodeDefaults()");
-        status |= asynError;
-    }
-
-    // Set the centre kinetic energy.
-    DEBUG(0, "Setting default centre kinetic energy to " << centre_KE);
-    setEAParam(CentreKE, centre_KE);
-    v.clear();
-    v.push_back(getEAParam(CentreKE));
-    std::string jsonOutKE(jg->put(v));
-    status |= asynWriteRead(jsonOutKE.c_str(), EA_MAX_STRING);
-
-    // Re-sync all LabVIEW-derived parameters (totSteps, firstEnergy, etc.)
-    // that are recalculated by LabVIEW when acqMode or centreKe change.
-    // Without this, stale values persist until the next heartbeat getAll().
-    status |= getAll();
-
-    return (asynStatus)status;
-}
-
 
 asynStatus ADMBAnalyser::makeConnection()
 /**
  * Establish connection to the analyser. This includes connecting to the control,
- * data, and live-data channels. If this is the first connection, it also
- * initializes parameters and sets default values.
+ * data, and live-data channels. If this is the first connection, it also pulls 
+ * all EA parameters from LabVIEW via JSON, initializes parameters and sets default values.
  */
 {
     DEBUG(3, "ADMBAnalyser::makeConnection() has been called.");
@@ -114,13 +42,14 @@ asynStatus ADMBAnalyser::makeConnection()
     if (status == asynSuccess) {
 
         if (firstConnect_){
-            // Create a Json configuration which will regroup the current analysr parameters.
+            // Create a Json configuration which will regroup the current analyser parameters.
             jg = new JsonGenerator();
             jg->UpdateADParamSet();
             DEBUG(0, "New Json generator instance created.");
 
-            // Abort any potential running acquisition.
+            // Abort any potential running acquisition (as safety).
             status |= stopAcquisition();
+            detectorIsOn_ = true;  // assume on at (re)connect to force the command through
             status |= detectorOff();
 
             firstConnect_ = false;
@@ -135,10 +64,6 @@ asynStatus ADMBAnalyser::makeConnection()
                 status |= getImageSize();
                 status |= validateImageSize();
                 pushParams();
-
-                // Hardcode a few analyser default values, now that the parameter
-                // lists (AcqModeList, LMList, PEList) have been populated from LabVIEW.
-                status |= hardcodeDefaults();
 
                 ADMBAnalyserParamsInstantiated_ = true;
             } else {

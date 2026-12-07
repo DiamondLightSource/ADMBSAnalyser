@@ -5,7 +5,6 @@
 // (declared in ADMBAnalyser.h) and are defined in ADMBConnectionManager.cpp.
 //
 // Methods contained:
-//   hardcodeDefaults()  - send hardcoded initial parameter values to LabVIEW
 //   makeConnection()    - establish control, data and live-data channel connections
 //   connect()           - connect the control (JSON command) asyn port
 //   connectData()       - connect the image data asyn port

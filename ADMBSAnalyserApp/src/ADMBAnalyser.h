@@ -89,7 +89,6 @@ public:
     void                            ADMBAnalyserLiveDataTask();
     void                            setEnergyScales();
     asynStatus                      setMBSValue(int param, double value);
-    asynStatus                      hardcodeDefaults();
     asynStatus                      makeConnection();
     asynStatus                      disconnect();
     asynStatus                      connect();
@@ -147,6 +146,7 @@ private:
     epicsEventId                    stopEventId_;
     epicsMutexId                    liveMutex_;
     bool                            firstConnect_;
+    bool                            detectorIsOn_;
     JsonGenerator                   *jg;
 
     epicsTimeStamp                  acquireStart_;
@@ -181,10 +181,11 @@ private:
     asynStatus                      validateImageSize();
 
     // Helper methods for ADMBAnalyserTask() state machine
-    void                            handleMultiImageSequence(int &acquire, int &imageCounter, int &numImages, int &imageMode,
+    bool                            handleMultiImageSequence(int &acquire, int &imageCounter, int &numImages, int &imageMode,
                                                              int &numScans, int &previousScanNumber, int &currentScanNumber,
                                                              int &currentIndex, int &lastIndex, int &receivedIndex,
-                                                             int &currentPreImage, int &imageAcqCounter, std::string &mode);
+                                                             int &currentPreImage, int &imageAcqCounter, std::string &mode,
+                                                             bool &waitingForZeroIndex);
     asynStatus                      processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
                                                               int &currentScanNumber, int &currentPreImage, int &totPreImages,
                                                               int numSteps, std::string &mode, int &acquisitionState);
@@ -199,6 +200,24 @@ private:
                                                           int &currentScanNumber, int &previousScanNumber, int &currentScanStepNumber,
                                                           int &imageAcqCounter);
     void                            handleAcquisitionEndSequence(int &acquire);
+
+    // Methods extracted from ADMBAnalyserTask() to reduce function length
+    void                            initAcquisitionParameters(std::string &mode, int &numSteps, int &numScans,
+                                                              int &totSteps, int &currentIndex, int &lastIndex,
+                                                              int &currentScanStepNumber, int imageAcqCounter,
+                                                              int imageCounter, int currentScanNumber);
+    void                            handleUnchangedIndexConditions(int receivedIndex, int totSteps,
+                                                                   int acquisitionState, int receivedActScan,
+                                                                   int numScans, std::string &mode,
+                                                                   int &previousScanNumber, int currentScanNumber,
+                                                                   int &stuckSentinelCount, int &acquire);
+    bool                            processNewIndex(bool &waitingForZeroIndex, int &lastIndex, int &currentIndex,
+                                                   int &nextIndex, int receivedIndex, int totSteps,
+                                                   int acquisitionState, int receivedActScan, int numScans,
+                                                   std::string &mode, int numSteps, int imageMode, int numImages,
+                                                   int &currentScanNumber, int &previousScanNumber,
+                                                   int &currentScanStepNumber, int &currentPreImage,
+                                                   int &totPreImages, int &imageAcqCounter, int &acquire);
 
     double                          *energy_scale;
     double                          *lens_scale;
@@ -241,7 +260,7 @@ protected:
     int ADMBAnalyserAcquireTime_;
 
     int AcqMode;
-    #define FIRST_SIM_DETECTOR_PARAM AcqMode
+    #define FIRST_MBS_DETECTOR_PARAM AcqMode
     int AcqModeList;
     int CentreKE;
     int DithSteps;

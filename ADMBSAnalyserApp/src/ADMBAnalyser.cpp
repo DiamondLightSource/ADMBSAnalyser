@@ -59,6 +59,10 @@ static void ADMBAnalyserLiveDataTaskC(void *drvPvt)
     pPvt->ADMBAnalyserLiveDataTask();
 }
 
+/** Constructor for ADMBAnalyser
+ * This function initializes the driver, creates the necessary parameters, and establishes the initial connection to the analyser.
+ * It also creates the threads for handling acquisition and live data updates.
+ */
 ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort,
                          int maxBuffers, size_t maxMemory, int priority, int stackSize, int debugLevel)
             : ADDriver(portName, 4, 100, maxBuffers, maxMemory,
@@ -74,6 +78,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     srand(time(NULL));
     int status = asynSuccess;
     ADMBAnalyserParamsInstantiated_ = false;
+    detectorIsOn_ = true;  // conservative: assume on until we know otherwise
 
     portUser_  = NULL;
     portDataUser_ = NULL;
@@ -90,18 +95,19 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     // Create the parameters specific to the MBS electron analyser
     createEAParams();
 
-    createParam(ADMBAnalyserConnectString,           asynParamInt32,    &ADMBAnalyserConnect_);
-    createParam(ADMBAnalyserConnectedString,         asynParamInt32,    &ADMBAnalyserConnected_);
-    createParam(ADMBAnalyserDataConnectedString,     asynParamInt32,    &ADMBAnalyserDataConnected_);
-    createParam(ADMBAnalyserLiveDataConnectedString, asynParamInt32,    &ADMBAnalyserLiveDataConnected_);
-    createParam(ADMBAnalyserLiveDataEnabledString,   asynParamInt32,    &ADMBAnalyserLiveDataEnabled_);
-    createParam(ADMBAnalyserPauseAcqString,          asynParamInt32,    &ADMBAnalyserPauseAcq_);
-    createParam(ADMBAnalyserTotalProgressString,     asynParamInt32,    &ADMBAnalyserTotalProgress_);
-    createParam(ADMBAnalyserPreProgressString,       asynParamInt32,    &ADMBAnalyserPreProgress_);
-    createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,    &ADMBAnalyserProgressCounter_);
-    createParam(ADMBAnalyserProgressPctString,       asynParamInt32,    &ADMBAnalyserProgressPct_);
-    createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,    &ADMBAnalyserDetectorOff_);
-    createParam(ADMBAnalyserDetOffOverrideString,    asynParamInt32,    &ADMBAnalyserDetOffOverride_);
+    // Create the parameters for the connection status and acquisition progress
+    createParam(ADMBAnalyserConnectString,           asynParamInt32,         &ADMBAnalyserConnect_);
+    createParam(ADMBAnalyserConnectedString,         asynParamInt32,         &ADMBAnalyserConnected_);
+    createParam(ADMBAnalyserDataConnectedString,     asynParamInt32,         &ADMBAnalyserDataConnected_);
+    createParam(ADMBAnalyserLiveDataConnectedString, asynParamInt32,         &ADMBAnalyserLiveDataConnected_);
+    createParam(ADMBAnalyserLiveDataEnabledString,   asynParamInt32,         &ADMBAnalyserLiveDataEnabled_);
+    createParam(ADMBAnalyserPauseAcqString,          asynParamInt32,         &ADMBAnalyserPauseAcq_);
+    createParam(ADMBAnalyserTotalProgressString,     asynParamInt32,         &ADMBAnalyserTotalProgress_);
+    createParam(ADMBAnalyserPreProgressString,       asynParamInt32,         &ADMBAnalyserPreProgress_);
+    createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,         &ADMBAnalyserProgressCounter_);
+    createParam(ADMBAnalyserProgressPctString,       asynParamInt32,         &ADMBAnalyserProgressPct_);
+    createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,         &ADMBAnalyserDetectorOff_);
+    createParam(ADMBAnalyserDetOffOverrideString,    asynParamInt32,         &ADMBAnalyserDetOffOverride_);
     createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
     createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
     createParam(ADMBAnalyserStepNumberString,        asynParamInt32,         &ADMBAnalyserStepNumber_);
@@ -113,7 +119,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserAbortAfterScanString,    asynParamInt32,         &ADMBAnalyserAbortAfterScan_);
     createParam(ADMBAnalyserAcqStartDelayString,     asynParamFloat64,       &ADMBAnalyserAcqStartDelay_);
 
-    /* Set some default values for parameters */
+    // Set some default values specific to the MBS parameters
     status =  setStringParam (ADManufacturer, "MB Scientific");
     status |= setStringParam (ADModel, "Electron Analyser");
     
@@ -122,15 +128,14 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
                   DRIVER_VERSION, DRIVER_REVISION, DRIVER_MODIFICATION);
     status |= setStringParam(NDDriverVersion, versionString);
     status |= setStringParam(ADSDKVersion, versionString);
-
     status |= setStringParam(ADSerialNumber, "000");
     status |= setStringParam(ADFirmwareVersion, "000");
 
     epicsInt32 colorMode = NDColorModeMono;
     status |= setIntegerParam(NDColorMode, colorMode);
-
     status |= setIntegerParam(NDDataType, 4);
 
+    // Set default values for the connection status and acquisition progress parameters
     status |= setIntegerParam(ADMBAnalyserConnected_,          0);
     status |= setIntegerParam(ADMBAnalyserDataConnected_,      0);
     status |= setIntegerParam(ADMBAnalyserLiveDataConnected_,  0);
@@ -171,7 +176,9 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
       return;
     }
 
-    // Setup flag to state this is our first connection
+    /* Setup flag to state this is our first connection, then attempt to establish TCP connections to the analyser
+    and create the threads for acquisition and live data handling.
+    If connection fails, the driver will keep trying to reconnect every time the user tries to write to a parameter. */
     firstConnect_ = true;
     this->liveMutex_ = epicsMutexCreate();
     status = makeConnection();
@@ -180,7 +187,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
         return;
     }
 
-    /* Create the thread that updates the images */
+    /* Create the background thread that updates the acquisition images */
     status = (epicsThreadCreate("ADMBAnalyserTask",
                                 epicsThreadPriorityMedium,
                                 THREAD_STACK_SIZE,
@@ -191,6 +198,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
         return;
     }
 
+    /* Create the background thread that updates the live preview images */
     status = (epicsThreadCreate("ADMBAnalyserLiveDataTask",
                                 epicsThreadPriorityMedium,
                                 THREAD_STACK_SIZE,
@@ -222,9 +230,6 @@ ADMBAnalyser::~ADMBAnalyser()
 // dataCallback(), liveDataCallback(), getImageSize(), specCallback(), validateImageSize()
 // -> moved to ADMBDataProcessor.cpp
 
-
-
-// hardcodeDefaults() -> moved to ADMBConnectionManager.cpp
 
 
 // makeConnection() -> moved to ADMBConnectionManager.cpp
@@ -270,8 +275,13 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     int isAquiring;
     int connected;
     std::string mode;
+    bool mappedToAlternateVariable = false;
+    int alternateVariableID;
+    int alternateVariableValue;
 
+    // Guard against attempts to write to parameters before the first successful connection and parameter initialization.
     if (!ADMBAnalyserParamsInstantiated_) {
+        DEBUG(0, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
         if (varIndex == ADMBAnalyserConnect_) {
             DEBUG(0, "Attempting a reconnection...");
             status = makeConnection();
@@ -280,20 +290,34 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             return asynSuccess;
         }
     }
-    getIntegerParam(ADAcquire, &isAquiring);
+
+    // If the connection to LabVIEW has been lost, only allow writes to the connect parameter to enable reconnection.
+    // This is to avoid attempts to write to other parameters which would fail and cause errors in the absence of a connection.
+    getIntegerParam(ADMBAnalyserConnected_, &connected);
+    if (!connected){
+        DEBUG(0, "Not connected to LabVIEW, only allowing writes to the connect parameter to enable reconnection.");
+        if (varIndex != ADMBAnalyserConnect_){
+            setStringParam(ADStatusMessage, "Disconnected from the LabVIEW application");
+            setIntegerParam(ADStatus, ADStatusError);
+            return asynError;
+        } else {
+            DEBUG(0, "ADMBAnalyserConnect: " << value);
+        }
+    }
 
     // Block EA / driver parameters from being written while acquiring.
-    // ADDriver base-class params (index < FIRST_SIM_DETECTOR_PARAM) are allowed
+    // ADDriver base-class params (index < FIRST_MBS_DETECTOR_PARAM) are allowed
     // through so they can be handled by ADDriver::writeInt32 without triggering
     // a spurious "read-only" error (e.g. POOL_POLL_STATS, NDArrayCallbacks).
-    // PauseAcq must also be writable mid-acquisition.
+    // AbortAfterScan, PauseAcqand LiveDataEnabled must also be writable mid-acquisition.
+    getIntegerParam(ADAcquire, &isAquiring);
     if ((isAquiring)
         && (varIndex != ADAcquire)
         && (varIndex != ADReadStatus)
         && (varIndex != ADMBAnalyserAbortAfterScan_)
         && (varIndex != ADMBAnalyserPauseAcq_)
         && (varIndex != ADMBAnalyserLiveDataEnabled_)
-        && (varIndex >= FIRST_SIM_DETECTOR_PARAM)) {
+        && (varIndex >= FIRST_MBS_DETECTOR_PARAM)) {
         setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
         return asynError;
     }
@@ -327,48 +351,15 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         }
     }
 
-    getIntegerParam(ADMBAnalyserConnected_, &connected);
-    if (!connected){
-        if (varIndex != ADMBAnalyserConnect_){
-            setStringParam(ADStatusMessage, "Disconnected from the LabVIEW application");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        } else {
-            DEBUG(0, "ADMBAnalyserConnect: " << value);
-        }
-    }
-
     // Keep a record of the current parameter value in case write command fails.
     getIntegerParam(ADStatus, &adstatus);
     getIntegerParam(varIndex, &oldValue);
 
-    bool mappedToAlternateVariable = false;
-    int alternateVariableID;
-    int alternateVariableValue;
-
-    if (varIndex == NumSteps){
-        // This variable results in changes to start and end KE
-        // which does not seem very intuitive, so record the values
-        // of start and end and reapply them after setting this
-        double start_ke = 0.0;
-        double step_size = 0.0;
-        getDoubleParam(StartKE, &start_ke);
-        getDoubleParam(StepSize, &step_size);
-
-        // We need to set the end KE to result in the correct
-        // number of steps
-        double end_ke = start_ke + (step_size * (double)value);
-
-        std::vector<EAVariable*> v;
-        setEAParam(EndKE, end_ke);
-        v.clear();
-        v.push_back(getEAParam(EndKE));
-        std::string jsonOut3(jg->put(v));
-
-        sprintf(cmd, jsonOut3.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
-
-    } else if (varIndex == AcqMode || varIndex == LensMode || varIndex == PassEnergy) {
+    // Handle writes to specific parameters which require special processing beyond just
+    // setting the corresponding EAVariable and sending the new value to LabVIEW.
+    DEBUG(1, "writeInt32 called for parameter: " << varIndex << " value: " << value);
+    
+    if (varIndex == AcqMode || varIndex == LensMode || varIndex == PassEnergy) {
         // Convert integer index from mbbo to the corresponding string value using the list param,
         // then store the string in the EAVariable and send it to LabVIEW.
         int listParamIdx = (varIndex == AcqMode) ? AcqModeList :
@@ -392,6 +383,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             status = asynWriteRead(cmd, EA_MAX_STRING);
 
             if (varIndex == AcqMode) {
+                // Changing the acquisition mode to 'Swept' requires changing the step size to ensure compatibility with the new mode.
                 if (mode != "Swept" && getEAParam("acqMode")->getStringValue() == "Swept") {
                     epicsThreadSleep(0.1);
                     DEBUG(0, "Mode has been changed to swept mode, setting step size to 0.01");
@@ -404,46 +396,9 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
                 }
             }
         }
-    } else if (!setEAParam(varIndex, value)) {
-        setIntegerParam(varIndex, value);
-        if (ADMBAnalyserParamsInstantiated_) {
-            std::vector<EAVariable*> v;
-            v.push_back(getEAParam(varIndex));
-            std::string jsonOut(jg->put(v));
 
-            sprintf(cmd, jsonOut.c_str() );
-            status = asynWriteRead(cmd, EA_MAX_STRING);
+    }
 
-            if (!status){
-                DEBUG(1, "Updating status due to integer type parameter change");
-                status = readStatus();
-            }
-        }
-        if (status) {
-            setEAParam(varIndex, oldValue);
-            setIntegerParam(varIndex, oldValue);
-        }
-    }
-    else if (varIndex == ADReadStatus) {
-        DEBUG(4, "Querying ADReadStatus...");
-        status = readStatus();
-    }
-    else if (varIndex == ADMBAnalyserPauseAcq_) {
-        setIntegerParam(varIndex, value);
-    }
-    else if (varIndex == ADMBAnalyserAbortAfterScan_) {
-        setIntegerParam(varIndex, value);
-    }
-    else if (varIndex == ADMBAnalyserLiveDataEnabled_) {
-        setIntegerParam(varIndex, value);
-    }
-    else if (varIndex == ADMBAnalyserConnect_) {
-        DEBUG(0, "Attempting a reconnection to the LabVIEW application...");
-        status = makeConnection();
-    }
-    else if (varIndex == ADMBAnalyserDetectorOff_) {
-        status = detectorOff();
-    }
     else if (varIndex == ADAcquire) {
         if (value && (adstatus == ADStatusIdle || adstatus == ADStatusError || adstatus == ADStatusAborted)){
             DEBUG(0, "Start acquisition has been initiated");
@@ -473,7 +428,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             epicsEventSignal(this->startEventId_);
 
         }
-    
 
         if (!value && (adstatus != ADStatusIdle)){
             epicsEventTryWait(stopEventId_);
@@ -498,18 +452,40 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             this->lock();
             DEBUG(0, "Abort has completed");
         }
+    }
+
+    else if (varIndex == NumSteps){
+        // Requires recalculating the end KE based on the current start KE and step size
+        double start_ke = 0.0;
+        double step_size = 0.0;
+        getDoubleParam(StartKE, &start_ke);
+        getDoubleParam(StepSize, &step_size);
+
+        // We need to set the end KE to result in the correct number of steps
+        double end_ke = start_ke + (step_size * (double)value);
+        setEAParam(EndKE, end_ke);
+        std::vector<EAVariable*> v;
+        v.clear();
+        v.push_back(getEAParam(EndKE));
+        std::string jsonOut3(jg->put(v));
+
+        sprintf(cmd, jsonOut3.c_str() );
+        status = asynWriteRead(cmd, EA_MAX_STRING);
 
     }
+
     else if (varIndex == ADBinX) {
         mappedToAlternateVariable = true;
         alternateVariableID = getParamIndex("softBinX");
         alternateVariableValue = value;
     }
+
     else if (varIndex == ADBinY) {
         mappedToAlternateVariable = true;
         alternateVariableID = getParamIndex("softBinY");
         alternateVariableValue = value;
     }
+
     else if (varIndex == ADMinX) {
         int size = 0;
         getIntegerParam(ADSizeX, &size);
@@ -535,21 +511,25 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         sprintf(cmd, jsonOut2.c_str() );
         status = asynWriteRead(cmd, EA_MAX_STRING);
     }
+
     else if (varIndex == ADMinY) {
         mappedToAlternateVariable = true;
         alternateVariableID = getParamIndex("startY");
         alternateVariableValue = value;
     }
+
     else if (varIndex == ADSizeX) {
         mappedToAlternateVariable = true;
         alternateVariableID = getParamIndex("endX");
         alternateVariableValue = getEAParam("startX")->getIntValue() + value - 1;
     }
+
     else if (varIndex == ADSizeY) {
         mappedToAlternateVariable = true;
         alternateVariableID = getParamIndex("endY");
         alternateVariableValue = getEAParam("startY")->getIntValue() + value - 1;
     }
+
     else if (varIndex == ADMBAnalyserDetOffOverride_) {
         setIntegerParam(varIndex, value);
         if (value == 1){
@@ -557,6 +537,61 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             status = reapplyVoltages("as mode set to override");
         }
     }
+
+    else if (varIndex == ADReadStatus) {
+        DEBUG(4, "Querying ADReadStatus...");
+        status = readStatus();
+    }
+
+    else if (varIndex == ADMBAnalyserPauseAcq_) {
+        setIntegerParam(varIndex, value);
+    }
+
+    else if (varIndex == ADMBAnalyserAbortAfterScan_) {
+        setIntegerParam(varIndex, value);
+    }
+
+    else if (varIndex == ADMBAnalyserLiveDataEnabled_) {
+        setIntegerParam(varIndex, value);
+    }
+
+    else if (varIndex == ADMBAnalyserConnect_) {
+        DEBUG(0, "Attempting a reconnection to the LabVIEW application...");
+        status = makeConnection();
+    }
+
+    else if (varIndex == ADMBAnalyserDetectorOff_) {
+        status = detectorOff();
+    }
+    
+    // For parameters which are mapped to EAVariables but don't require any special handling,
+    // set the new value in the EAVariable and send it to LabVIEW.
+    else if (!setEAParam(varIndex, value)) {
+        setIntegerParam(varIndex, value);
+        if (ADMBAnalyserParamsInstantiated_) {
+            std::vector<EAVariable*> v;
+            v.push_back(getEAParam(varIndex));
+            std::string jsonOut(jg->put(v));
+
+            sprintf(cmd, jsonOut.c_str() );
+            status = asynWriteRead(cmd, EA_MAX_STRING);
+
+            if (!status){
+                DEBUG(1, "Updating status due to integer type parameter change");
+                status = readStatus();
+            }
+        }
+        // If the write failed, revert the ADDriver parameter to its old value
+        // and revert the EAVariable to its old value to keep them in sync.
+        if (status) {
+            setEAParam(varIndex, oldValue);
+            setIntegerParam(varIndex, oldValue);
+        }
+    }
+    
+    /* Handle writes to the equivalent EA variables from the ADDriver parameters.
+       This ensures that when a user writes to an ADDriver parameter, the corresponding
+       EAVariable is updated and the new value is sent to LabVIEW via JSON. */
     if (mappedToAlternateVariable) {
         setIntegerParam(varIndex, value);
         setIntegerParam(alternateVariableID, alternateVariableValue);
@@ -567,14 +602,18 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         sprintf(cmd, jsonOut.c_str() );
         status = asynWriteRead(cmd, EA_MAX_STRING);
 
+        // If the write failed, revert both the ADDriver parameter and the alternate variable to their old values
         if (status) {
             setEAParam(alternateVariableID, oldValue);
             setIntegerParam(alternateVariableID, oldValue);
             setIntegerParam(varIndex, oldValue);
         }
     }
+
+    // For parameters which are not mapped to EAVariables and don't require any special handling,
+    // just set the new value in the driver.
     else {
-        if (varIndex < FIRST_SIM_DETECTOR_PARAM) {
+        if (varIndex < FIRST_MBS_DETECTOR_PARAM) {
             DEBUG(4, "Writing ADDriver Int32 variable.")
             status = ADDriver::writeInt32(pasynUser, value);
         }
@@ -585,7 +624,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     }
 
     callParamCallbacks();
-    DEBUG(3, "WriteInt32 completed for parameter " << reasonName);
+    DEBUG(3, "writeInt32 completed for parameter " << reasonName);
 
     return status;
 }
@@ -595,24 +634,26 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 {
     DEBUG(5, "ADMBAnalyser::writeFloat64(asynUser, epicsFloat64) has been called.");
 
-    if (!ADMBAnalyserParamsInstantiated_) {return asynSuccess;}
+    if (!ADMBAnalyserParamsInstantiated_) {
+        DEBUG(0, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
+        return asynSuccess;
+    }
 
     int varIndex = pasynUser->reason;
-
     const char  *reasonName = "unknownReason";
     getParamName(0, varIndex, &reasonName);
     DEBUG(3, "Trying to write new value to Float64 parameter named: " << reasonName);
 
     asynStatus status = asynSuccess;
+    int adstatus;
     double oldValue;
     char cmd[EA_MAX_STRING];
     std::string mode;
 
-    setStringParam(ADStatusMessage, "");
-    setIntegerParam(ADStatus, ADStatusIdle);
+    // Keep a record of the current parameter value in case write command fails.
+    getIntegerParam(ADStatus, &adstatus);
     getDoubleParam(varIndex, &oldValue);
 
-    DEBUG(1, "writeFloat64 called for parameter: " << varIndex << " value: " << value);
     // Perform checks on the mode to see if the parameter is allowed to be changed
     mode = getEAParam("acqMode")->getStringValue();
     if (mode == "Fixed"){
@@ -649,13 +690,10 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
             return asynError;
         }
     }
-    //  if (mode == "Swept"){
-    //    if (varIndex == CentreKE){
-    //      setStringParam(ADStatusMessage, "ERROR: Cannot set centre KE in swept mode");
-    //      setIntegerParam(ADStatus, ADStatusError);
-    //      return asynError;
-    //    }
-    //  }
+
+    // Handle writes to specific parameters which require special processing beyond just
+    // setting the corresponding EAVariable and sending the new value to LabVIEW.
+    DEBUG(1, "writeFloat64 called for parameter: " << varIndex << " value: " << value);
 
     if (varIndex == ADAcquireTime){
         // Calculate ms exposure time in milliseconds.
@@ -668,73 +706,86 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         status = asynWriteRead(cmd, EA_MAX_STRING);     
     }
 
-    if (varIndex == CentreKE && mode == "Swept"){
-        // This variable results in changes to start and end KE
-        // which does not seem very intuitive, so record the values
-        // of start and end and reapply them instead of sending CentreKE
-        double start_ke = 0.0;
-        double end_ke = 0.0;
-        double centre_ke = 0.0;
-        getDoubleParam(StartKE, &start_ke);
-        getDoubleParam(EndKE, &end_ke);
-        getDoubleParam(CentreKE, &centre_ke);
-
-        DEBUG(0, "Setting CentreKE to: "<<value);
-        DEBUG(0, "StartKE: "<<start_ke);
-        DEBUG(0, "EndKE: "<<end_ke);
-        DEBUG(0, "Original CentreKE: "<<centre_ke);
-
-        // Calculate the delta
-        double delta = value - centre_ke;
-        DEBUG(0, "Calculated delta: "<<delta);
-        // Now apply the delta to start and end
-        start_ke += delta;
-        end_ke += delta;
-        DEBUG(0, "New StartKE: "<<start_ke);
-        DEBUG(0, "New EndKE: "<<end_ke);
+    if (varIndex == CentreKE){
 
         std::vector<EAVariable*> v;
 
-        setEAParam(StartKE, start_ke);
-        v.clear();
-        v.push_back(getEAParam(StartKE));
-        std::string jsonOut2(jg->put(v));
+        if (mode == "Swept"){
+            // This variable results in changes to start KE and end KE
+            // which does not seem very intuitive, so record the values
+            // of start and end and reapply them instead of sending CentreKE
+            double start_ke = 0.0;
+            double end_ke = 0.0;
+            double centre_ke = 0.0;
+            getDoubleParam(StartKE, &start_ke);
+            getDoubleParam(EndKE, &end_ke);
+            getDoubleParam(CentreKE, &centre_ke);
 
-        sprintf(cmd, jsonOut2.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
-        epicsThreadSleep(0.1);
+            DEBUG(0, "Setting CentreKE to: "<<value);
+            DEBUG(0, "StartKE: "<<start_ke);
+            DEBUG(0, "EndKE: "<<end_ke);
+            DEBUG(0, "Original CentreKE: "<<centre_ke);
 
-        setEAParam(EndKE, end_ke);
-        v.clear();
-        v.push_back(getEAParam(EndKE));
-        std::string jsonOut3(jg->put(v));
+            // Calculate the delta
+            double delta = value - centre_ke;
+            DEBUG(0, "Calculated delta: "<<delta);
+            // Now apply the delta to start and end
+            start_ke += delta;
+            end_ke += delta;
+            DEBUG(0, "New StartKE: "<<start_ke);
+            DEBUG(0, "New EndKE: "<<end_ke);
 
-        sprintf(cmd, jsonOut3.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
+            setEAParam(StartKE, start_ke);
+            v.clear();
+            v.push_back(getEAParam(StartKE));
+            std::string jsonOut2(jg->put(v));
+
+            sprintf(cmd, jsonOut2.c_str() );
+            status = asynWriteRead(cmd, EA_MAX_STRING);
+            epicsThreadSleep(0.1);
+
+            setEAParam(EndKE, end_ke);
+            v.clear();
+            v.push_back(getEAParam(EndKE));
+            std::string jsonOut3(jg->put(v));
+
+            sprintf(cmd, jsonOut3.c_str() );
+            status = asynWriteRead(cmd, EA_MAX_STRING);
+        }
 
         // Update CentreKE itself and send to hardware
         setEAParam(CentreKE, value);
         setDoubleParam(CentreKE, value);
         v.clear();
         v.push_back(getEAParam(CentreKE));
-        std::string jsonOut4(jg->put(v));
-
-        sprintf(cmd, jsonOut4.c_str() );
+        std::string jsonOut(jg->put(v));
+        sprintf(cmd, jsonOut.c_str());
         status = asynWriteRead(cmd, EA_MAX_STRING);
 
-        // Verify the update by fetching all parameters from hardware
+        // Read all parameters from hardware to verify updated StartKE/EndKE
         getAll();
-        
+
         // Log the updated values for debugging
         double verified_start_ke = getEAParam(StartKE)->getDoubleValue();
         double verified_end_ke = getEAParam(EndKE)->getDoubleValue();
         double verified_centre_ke = getEAParam(CentreKE)->getDoubleValue();
-        DEBUG(0, "CentreKE update verified in Swept mode");
-        DEBUG(0, "Hardware values - StartKE: " << verified_start_ke 
-              << ", EndKE: " << verified_end_ke 
-              << ", CentreKE: " << verified_centre_ke);
+        DEBUG(0, "CentreKE update verified in '" << mode << "' mode");
+        DEBUG(0, "Hardware values: StartKE=" << verified_start_ke
+                << ", EndKE=" << verified_end_ke
+                << ", CentreKE=" << verified_centre_ke);
+        
+        // If the mode is not swept, we need to update the start and end KE to match the new centre KE 
+        if (mode != "Swept") {
+            setDoubleParam(StartKE, verified_start_ke);
+            setDoubleParam(EndKE, verified_end_ke);
+            DEBUG(0, "StartKE and EndKE updated in '" << mode << "' mode to match new CentreKE value.");
+        }
 
-    } else if (varIndex == StartKE){
+        // Update the axes scales
+        setEnergyScales();
+    }
+
+    else if (varIndex == StartKE){
         double start_ke = value;
         double end_ke = 0.0;
         double step_size = 1.0;
@@ -755,8 +806,9 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         }
         // Finally set the start KE
         status = this->setMBSValue(StartKE, start_ke);
+    }
 
-    } else if (varIndex == EndKE){
+    else if (varIndex == EndKE){
         double start_ke = 0.0;
         double end_ke = value;
         double step_size = 1.0;
@@ -776,8 +828,9 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         }
         // Finally set the start KE
         status = this->setMBSValue(EndKE, end_ke);
+    }
 
-    } else if (varIndex == StepSize){
+    else if (varIndex == StepSize){
         // This variable results in changes to start and end KE
         // which does not seem very intuitive, so record the values
         // of start and end and reapply them after setting this
@@ -820,8 +873,11 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 
         sprintf(cmd, jsonOut3.c_str() );
         status = asynWriteRead(cmd, EA_MAX_STRING);
+    }
 
-    } else if (!setEAParam(varIndex, value)) {
+    // For parameters which are mapped to EAVariables but don't require any special handling,
+    // set the new value in the EAVariable and send it to LabVIEW.
+    else if (!setEAParam(varIndex, value)) {
         setDoubleParam(varIndex, value);
 
         if (ADMBAnalyserParamsInstantiated_) {
@@ -842,44 +898,18 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
             status=asynSuccess;
         }
     }
-    else {
-        if (varIndex < FIRST_SIM_DETECTOR_PARAM) {
-            DEBUG(4, "Writing ADDriver Float64 variable.")
-            status = ADDriver::writeFloat64(pasynUser, value);
-        }
-    }
 
-    if (varIndex == CentreKE){
-        // After changing CentreKE, explicitly fetch and update StartKE/EndKE values
-        // from the hardware to reflect any changes made by LabVIEW
-        std::string mode = getEAParam("acqMode")->getStringValue();
-        
-        if (mode == "Fixed" || mode == "Dither") {
-            // Read all parameters from the hardware to get updated StartKE/EndKE
-            getAll();
-            
-            // Explicitly fetch the new StartKE and EndKE values for display
-            double start_ke = 0.0;
-            double end_ke = 0.0;
-            start_ke = getEAParam(StartKE)->getDoubleValue();
-            end_ke = getEAParam(EndKE)->getDoubleValue();
-            
-            // Update the EPICS PVs with the values retrieved from hardware
-            setDoubleParam(StartKE, start_ke);
-            setDoubleParam(EndKE, end_ke);
-            
-            DEBUG(0, "CentreKE updated in " << mode << " mode");
-            DEBUG(0, "Retrieved StartKE: " << start_ke);
-            DEBUG(0, "Retrieved EndKE: " << end_ke);
-        }
-        
-        // Update the axes scales
-        setEnergyScales();
+    // For parameters which are not mapped to EAVariables and don't require any special handling,
+    // just set the new value in the driver.
+    if (varIndex < FIRST_MBS_DETECTOR_PARAM) {
+        DEBUG(4, "Writing ADDriver Float64 variable.")
+        status = ADDriver::writeFloat64(pasynUser, value);
     }
 
     detectorAutoOff();
 
     callParamCallbacks();
+    DEBUG(3, "writeFloat64 completed for parameter " << reasonName);
 
     return status;
 }
@@ -889,10 +919,12 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
 {
     DEBUG(5, "ADMBAnalyser::writeOctet(asynUser, const char*, size_t, size_t) has been called.");
 
-    if (!ADMBAnalyserParamsInstantiated_) { return asynSuccess; }
+    if (!ADMBAnalyserParamsInstantiated_) {
+        DEBUG(0, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
+        return asynSuccess;
+    }
     
     int varIndex = pasynUser->reason;
-
     const char  *reasonName = "unknownReason";
     getParamName(0, varIndex, &reasonName);
     DEBUG(3, "Trying to write new value to Octet parameter named: " << reasonName);
@@ -900,12 +932,16 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
     asynStatus status = asynSuccess;
     char cmd[EA_MAX_STRING];
 
+    // Keep a record of the current parameter value in case write command fails.
     std::string newValue(value);
     std::string oldValue;
     getStringParam(varIndex, oldValue);
 
     if (!setEAParam(varIndex, newValue)) {
         status = (asynStatus)setStringParam(varIndex, (char *)value);
+        
+        // For parameters which are mapped to EAVariables but don't require any special handling,
+        // set the new value in the EAVariable and send it to LabVIEW.
         if (ADMBAnalyserParamsInstantiated_) {
             std::vector<EAVariable*> v;
             v.push_back(getEAParam(varIndex));
@@ -913,19 +949,25 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
             sprintf(cmd, jsonOut.c_str() );
             status = asynWriteRead(cmd, EA_MAX_STRING);
         }
+        
+        // If the write failed, revert the EAVariable to its old value to keep it in sync with the ADDriver parameter.
         if (status) {
             setEAParam(varIndex, oldValue);
             setStringParam(varIndex, oldValue);
             status = asynSuccess;
         }
     }
+    
+    // For parameters which are not mapped to EAVariables and don't require any special handling,
+    // just set the new value in the driver.
     else {
-        if (varIndex < FIRST_SIM_DETECTOR_PARAM) {
+        if (varIndex < FIRST_MBS_DETECTOR_PARAM) {
             status = ADDriver::writeOctet(pasynUser, value, nChars, nActual);
         }
     }
 
     callParamCallbacks();
+    DEBUG(3, "writeOctet completed for parameter " << reasonName);
 
     return status;
 }
@@ -933,6 +975,8 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
 
 asynStatus writeEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements)
 {
+    // This method is required to be implemented by asynEnum interfaces but is not used in this driver.
+    // We handle enum parameters as strings with corresponding list parameters for allowed values.
     asynStatus status = asynSuccess;
     return status;
 }
@@ -945,7 +989,6 @@ asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int valu
     asynStatus status = asynSuccess;
 
     int varIndex = pasynUser->reason;
-
     const char  *reasonName = "unknownReason";
     getParamName(0, varIndex, &reasonName);
     DEBUG(3, "Trying to write new value to Enum parameter named: " << reasonName);
@@ -990,6 +1033,87 @@ asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int valu
     return status;
 }
 
+
+// pushParams() -> moved to ADMBParameterManager.cpp
+
+
+/** Set a new value to four random EA parameters. */
+std::string ADMBAnalyser::makePutRandoms()
+{
+    DEBUG(5, "ADMBAnalyser::makePutRandoms() has been called.");
+
+    int indices[8] = { 0,1,2,3,4,5,6,7 };
+    std::random_shuffle(indices, indices + 8);
+    auto item = paramMap.begin();
+    std::vector<EAVariable*> v;
+    for (int i = 0; i < 4; i++){
+        std::advance( item, indices[i] );
+        item->second->setRandomValue();
+        v.push_back(item->second.get());
+        item = paramMap.begin();
+    }
+    std::string jsonOut(jg->put(v));
+    return jsonOut;
+}
+
+
+/** Get a list of four random EA parameters. */
+std::string ADMBAnalyser::makeGetRandoms()
+{
+    DEBUG(5, "ADMBAnalyser::makeGetRandoms() has been called.");
+
+    int indices[8] = { 0,1,2,3,4,5,6,7 };
+    std::random_shuffle(indices, indices + 8);
+    auto item = paramMap.begin();
+    std::vector<EAVariable*> v;
+    for (int i = 0; i < 4; i++) {
+        std::advance( item, indices[i] );
+        v.push_back(item->second.get());
+        item = paramMap.begin();
+    }
+    return jg->get(v);
+}
+
+
+// printParams() -> moved to ADMBParameterManager.cpp
+
+
+// startAcquisition(), stopAcquisition(), getAcquisitionStats(), getAcquisitionImage(),
+// detectorOff(), detectorAutoOff()
+// -> moved to ADMBAcquisitionController.cpp
+
+
+// pushParam() -> moved to ADMBParameterManager.cpp
+
+
+/** Set a new value to an MBS parameter. */
+asynStatus ADMBAnalyser::setMBSValue(int param, double value)
+{
+    DEBUG(5, "ADMBAnalyser::setMBSValue() has been called.");
+
+    asynStatus status = asynSuccess;
+
+    // First set the MBS Parameter value
+    setEAParam(param, value);
+
+    // Setup the JSON message and send it
+    char cmd[EA_MAX_STRING];
+    std::vector<EAVariable*> v;
+    v.push_back(getEAParam(param));
+    std::string jsonOut(jg->put(v));    
+    sprintf(cmd, jsonOut.c_str() );
+
+    DEBUG(3, "Setting MBS parameter " << param << " to value " << value);
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+
+    return status;
+}
+
+
+/*########################################################################################
+IOC shell command registration for ADMBAnalyserConfig
+ADMBSAnalyserMain.cpp main() → iocsh → ADMBAnalyserConfig() → ADMBAnalyser() constructor
+########################################################################################*/
 
 /** Configuration command, called directly or from iocsh */
 extern "C" int ADMBAnalyserConfig(const char *portName, const char *driverPort, const char *driverDataPort, const char *driverLiveDataPort, 
@@ -1040,84 +1164,3 @@ static void ADMBAnalyserRegister(void)
 extern "C" {
     epicsExportRegistrar(ADMBAnalyserRegister);
 }
-
-
-// pushParams() -> moved to ADMBParameterManager.cpp
-
-
-std::string ADMBAnalyser::makePutRandoms()
-/**
- * Set a new value to four random EA parameters.
- */
-{
-    DEBUG(5, "ADMBAnalyser::makePutRandoms() has been called.");
-
-    int indices[8] = { 0,1,2,3,4,5,6,7 };
-    std::random_shuffle(indices, indices + 8);
-    auto item = paramMap.begin();
-    std::vector<EAVariable*> v;
-    for (int i = 0; i < 4; i++){
-        std::advance( item, indices[i] );
-        item->second->setRandomValue();
-        v.push_back(item->second.get());
-        item = paramMap.begin();
-    }
-    std::string jsonOut(jg->put(v));
-    return jsonOut;
-}
-
-
-std::string ADMBAnalyser::makeGetRandoms()
-/**
- * Get a list of four random EA parameters.
- */
-{
-    DEBUG(5, "ADMBAnalyser::makeGetRandoms() has been called.");
-
-    int indices[8] = { 0,1,2,3,4,5,6,7 };
-    std::random_shuffle(indices, indices + 8);
-    auto item = paramMap.begin();
-    std::vector<EAVariable*> v;
-    for (int i = 0; i < 4; i++) {
-        std::advance( item, indices[i] );
-        v.push_back(item->second.get());
-        item = paramMap.begin();
-    }
-    return jg->get(v);
-}
-
-
-// printParams() -> moved to ADMBParameterManager.cpp
-
-
-// startAcquisition(), stopAcquisition(), getAcquisitionStats(), getAcquisitionImage(),
-// detectorOff(), detectorAutoOff()
-// -> moved to ADMBAcquisitionController.cpp
-
-
-// pushParam() -> moved to ADMBParameterManager.cpp
-
-
-asynStatus ADMBAnalyser::setMBSValue(int param, double value)
-{
-    DEBUG(5, "ADMBAnalyser::setMBSValue() has been called.");
-
-    asynStatus status = asynSuccess;
-
-    // First set the MBS Parameter value
-    setEAParam(param, value);
-
-    // Setup the JSON message and send it
-    char cmd[EA_MAX_STRING];
-    std::vector<EAVariable*> v;
-    v.push_back(getEAParam(param));
-    std::string jsonOut(jg->put(v));    
-    sprintf(cmd, jsonOut.c_str() );
-
-    DEBUG(3, "Setting MBS parameter " << param << " to value " << value);
-    status = asynWriteRead(cmd, EA_MAX_STRING);
-
-    return status;
-}
-
-

@@ -192,7 +192,6 @@ Manages connection establishment and status polling:
 | `disconnect()` | Close all three asyn port connections |
 | `getAll()` | Send `GET *` and populate `paramMap` with live hardware values |
 | `readStatus()` | Heartbeat: poll parameters via `GET *`; disconnect on failure |
-| `hardcodeDefaults()` | Send initial hardcoded parameter values to A1Soft |
 
 ### 3.4 ADMBDataProcessor — image and spectral processing
 

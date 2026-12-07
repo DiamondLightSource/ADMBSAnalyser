@@ -167,6 +167,9 @@ asynStatus ADMBAnalyser::reapplyVoltages(const char* contextMsg)
         status |= asynWriteRead(jsonOut2.c_str(), EA_MAX_STRING);
     }
 
+    if (!status)
+        detectorIsOn_ = true;  // reapplyVoltages brings detector voltages back up
+
     return (asynStatus)status;
 }
 

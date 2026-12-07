@@ -95,13 +95,9 @@ and then send `SET endKe = <computed_value>`. This indirect mapping is non-obvio
 
 ---
 
-### 2.2 Move hardcoded defaults to the IOC startup script (low impact)
+### 2.2 Move hardcoded defaults to the IOC startup script (low impact) ✓ *implemented*
 
-**Current behaviour:** The function `hardcodeDefaults()` sets `dithSteps = 18` and `centreKe = 200.0` unconditionally on every first connection. These values are constants compiled into the driver source code.
-
-**Problem:** Changing the defaults requires recompiling the driver. These are not physical constants; they are site-specific or experiment-specific starting values that may need to be different for different installations or experimental configurations.
-
-**Suggestion:** Remove `hardcodeDefaults()` and instead set these values via the IOC startup script (st.cmd) using `dbpf` or autosave/restore, which is the standard EPICS approach for commissioning defaults. This makes the values visible, configurable, and version-controllable without recompilation.
+`hardcodeDefaults()` has been removed. `dithSteps` and `centreKe` are no longer compiled into the driver. Commissioning defaults can be set with autosave/restore for persistent values across IOC restarts.
 
 ---
 
