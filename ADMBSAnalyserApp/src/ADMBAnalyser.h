@@ -72,12 +72,32 @@
 #define ADMBAnalyserAcqStartDelayString     "ADMBAnalyser_ACQ_START_DELAY"
 #define ADMBAnalyserStateString             "ADMBAnalyser_ANALYSER_STATE"
 #define ADMBAnalyserLastBufferString        "ADMBAnalyser_LAST_BUFFER"
+// Runtime-tunable timeouts, defaulting to the same values as the
+// WRITEREAD_TIMEOUT/LABVIEW_STANDBY_TIMEOUT_MS compile-time constants they replace at their
+// one call site each (ADMBProtocolHandler.cpp::asynWriteRead(), waitForLabViewStandby()'s
+// default argument), so a slow/loaded LabVIEW host can be tuned without a rebuild.
+#define ADMBAnalyserControlTimeoutString    "ADMBAnalyser_CONTROL_TIMEOUT"
+#define ADMBAnalyserStandbyTimeoutMsString   "ADMBAnalyser_STANDBY_TIMEOUT_MS"
+// Observability PVs: cheap to expose since the underlying state already exists internally
+// (frame timestamps in dataCallback(), the stuck-sentinel watchdog in
+// handleUnchangedIndexConditions(), and firstConnect_/ADMBAnalyserParamsInstantiated_ in
+// makeConnection()) -- these just surface it for the control-room operator/alerting.
+#define ADMBAnalyserLastFrameLatencyMsString "ADMBAnalyser_LAST_FRAME_LATENCY_MS"
+#define ADMBAnalyserReconnectCountString     "ADMBAnalyser_RECONNECT_COUNT"
+#define ADMBAnalyserStuckCountString         "ADMBAnalyser_STUCK_COUNT"
 
 extern int debug_level;
 
 void set_debug_level(unsigned int level);
 
-// Logging policy (Phase 7, documentation/REFACTORING_PLAN.md): debugLevel is 0-5, higher is
+// When enabled, DEBUG_KV() (below) prefixes its message with a grep/ingest-friendly
+// "key=value ..." field list; has no effect on plain DEBUG() calls. Off by default so the
+// human-readable format everyone is used to doesn't change unless explicitly requested.
+// Toggle at runtime via the ADMBAnalyserSetStructuredLogging iocsh command.
+extern bool structured_logging_enabled;
+void set_structured_logging(bool enabled);
+
+// Logging policy: debugLevel is 0-5, higher is
 // more verbose, each level includes everything from the levels below it. Recommended default
 // for production use is 2 (errors, warnings, and key lifecycle events incl. acquisition
 // start/succeeded/failed summaries; excludes high-volume per-operation/per-poll detail).
@@ -99,6 +119,21 @@ void set_debug_level(unsigned int level);
     ts.strftime(buff, 32, "%Y-%m-%d %H:%M:%S.%06f");\
     std::cout << buff << " " << message << std::endl; }}
 
+// Same as DEBUG(), but when structured_logging_enabled is set, additionally prefixes the
+// message with "kv " so the line can be grepped/ingested by key=value, e.g.:
+//   DEBUG_KV(2, "evt=connect port=data status=ok latency_ms=" << (int)latencyMs,
+//            "Data Connection Success, using port " << driverDataPort_);
+// kv is only evaluated (and only appears in the output) when both debug_level and
+// structured_logging_enabled allow it, so it must be side-effect-free.
+#define DEBUG_KV(level, kv, message) { \
+  if (debug_level >= level) { \
+    char buff[32];\
+    epicsTime ts = epicsTime::getCurrent();\
+    ts.strftime(buff, 32, "%Y-%m-%d %H:%M:%S.%06f");\
+    std::cout << buff << " "; \
+    if (structured_logging_enabled) { std::cout << kv << " "; } \
+    std::cout << message << std::endl; }}
+
 // Minimal RAII guard for an epicsMutexId: locks on construction, unlocks on
 // destruction, so an early return inside the guarded scope can never skip the
 // unlock. Non-copyable.
@@ -110,6 +145,37 @@ private:
     epicsMutexId mutex_;
     EpicsMutexGuard(const EpicsMutexGuard&);
     EpicsMutexGuard& operator=(const EpicsMutexGuard&);
+};
+
+// RAII guard for the asynPortDriver lock (this->lock()/this->unlock()): locks on
+// construction, unlocks on destruction. Use for the "acquire once near the top of a
+// function, release on every exit path" pattern (e.g. liveDataCallback()) so an early
+// return from the guarded scope can never leave the port lock held.
+class DriverLockGuard {
+public:
+    explicit DriverLockGuard(asynPortDriver *drv) : drv_(drv) { drv_->lock(); }
+    ~DriverLockGuard() { drv_->unlock(); }
+private:
+    asynPortDriver *drv_;
+    DriverLockGuard(const DriverLockGuard&);
+    DriverLockGuard& operator=(const DriverLockGuard&);
+};
+
+// Inverse of DriverLockGuard, for the more common pattern in this driver: the port lock is
+// already held on entry and must be *temporarily released* around one blocking call so
+// other EPICS clients aren't stalled, then reliably reacquired before the guarded scope
+// ends -- including on an early return, so a future change can never leave the lock
+// dropped when the caller still expects it held (the asyn callback convention, and several
+// functions in this driver, both require the lock to be held again by the time the
+// function returns).
+class DriverUnlockGuard {
+public:
+    explicit DriverUnlockGuard(asynPortDriver *drv) : drv_(drv) { drv_->unlock(); }
+    ~DriverUnlockGuard() { drv_->lock(); }
+private:
+    asynPortDriver *drv_;
+    DriverUnlockGuard(const DriverUnlockGuard&);
+    DriverUnlockGuard& operator=(const DriverUnlockGuard&);
 };
 
 
@@ -127,6 +193,7 @@ public:
     asynStatus                      writeOctet(asynUser *pasynUser, const char *value, size_t nChars, size_t *nActual);
     void                            ADMBAnalyserTask();
     void                            ADMBAnalyserLiveDataTask();
+    void                            shutdown();
     void                            setEnergyScales();
     asynStatus                      setMBSValue(int param, double value);
     asynStatus                      makeConnection();
@@ -139,7 +206,9 @@ public:
     asynStatus                      flushData();
     asynStatus                      flushLiveData();
     asynStatus                      readStatus();
-    asynStatus                      waitForLabViewStandby(int timeoutMs = LABVIEW_STANDBY_TIMEOUT_MS);
+    // timeoutMs < 0 (the default) reads ADMBAnalyserStandbyTimeoutMs_ (runtime-tunable,
+    // defaults to LABVIEW_STANDBY_TIMEOUT_MS); pass an explicit value to override per-call.
+    asynStatus                      waitForLabViewStandby(int timeoutMs = -1);
     asynStatus                      asynDataStatsWriteRead(int *receivedStatus, int *receivedIndex, int *receivedActScan);
     asynStatus                      asynDataWriteRead(int requestedIndex, int *receivedIndex);
     asynStatus                      asynLiveDataRead();
@@ -162,6 +231,11 @@ private:
     // exact ADStatusMessage text used before this was a table) if varIndex is restricted in
     // the current mode, false otherwise.
     bool                            paramRestrictedInMode(int varIndex, const std::string &mode, std::string &errorMessage);
+    // Rejects a write whose value falls outside the stored EAInt bounds for varIndex,
+    // filling errorMessage for the caller to put in ADStatusMessage. Only called for
+    // parameters where a LabVIEW-confirmed bound is actually known - see
+    // ADMBParameterManager.cpp::createEAParams() for the per-parameter rationale.
+    bool                            checkIntRange(int varIndex, int value, std::string &errorMessage);
     template <class T1> int setEAParam(int index, T1 v)
     {
         int rv = 1;
@@ -235,6 +309,20 @@ private:
     epicsMutexId                    liveMutex_;
     bool                            firstConnect_;
     bool                            detectorIsOn_;
+    // Set by shutdown() (registered as an epicsAtExit hook in the constructor) so
+    // ADMBAnalyserTask()/ADMBAnalyserLiveDataTask() can notice and return instead of
+    // running until the process is killed. Best-effort: epicsAtExit hooks run just
+    // before process termination, so there is no guarantee either thread is scheduled
+    // again before exit() completes -- see shutdown()'s comment for what this does and
+    // does not guarantee.
+    volatile bool                   shutdownRequested_;
+    // Backing state for the observability PVs (ADMBAnalyserLastFrameLatencyMs_/
+    // ReconnectCount_/StuckCount_ below): haveLastFrameTimeStamp_ guards against computing a
+    // latency from an uninitialised lastFrameTimeStamp_ on the very first frame of a run.
+    epicsTimeStamp                  lastFrameTimeStamp_;
+    bool                            haveLastFrameTimeStamp_;
+    int                             reconnectCount_;
+    int                             stuckSentinelTriggerCount_;
     // NOTE: jg's own internal command/reply index counters are built (jg->get()/put())
     // at ~20 call sites across several files before the result is handed to
     // asynWriteRead(), which is the only function that locks controlMutex_ around jg
@@ -370,6 +458,11 @@ protected:
     int ADMBAnalyserScanTime_;
     int ADMBAnalyserLastScanTime_;
     int ADMBAnalyserAcquireTime_;
+    int ADMBAnalyserControlTimeout_;
+    int ADMBAnalyserStandbyTimeoutMs_;
+    int ADMBAnalyserLastFrameLatencyMs_;
+    int ADMBAnalyserReconnectCount_;
+    int ADMBAnalyserStuckCount_;
 
     int AcqMode;
     #define FIRST_MBS_DETECTOR_PARAM AcqMode

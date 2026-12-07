@@ -200,6 +200,73 @@ record(bi, "$(P)$(R)CONNECTED_RBV")
   field(ONAM, "Connected")
 }
 
+# Runtime-tunable timeouts (see ADMBAnalyser.h for the compile-time
+# defaults these seed from at IOC startup).
+record(ao, "$(P)$(R)ControlTimeout")
+{
+  field(DESC, "Control-channel write/read timeout")
+  field(DTYP, "asynFloat64")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_CONTROL_TIMEOUT")
+  field(PREC, "1")
+  field(EGU,  "s")
+  field(VAL,  "24.0")
+}
+
+record(ai, "$(P)$(R)ControlTimeout_RBV")
+{
+  field(DESC, "Control-channel write/read timeout")
+  field(DTYP, "asynFloat64")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_CONTROL_TIMEOUT")
+  field(SCAN, "I/O Intr")
+  field(PREC, "1")
+  field(EGU,  "s")
+}
+
+record(longout, "$(P)$(R)StandbyTimeout")
+{
+  field(DESC, "Max wait for LabVIEW STANDBY before a SET")
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_STANDBY_TIMEOUT_MS")
+  field(EGU,  "ms")
+  field(VAL,  "5000")
+}
+
+record(longin, "$(P)$(R)StandbyTimeout_RBV")
+{
+  field(DESC, "Max wait for LabVIEW STANDBY before a SET")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_STANDBY_TIMEOUT_MS")
+  field(SCAN, "I/O Intr")
+  field(EGU,  "ms")
+}
+
+# Observability: cheap to expose since the underlying state already exists internally
+# (see ADMBAnalyser.h next to reconnectCount_/stuckSentinelTriggerCount_/lastFrameTimeStamp_).
+record(longin, "$(P)$(R)LastFrameLatency_RBV")
+{
+  field(DESC, "ms since the previous acquired frame")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_LAST_FRAME_LATENCY_MS")
+  field(SCAN, "I/O Intr")
+  field(EGU,  "ms")
+}
+
+record(longin, "$(P)$(R)ReconnectCount_RBV")
+{
+  field(DESC, "Count of reconnects since IOC boot")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_RECONNECT_COUNT")
+  field(SCAN, "I/O Intr")
+}
+
+record(longin, "$(P)$(R)StuckCount_RBV")
+{
+  field(DESC, "Count of stuck-sentinel watchdog triggers")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_STUCK_COUNT")
+  field(SCAN, "I/O Intr")
+}
+
 record(ai, "$(P)$(R)CentreKE_RBV") 
 {
   field(DESC, "CentreKE")

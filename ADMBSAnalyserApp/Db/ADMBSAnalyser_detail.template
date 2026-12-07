@@ -55,6 +55,9 @@
 # % gui, $(PORT), readback, Array Rate , $(P)$(R)ArrayRate_RBV
 # % gui, $(PORT), readback, Num Exposures Counter , $(P)$(R)NumExposuresCounter_RBV
 # % gui, $(PORT), readback, Num Images Counter , $(P)$(R)NumImagesCounter_RBV
+# % gui, $(PORT), readback, Last Frame Latency (ms) , $(P)$(R)LastFrameLatency_RBV
+# % gui, $(PORT), readback, Reconnect Count , $(P)$(R)ReconnectCount_RBV
+# % gui, $(PORT), readback, Stuck Watchdog Count , $(P)$(R)StuckCount_RBV
 # % gui, $(PORT), groupExit, StatusExit
 ## Detector
 # % gui, $(PORT), groupHeading, Detector

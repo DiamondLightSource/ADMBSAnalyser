@@ -521,7 +521,8 @@ static void test_Live_LargeBody()
 
 static void test_Live_NegativeLenRejected()
 {
-    // Phase 9 items 9.1/9.2 apply equally to the live channel.
+    // Negative/implausible body lengths must be rejected the same way on the live channel
+    // as on the data channel (see test_Data_NegativeLen1RejectedAsInvalid() etc. below).
     const char *testName = __func__;
     MockTransport t;
     t.queueBytes(makeLiveHeader(1, 0, 0, -5));
@@ -640,7 +641,7 @@ static void test_Data_OKOnlyBody2()
 
 static void test_Data_NegativeLen1RejectedAsInvalid()
 {
-    // Phase 9 item 9.1: a negative length must be rejected as corrupt, not silently
+    // A negative length must be rejected as corrupt, not silently
     // treated as a valid zero-length body (the previous, buggy behaviour).
     const char *testName = __func__;
     MockTransport t;
@@ -654,7 +655,7 @@ static void test_Data_NegativeLen1RejectedAsInvalid()
 
 static void test_Data_ImplausiblyLargeLenRejected()
 {
-    // Phase 9 item 9.1: a length far beyond any real frame must be rejected
+    // A length far beyond any real frame must be rejected
     // outright rather than attempting to read/allocate that many bytes.
     const char *testName = __func__;
     MockTransport t;
@@ -667,7 +668,7 @@ static void test_Data_ImplausiblyLargeLenRejected()
 
 static void test_Data_LengthMismatchedWithDimensionsRejected()
 {
-    // Phase 9 item 9.2: a positive, plausible length that doesn't match
+    // A positive, plausible length that doesn't match
     // width*height*4 must still be rejected (e.g. a corrupted length field
     // that happens to decode to a small positive number).
     const char *testName = __func__;
@@ -700,11 +701,11 @@ static void test_Data_LargeBody()
 
 static void test_Data_FragmentedHeaderAccumulated()
 {
-    // Phase 9 item 9.3: a 44-byte header delivered across several short reads
+    // A 44-byte header delivered across several short reads
     // (simulating TCP fragmentation) must still be parsed correctly, not
     // discarded as PartialHeader on the first short read. The body (8 bytes,
     // 2x1 Int32 pixels) is kept within the same per-read cap since readBody()
-    // itself does not retry/accumulate -- only the header does (9.3's scope).
+    // itself does not retry/accumulate -- only the header does.
     const char *testName = __func__;
     MockTransport t;
     t.setMaxBytesPerRead(10);  // forces the 44-byte header across 5 reads

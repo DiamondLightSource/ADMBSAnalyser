@@ -7,7 +7,7 @@ include $(TOP)/configure/CONFIG
 USR_CXXFLAGS += -g -rdynamic -std=c++11
 # Use old C++ ABI to match asyn/areaDetector libraries built without C++11 ABI
 USR_CXXFLAGS += -D_GLIBCXX_USE_CXX11_ABI=0
-# Catch real bugs at compile time; etc/tests already builds with these (Phase 6)
+# Catch real bugs at compile time; etc/tests already builds with these
 USR_CXXFLAGS += -Wall -Wextra
 
 # Opt-in ASan+UBSan build for local debugging: `make clean && make SANITIZE=1`

@@ -268,6 +268,9 @@ void ADMBAnalyser::createEAParams()
     createEAParam(SlitNo, std::unique_ptr<EAVariable>(new EAString("SlitNo", "")), asynParamInt32);
     createEAParam(SlitNoList, std::unique_ptr<EAVariable>(new EAString("SlitNoList", "")));
 
+    // 5000 is a generous sanity ceiling, not a true per-camera sensor size: confirmed
+    // (2026-12-03) there is no LabVIEW GET parameter reporting the camera's actual max
+    // resolution, so this is the only bound the driver has available for these four.
     createEAParam(StartX, std::unique_ptr<EAVariable>(new EAInt("startX", 0, 0, 5000)));
     createEAParam(EndX, std::unique_ptr<EAVariable>(new EAInt("endX", 512, 0, 5000)));
     createEAParam(StartY, std::unique_ptr<EAVariable>(new EAInt("startY", 0, 0, 5000)));
@@ -276,10 +279,18 @@ void ADMBAnalyser::createEAParams()
     createEAParam(SoftBinY, std::unique_ptr<EAVariable>(new EAInt("softBinY", 0, 0, 1000)));
     createEAParam(NumSlice, std::unique_ptr<EAVariable>(new EAInt("numSlice", 0, 0, 1000)));
 
+    // CentreKE/StartKE/EndKE: the +-10000.0 bound below does not reflect real LabVIEW
+    // behaviour (confirmed values over 10 million are accepted) and no safe replacement
+    // bound is currently known - these three are deliberately never range-checked in
+    // writeFloat64().
     createEAParam(CentreKE, std::unique_ptr<EAVariable>(new EADouble("centreKe", 0.0, -10000.0, 10000.0)));
     createEAParam(Frames, std::unique_ptr<EAVariable>(new EAInt("frames", 0, 0, 120)));
-    createEAParam(NumSteps, std::unique_ptr<EAVariable>(new EAInt("numSteps", 0, 0, 500)));
-    createEAParam(DithSteps, std::unique_ptr<EAVariable>(new EAInt("dithSteps", 1)));
+    createEAParam(NumSteps, std::unique_ptr<EAVariable>(new EAInt("numSteps", 0, 0, MAX_NO_OF_STEPS)));
+    // DithSteps: confirmed (2026-12-03) LabVIEW accepts 0 up to ~1,000,000 before a
+    // different parameter reports a voltage overrange; the meaning of 0 itself is
+    // unconfirmed. Only the lower bound (reject negative) is enforced in writeInt32() -
+    // the upper bound below is an approximation, not a hard LabVIEW limit.
+    createEAParam(DithSteps, std::unique_ptr<EAVariable>(new EAInt("dithSteps", 1, 0, 1000000)));
     createEAParam(DeflX, std::unique_ptr<EAVariable>(new EADouble("deflX", 0.0, 0.0, 10000.0)));
     createEAParam(DeflY, std::unique_ptr<EAVariable>(new EADouble("deflY", 0.0, 0.0, 10000.0)));
     createEAParam(ActScans, std::unique_ptr<EAVariable>(new EAInt("actScans", 0, 0, 10000)));
@@ -289,7 +300,11 @@ void ADMBAnalyser::createEAParams()
     createEAParam(StartKE, std::unique_ptr<EAVariable>(new EADouble("startKe", 0.0, -10000.0, 10000.0)));
     createEAParam(EndKE, std::unique_ptr<EAVariable>(new EADouble("endKe", 2.0, -10000.0, 10000.0)));
     createEAParam(Width, std::unique_ptr<EAVariable>(new EADouble("width", 0.0, 0.0, 10000.0)));
-    createEAParam(StepSize, std::unique_ptr<EAVariable>(new EADouble("stepSize", 0.0, 0.0, 10000.0)));
+    // StepSize: confirmed (2026-12-03) minimum is 0.000761 (LabVIEW coerces back to this
+    // if a lower value is entered); confirmed no upper limit exists. Only the lower bound
+    // is enforced in writeFloat64() - the 10000.0 max below is unused for enforcement,
+    // kept only as a bound for getRandomValidValue()/setRandomValue().
+    createEAParam(StepSize, std::unique_ptr<EAVariable>(new EADouble("stepSize", 0.0, 0.000761, 10000.0)));
     createEAParam(TotSteps, std::unique_ptr<EAVariable>(new EAInt("totSteps", 0, 0, 100000)));
 
     createEAParam(EscaleMult, std::unique_ptr<EAVariable>(new EADouble("EScaleMult", 0.0, -10000.0, 10000.0)));

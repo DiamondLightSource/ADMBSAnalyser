@@ -93,10 +93,12 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 
     std::vector<char> replyArray(returnBufferSize, 0);
     size_t nwrite = 0, nread = 0;
+    double controlTimeout = WRITEREAD_TIMEOUT * 16.0;
+    getDoubleParam(ADMBAnalyserControlTimeout_, &controlTimeout);
     TransportStatus ts = controlTransport_->writeRead(
         command, strlen(command),
         replyArray.data(), returnBufferSize,
-        WRITEREAD_TIMEOUT * 16.0,
+        controlTimeout,
         &nwrite, &nread);
     // nread == returnBufferSize means the reply filled the buffer exactly; guard against
     // writing the null terminator one byte past the end of replyArray in that case.
@@ -267,18 +269,16 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
     // re-acquiring the port lock while still holding dataMutex_) would be the reverse
     // order and can deadlock against that path. All blocking I/O happens here, outside
     // the EPICS lock.
-    this->unlock();
     StatsFrame frame;
     {
+        DriverUnlockGuard unlockForIO(this);
         EpicsMutexGuard guard(dataMutex_);
         if (dataTransport_ == nullptr) {
-            this->lock();
             DEBUG(1, "Not connected to analyser; no frame currently available.");
             return asynError;
         }
         frame = readStatsFrame(*dataTransport_, 0.1, lastAcqStatsMsgId_);
     }
-    this->lock();
 
     switch (frame.status) {
         case StatsFrame::OK:
@@ -300,7 +300,7 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
             // poll (ACQ_STATS_POLL_INTERVAL), so treating one bad marker as "not ready yet" rather
             // than draining the channel is deliberate-looking, but unconfirmed: if the data port
             // is genuinely desynchronised at the byte level, every subsequent poll would also see
-            // a garbled marker here with no recovery path. Flagged, not changed, per Phase 12.
+            // a garbled marker here with no recovery path. Flagged, not changed.
             DEBUG(0, "Invalid header marker in stats frame (expected 0xF0F0), treating as not ready.");
             return asynTimeout;
         default:
@@ -326,18 +326,16 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *received
     // Release the EPICS port lock before taking dataMutex_ -- see the matching comment
     // in asynDataStatsWriteRead() for why this thread must never hold both locks at
     // once. All blocking I/O happens inside readDataFrame, outside the EPICS lock.
-    this->unlock();
     DataFrame frame;
     {
+        DriverUnlockGuard unlockForIO(this);
         EpicsMutexGuard guard(dataMutex_);
         if (dataTransport_ == nullptr) {
-            this->lock();
             DEBUG(1, "Not connected to analyser; no frame currently available.");
             return asynError;
         }
         frame = readDataFrame(*dataTransport_, 0.1, 1.5, 0.15, 20, lastImgMsgId_);
     }
-    this->lock();
 
     if (frame.status == DataFrame::Timeout) {
         DEBUG(4, "Data port read timed out (no frame available yet).");
@@ -403,10 +401,11 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
 {
     DEBUG(5, "ADMBAnalyser::asynLiveDataRead() has been called.");
 
-    this->lock();
     int connected;
-    getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
-    this->unlock();
+    {
+        DriverLockGuard driverLock(this);
+        getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
+    }
 
     if (connected != 1) {
         DEBUG(1, "Not connected to live-data port; no frame currently available.");
@@ -437,17 +436,19 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
             return asynTimeout;
         case LiveFrame::InvalidMarker:
             DEBUG(0, "Corruption in live data messages: incorrect header marker (expected 0xF0F0).");
-            this->lock();
-            getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
-            this->unlock();
+            {
+                DriverLockGuard driverLock(this);
+                getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
+            }
             if (connected) { this->flushLiveData(); }
             return asynError;
         case LiveFrame::InvalidBodyLength:
             // Length field itself is corrupt/untrustworthy -- same recovery as InvalidMarker.
             DEBUG(0, "Corruption in live data messages: invalid body length in frame header.");
-            this->lock();
-            getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
-            this->unlock();
+            {
+                DriverLockGuard driverLock(this);
+                getIntegerParam(ADMBAnalyserLiveDataConnected_, &connected);
+            }
             if (connected) { this->flushLiveData(); }
             return asynError;
         default:

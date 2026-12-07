@@ -32,7 +32,7 @@ asynStatus ADMBAnalyser::makeConnection()
  * all EA parameters from LabVIEW via JSON, initializes parameters and sets default values.
  */
 {
-    DEBUG(3, "ADMBAnalyser::makeConnection() has been called.");
+    DEBUG(5, "ADMBAnalyser::makeConnection() has been called.");
 
     int status = asynSuccess;
 
@@ -47,7 +47,7 @@ asynStatus ADMBAnalyser::makeConnection()
             // Create a Json configuration which will regroup the current analyser parameters.
             jg.reset(new JsonGenerator());
             jg->UpdateADParamSet();
-            DEBUG(1, "New Json generator instance created.");
+            DEBUG(2, "New Json generator instance created.");
 
             // Do NOT stop/detectorOff here: LabVIEW may have continued a genuine
             // acquisition unattended across an IOC crash/restart (see getLastBuffer()),
@@ -60,10 +60,10 @@ asynStatus ADMBAnalyser::makeConnection()
         }
 
         if (!ADMBAnalyserParamsInstantiated_){
-            DEBUG(1, "First connection to analyser, initialising parameters...");
+            DEBUG(2, "First connection to analyser, initialising parameters...");
 
             if (!getAll()) {
-                DEBUG(1, "Created " << paramMap.size() << " Electron Analyser parameters.");
+                DEBUG(2, "Created " << paramMap.size() << " Electron Analyser parameters.");
                 printParams();
                 status |= getImageSize();
                 status |= validateImageSize();
@@ -77,7 +77,9 @@ asynStatus ADMBAnalyser::makeConnection()
                 status |= setIntegerParam(ADMBAnalyserConnected_, 0);
             }
         } else {
-            DEBUG(1, "Reconnection to analyser, parameters already instantiated.");
+            reconnectCount_++;
+            setIntegerParam(ADMBAnalyserReconnectCount_, reconnectCount_);
+            DEBUG_KV(2, "evt=reconnect count=" << reconnectCount_, "Reconnection to analyser, parameters already instantiated.");
             status |= setIntegerParam(ADStatus, ADStatusIdle);
             status |= setStringParam(ADStatusMessage, "Analyser connected, parameters instantiated");
         }
@@ -102,8 +104,9 @@ asynStatus ADMBAnalyser::connect()
  * LabVIEW application hasn't closed the connection due to inactivity.
  */
 {
-    DEBUG(3, "ADMBAnalyser::connect() has been called.");
+    DEBUG(5, "ADMBAnalyser::connect() has been called.");
 
+    epicsTime t0 = epicsTime::getCurrent();
     int status = 0;
 
     // Characterised, not fixed: neither this call nor pasynCommonSyncIO->connect() below
@@ -142,10 +145,11 @@ asynStatus ADMBAnalyser::connect()
     sleep(1);
 
     if (status != asynSuccess){
-        DEBUG(0, "Connection Failure when attempting to connect to port " << driverPort_);
+        DEBUG_KV(0, "evt=connect port=control status=error", "Connection Failure when attempting to connect to port " << driverPort_);
         status |= setIntegerParam(ADMBAnalyserConnected_, 0);
     } else {
-        DEBUG(1, "Connection Success, using port " << driverPort_);
+        int latencyMs = (int)((epicsTime::getCurrent() - t0) * 1000.0);
+        DEBUG_KV(2, "evt=connect port=control status=ok latency_ms=" << latencyMs, "Connection Success, using port " << driverPort_);
         status |= setIntegerParam(ADMBAnalyserConnected_, 1);
         ITransport *newTransport = new AsynTransport(portUser_);
         {
@@ -166,8 +170,9 @@ asynStatus ADMBAnalyser::connectData()
  * LabVIEW application hasn't closed the connection due to inactivity.
  */
 {
-    DEBUG(3, "ADMBAnalyser::connectData() has been called.");
+    DEBUG(5, "ADMBAnalyser::connectData() has been called.");
 
+    epicsTime t0 = epicsTime::getCurrent();
     int status = asynSuccess;
     status = pasynOctetSyncIO->connect(driverDataPort_, 0, &portDataUser_, NULL);
 
@@ -181,10 +186,11 @@ asynStatus ADMBAnalyser::connectData()
         pasynCommonSyncIO->connectDevice(portDataUser_);
     }
     if (status != asynSuccess) {
-        DEBUG(0, "Data Connection Failure when attempting to connect to port " << driverDataPort_);
+        DEBUG_KV(0, "evt=connect port=data status=error", "Data Connection Failure when attempting to connect to port " << driverDataPort_);
         status |= setIntegerParam(ADMBAnalyserDataConnected_, 0);
     } else {
-        DEBUG(1, "Data Connection Success, using port " << driverDataPort_);
+        int latencyMs = (int)((epicsTime::getCurrent() - t0) * 1000.0);
+        DEBUG_KV(2, "evt=connect port=data status=ok latency_ms=" << latencyMs, "Data Connection Success, using port " << driverDataPort_);
         status |= setIntegerParam(ADMBAnalyserDataConnected_, 1);
         ITransport *newTransport = new AsynTransport(portDataUser_);
         {
@@ -205,8 +211,9 @@ asynStatus ADMBAnalyser::connectLiveData()
  * LabVIEW application hasn't closed the connection due to inactivity.
  */
 {
-    DEBUG(3, "ADMBAnalyser::connectLiveData() has been called.");
+    DEBUG(5, "ADMBAnalyser::connectLiveData() has been called.");
 
+    epicsTime t0 = epicsTime::getCurrent();
     int status = asynSuccess;
     {
         EpicsMutexGuard guard(liveMutex_);
@@ -229,11 +236,12 @@ asynStatus ADMBAnalyser::connectLiveData()
     }
 
     if (status != asynSuccess){
-        DEBUG(0, "Live Data Connection Failure when attempting to connect to port " << driverLiveDataPort_);
+        DEBUG_KV(0, "evt=connect port=livedata status=error", "Live Data Connection Failure when attempting to connect to port " << driverLiveDataPort_);
         status |= setIntegerParam(ADMBAnalyserLiveDataConnected_, 0);
         if (this->pArrays[1]) { this->pArrays[1]->release(); this->pArrays[1] = nullptr; }
     } else {
-        DEBUG(1, "Live Data Connection Success, using port " << driverLiveDataPort_);
+        int latencyMs = (int)((epicsTime::getCurrent() - t0) * 1000.0);
+        DEBUG_KV(2, "evt=connect port=livedata status=ok latency_ms=" << latencyMs, "Live Data Connection Success, using port " << driverLiveDataPort_);
         status |= setIntegerParam(ADMBAnalyserLiveDataConnected_, 1);
         // Drain any frames buffered on the fresh socket and clear the stale NDArray.
         // flushLiveData() acquires liveMutex_ itself, so it must be called unlocked here.
@@ -252,7 +260,7 @@ asynStatus ADMBAnalyser::disconnect()
  * data, and live-data channels. It also updates the connection status parameters.
  */
 {
-    DEBUG(3, "ADMBAnalyser::disconnect() has been called.");
+    DEBUG(5, "ADMBAnalyser::disconnect() has been called.");
 
     int status = 0;
     int connected;
@@ -288,6 +296,7 @@ asynStatus ADMBAnalyser::disconnect()
         status |= setIntegerParam(ADMBAnalyserLiveDataConnected_, 0);
         status |= setIntegerParam(ADStatus, ADStatusError);
         status |= setStringParam(ADStatusMessage, "Disconnected from the LabVIEW application");
+        DEBUG_KV(1, "evt=disconnect status=" << (status == asynSuccess ? "ok" : "error"), "Disconnected from LabVIEW.");
         callParamCallbacks();
     }
 
@@ -295,12 +304,36 @@ asynStatus ADMBAnalyser::disconnect()
 }
 
 
+void ADMBAnalyser::shutdown()
+/**
+ * epicsAtExit hook (registered in the constructor): requests that
+ * ADMBAnalyserTask()/ADMBAnalyserLiveDataTask() exit their polling loops, then closes all
+ * three channels so sockets are not left to be torn down by process termination alone.
+ *
+ * Best-effort, not a guarantee: epicsAtExit hooks run just before the process actually
+ * exits, so there is no portable way from here to block until either background thread has
+ * actually observed shutdownRequested_ and returned (this driver does not track joinable
+ * epicsThreadIds). The short sleep below gives them a real chance to do so on a normal
+ * shutdown; signalling startEventId_ unblocks ADMBAnalyserTask() immediately if it was
+ * idle-waiting for an acquisition to start, rather than leaving it blocked until the
+ * process is killed regardless.
+ */
+{
+    DEBUG(2, "ADMBAnalyser::shutdown() has been called.");
+    shutdownRequested_ = true;
+    epicsEventSignal(startEventId_);
+    epicsThreadSleep(0.2);
+    disconnect();
+}
+
+
+
 asynStatus ADMBAnalyser::getAll()
 /**
  * Request all EA parameters via JSON ('*' GET).
  */
 {
-    DEBUG(6, "ADMBAnalyser::getAll() has been called.");
+    DEBUG(5, "ADMBAnalyser::getAll() has been called.");
 
     asynStatus status = asynSuccess;
     std::vector<std::string> allStr;
@@ -318,7 +351,7 @@ asynStatus ADMBAnalyser::readStatus()
  * Heartbeat: poll parameters and disconnect on failure.
  */
 {
-    DEBUG(6, "ADMBAnalyser::readStatus() has been called.");
+    DEBUG(5, "ADMBAnalyser::readStatus() has been called.");
 
     int acquire;
     int connected;
@@ -326,7 +359,7 @@ asynStatus ADMBAnalyser::readStatus()
     if (!acquire) {
         getIntegerParam(ADMBAnalyserConnected_, &connected);
         if (connected == 1) {
-            this->unlock();
+            DriverUnlockGuard unlockForIO(this);
             DEBUG(3, "Calling getAll from readStatus");
             if (!getAll()) {
                 DEBUG(4, "Read status is OK");
@@ -334,7 +367,6 @@ asynStatus ADMBAnalyser::readStatus()
                 DEBUG(0, "Heartbeat failed, closing connection");
                 this->disconnect();
             }
-            this->lock();
         }
     }
     return asynSuccess;
@@ -354,7 +386,10 @@ asynStatus ADMBAnalyser::waitForLabViewStandby(int timeoutMs)
  * communication failure.
  */
 {
-    DEBUG(3, "ADMBAnalyser::waitForLabViewStandby() called, timeout=" << timeoutMs << "ms");
+    if (timeoutMs < 0) {
+        getIntegerParam(ADMBAnalyserStandbyTimeoutMs_, &timeoutMs);
+    }
+    DEBUG(5, "ADMBAnalyser::waitForLabViewStandby() called, timeout=" << timeoutMs << "ms");
 
     const double pollInterval = 0.1;  // seconds between polls
     double elapsed = 0.0;

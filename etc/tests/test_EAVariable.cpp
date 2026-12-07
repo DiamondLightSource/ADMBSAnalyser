@@ -395,6 +395,26 @@ static void test_EADouble_getRandomValidValue_in_range()
     }
 }
 
+// max == min used to be a modulo-by-zero crash in EAInt, and an equivalent
+// zero-width-range issue in EADouble. Both are guarded (`max <= min` returns `min` directly);
+// these lock that guard in with a dedicated test, since neither existing range test above
+// ever used a zero-width range.
+static void test_EAInt_randomValue_maxEqualsMin_returnsMinNoCrash()
+{
+    EAInt i("X", 0, 5, 5);
+    CHECK(std::stoi(i.getRandomValidValue()) == 5);
+    i.setRandomValue();
+    CHECK(i.getIntValue() == 5);
+}
+
+static void test_EADouble_randomValue_maxEqualsMin_returnsMinNoCrash()
+{
+    EADouble d("Y", 0.0, 3.5, 3.5);
+    CHECK(std::stod(d.getRandomValidValue()) == 3.5);
+    d.setRandomValue();
+    CHECK(d.getDoubleValue() == 3.5);
+}
+
 static void test_EAString_getRandomValidValue_nonempty()
 {
     EAString s("S", "");
@@ -534,6 +554,8 @@ int main()
     test_EAInt_getRandomValidValue_in_range();
     test_EAInt_setRandomValue_in_range();
     test_EADouble_getRandomValidValue_in_range();
+    test_EAInt_randomValue_maxEqualsMin_returnsMinNoCrash();
+    test_EADouble_randomValue_maxEqualsMin_returnsMinNoCrash();
     test_EAString_getRandomValidValue_nonempty();
     test_base_getRandomValidValue_returns_empty();
 

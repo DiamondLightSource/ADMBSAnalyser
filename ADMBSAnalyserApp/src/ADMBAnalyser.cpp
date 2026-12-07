@@ -23,6 +23,7 @@
 #include <epicsString.h>
 #include <epicsStdio.h>
 #include <epicsMutex.h>
+#include <epicsExit.h>
 #include <cantProceed.h>
 #include <iocsh.h>
 
@@ -36,6 +37,7 @@
 #include "document.h"
 
 #include "ADMBAnalyser.h"
+#include "ModeRestriction.h"
 #include "EAVariable.h"
 #include "FrameProtocol.h"
 
@@ -43,7 +45,7 @@ int debug_level;
 
 static const char *driverName = "ADMBSAnalyser";
 
-// Routes EAVariable::declareError() through the driver's timestamped DEBUG log (Phase 7)
+// Routes EAVariable::declareError() through the driver's timestamped DEBUG log
 // instead of raw std::cout; registered once below since set_debug_level() runs once per ctor.
 static void eaVariableErrorLog(const std::string &msg) {
     DEBUG(0, "EAVariable: " << msg);
@@ -53,6 +55,12 @@ void set_debug_level(unsigned int level) {
     debug_level = level;
     setFrameProtocolDebugLevel(level);
     EAVariable::setErrorLogCallback(eaVariableErrorLog);
+}
+
+bool structured_logging_enabled = false;
+
+void set_structured_logging(bool enabled) {
+    structured_logging_enabled = enabled;
 }
 
 // WRITEREAD_TIMEOUT, MAX_ENERGY_SCALE, MAX_LENS_SCALE, MAX_NO_OF_STEPS, THREAD_STACK_SIZE
@@ -69,6 +77,15 @@ static void ADMBAnalyserLiveDataTaskC(void *drvPvt)
 {
     ADMBAnalyser *pPvt = (ADMBAnalyser *)drvPvt;
     pPvt->ADMBAnalyserLiveDataTask();
+}
+
+// epicsAtExit callback (registered in the constructor, below) so ADMBAnalyserTask()/
+// ADMBAnalyserLiveDataTask() get a chance to exit their loops and sockets get closed
+// deterministically on IOC shutdown, instead of only ever being torn down by process exit.
+static void ADMBAnalyserShutdownC(void *drvPvt)
+{
+    ADMBAnalyser *pPvt = (ADMBAnalyser *)drvPvt;
+    pPvt->shutdown();
 }
 
 /** Constructor for ADMBAnalyser
@@ -95,6 +112,10 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     lastAcqStatsMsgId_ = -1;
     lastImgMsgId_ = -1;
     firstReplySeen_ = false;
+    haveLastFrameTimeStamp_ = false;
+    reconnectCount_ = 0;
+    stuckSentinelTriggerCount_ = 0;
+    shutdownRequested_ = false;
 
     portUser_  = NULL;
     portDataUser_ = NULL;
@@ -139,6 +160,11 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserCompletedScansString,    asynParamInt32,         &ADMBAnalyserCompletedScans_);
     createParam(ADMBAnalyserAbortAfterScanString,    asynParamInt32,         &ADMBAnalyserAbortAfterScan_);
     createParam(ADMBAnalyserAcqStartDelayString,     asynParamFloat64,       &ADMBAnalyserAcqStartDelay_);
+    createParam(ADMBAnalyserControlTimeoutString,    asynParamFloat64,       &ADMBAnalyserControlTimeout_);
+    createParam(ADMBAnalyserStandbyTimeoutMsString,  asynParamInt32,         &ADMBAnalyserStandbyTimeoutMs_);
+    createParam(ADMBAnalyserLastFrameLatencyMsString, asynParamInt32,        &ADMBAnalyserLastFrameLatencyMs_);
+    createParam(ADMBAnalyserReconnectCountString,    asynParamInt32,         &ADMBAnalyserReconnectCount_);
+    createParam(ADMBAnalyserStuckCountString,        asynParamInt32,         &ADMBAnalyserStuckCount_);
 
     // Set some default values specific to the MBS parameters
     status =  setStringParam (ADManufacturer, "MB Scientific");
@@ -169,6 +195,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
         ADMBAnalyserLastBuffer_,        ADMBAnalyserStepNumber_,
         ADMBAnalyserScanNumber_,        ADMBAnalyserCompletedScans_,
         ADMBAnalyserAbortAfterScan_,
+        ADMBAnalyserLastFrameLatencyMs_, ADMBAnalyserReconnectCount_, ADMBAnalyserStuckCount_,
     };
     for (int param : zeroIntParams) {
         status |= setIntegerParam(param, 0);
@@ -182,6 +209,11 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     for (int param : zeroDoubleParams) {
         status |= setDoubleParam(param, 0.0);
     }
+
+    // Seeded from the compile-time constants they replace at their call sites; a client can
+    // still override them at runtime via these two PVs.
+    status |= setDoubleParam(ADMBAnalyserControlTimeout_, WRITEREAD_TIMEOUT * 16.0);
+    status |= setIntegerParam(ADMBAnalyserStandbyTimeoutMs_, LABVIEW_STANDBY_TIMEOUT_MS);
 
     if (status) {
         DEBUG(0, "" << functionName << ": unable to set camera parameters\n");
@@ -236,6 +268,8 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
         DEBUG(0, "" << driverName << ":" << functionName << " epicsThreadCreate failure for ADMBAnalyser Live Data task\n");
         return;
     }
+
+    epicsAtExit(ADMBAnalyserShutdownC, this);
 }
 
 
@@ -250,7 +284,7 @@ ADMBAnalyser::~ADMBAnalyser()
 }
 
 
-// The Phase 5 subsystem split moved most of this file's original content out into:
+// This file's original content was split out into:
 //   ADMBAcquisitionController.cpp  - acquisition state machine and command methods
 //   ADMBDataProcessor.cpp          - energy/lens scales, image callbacks, image arithmetic
 //   ADMBConnectionManager.cpp      - connect/disconnect/getAll/readStatus
@@ -285,22 +319,12 @@ std::vector<std::string> ADMBAnalyser::splitCommaList(const std::string &str)
 }
 
 
-namespace {
-// One row per (parameter, mode) combination that is disallowed. paramLabel reproduces
-// the exact wording of the original per-function if-chains so ADStatusMessage text is
-// unchanged; mode is lower-cased for the message ("Fixed" -> "fixed mode").
-struct ModeRestriction {
-    int paramIndex;
-    const char *paramLabel;  // exact text used in "Cannot set <paramLabel> in ..."
-    const char *mode;        // exact EA acqMode string this restriction applies to
-};
-}  // namespace
-
+// The pure lookup (table scan + message formatting) lives in ModeRestriction.h so
+// it can be unit-tested (etc/tests/test_ModeRestriction.cpp) without an EPICS runtime; only
+// the table itself needs building here, since NumSteps/DithSteps/StepSize/StartKE/EndKE are
+// asyn parameter indices assigned at runtime (createParam()), not compile-time constants.
 bool ADMBAnalyser::paramRestrictedInMode(int varIndex, const std::string &mode, std::string &errorMessage)
 {
-    // NumSteps/DithSteps/StepSize/StartKE/EndKE are asyn param indices assigned at
-    // runtime (createParam()), not compile-time constants, so this table is built fresh
-    // on each call rather than as a static/global.
     const ModeRestriction restrictions[] = {
         { NumSteps,  "NumSteps",     "Fixed"  },
         { DithSteps, "dither steps", "Fixed"  },
@@ -313,15 +337,28 @@ bool ADMBAnalyser::paramRestrictedInMode(int varIndex, const std::string &mode, 
         { StartKE,   "start KE",     "Dither" },
         { EndKE,     "end KE",       "Dither" },
     };
-    for (const ModeRestriction &r : restrictions) {
-        if (mode != r.mode) continue;
-        if (varIndex != r.paramIndex) continue;
-        std::string modeLower = r.mode;
-        std::transform(modeLower.begin(), modeLower.end(), modeLower.begin(), ::tolower);
-        errorMessage = std::string("ERROR: Cannot set ") + r.paramLabel + " in " + modeLower + " mode";
-        return true;
+    return checkModeRestriction(varIndex, mode, restrictions,
+                                 sizeof(restrictions) / sizeof(restrictions[0]), errorMessage);
+}
+
+
+// Rejects a write whose value falls outside the stored EAInt bounds for varIndex. Only
+// called for StartX/EndX/StartY/EndY/NumSteps/DithSteps - the parameters with a
+// LabVIEW-confirmed bound (see ADMBParameterManager.cpp::createEAParams()); CentreKE/
+// StartKE/EndKE have no known safe bound and are deliberately never passed here.
+bool ADMBAnalyser::checkIntRange(int varIndex, int value, std::string &errorMessage)
+{
+    EAVariable *p = getEAParam(varIndex);
+    int lo = p->getIntMin();
+    int hi = p->getIntMax();
+    if (value < lo || value > hi) {
+        std::ostringstream oss;
+        oss << "ERROR: " << p->name << " value " << value << " is outside the valid range ["
+            << lo << ", " << hi << "]";
+        errorMessage = oss.str();
+        return false;
     }
-    return false;
+    return true;
 }
 
 
@@ -442,9 +479,11 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     // this driver's own ADAcquire, checked inside getLastBuffer() itself, should gate it).
     if (!isAquiring && connected && (varIndex == ADAcquire ||
         (varIndex >= FIRST_MBS_DETECTOR_PARAM && varIndex != ADMBAnalyserLastBuffer_))) {
-        this->unlock();
-        asynStatus waitSt = waitForLabViewStandby();
-        this->lock();
+        asynStatus waitSt;
+        {
+            DriverUnlockGuard unlockForWait(this);
+            waitSt = waitForLabViewStandby();
+        }
         if (waitSt != asynSuccess) {
             DEBUG(0, "Timed out waiting for LabVIEW STANDBY before writing " << reasonName);
             setStringParam(ADStatusMessage, "Timed out waiting for LabVIEW STANDBY");
@@ -514,14 +553,22 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             // and the stop has been sent to the LabVIEW application.  This abort
             // can take some time so pause for that duration before returning from
             // this method and calling back into the EPICS records.
-            this->unlock();
-            epicsEventWaitWithTimeout(stopEventId_, 5);
-            this->lock();
+            {
+                DriverUnlockGuard unlockForWait(this);
+                epicsEventWaitWithTimeout(stopEventId_, 5);
+            }
             DEBUG(1, "Abort has completed");
         }
     }
 
     else if (varIndex == NumSteps){
+        std::string rangeErrMsg;
+        if (!checkIntRange(NumSteps, value, rangeErrMsg)) {
+            setStringParam(ADStatusMessage, rangeErrMsg.c_str());
+            setIntegerParam(ADStatus, ADStatusError);
+            callParamCallbacks();
+            return asynError;
+        }
         // numSteps is a settable parameter in LabVIEW; send it directly and let
         // LabVIEW recompute the interdependent swept parameters (startKe, endKe).
         setEAParam(NumSteps, value);
@@ -551,6 +598,15 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     else if (varIndex == ADMinX) {
         int size = 0;
         getIntegerParam(ADSizeX, &size);
+
+        std::string rangeErrMsg;
+        if (!checkIntRange(StartX, value, rangeErrMsg) ||
+            !checkIntRange(EndX, value + size - 1, rangeErrMsg)) {
+            setStringParam(ADStatusMessage, rangeErrMsg.c_str());
+            setIntegerParam(ADStatus, ADStatusError);
+            callParamCallbacks();
+            return asynError;
+        }
 
         alternateVariableID = getParamIndex("startX");
         alternateVariableValue = value;
@@ -655,6 +711,46 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     
     // For parameters which are mapped to EAVariables but don't require any special handling,
     // set the new value in the EAVariable and send it to LabVIEW.
+    else if (varIndex == DithSteps && value < 0) {
+        // Negative step counts are unambiguously invalid; the upper end of LabVIEW's real
+        // behaviour is too fuzzy to safely hard-reject here - see createEAParams().
+        setStringParam(ADStatusMessage, "ERROR: dithSteps value must not be negative");
+        setIntegerParam(ADStatus, ADStatusError);
+        callParamCallbacks();
+        return asynError;
+    }
+    else if (varIndex == StartX || varIndex == EndX || varIndex == StartY || varIndex == EndY) {
+        // Direct writes to these EAVariables (as opposed to the usual ADMinX/ADMinY/
+        // ADSizeX/ADSizeY aliases, already validated above) are not currently exposed by
+        // any db record, but are validated here too for defence in depth.
+        std::string rangeErrMsg;
+        if (!checkIntRange(varIndex, value, rangeErrMsg)) {
+            setStringParam(ADStatusMessage, rangeErrMsg.c_str());
+            setIntegerParam(ADStatus, ADStatusError);
+            callParamCallbacks();
+            return asynError;
+        }
+        if (!setEAParam(varIndex, value)) {
+            setIntegerParam(varIndex, value);
+            if (ADMBAnalyserParamsInstantiated_) {
+                std::vector<EAVariable*> v;
+                v.push_back(getEAParam(varIndex));
+                std::string jsonOut(jg->put(v));
+
+                snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
+                status = asynWriteRead(cmd, EA_MAX_STRING);
+
+                if (!status){
+                    DEBUG(3, "Updating status due to integer type parameter change");
+                    status = readStatus();
+                }
+            }
+            if (status) {
+                setEAParam(varIndex, oldValue);
+                setIntegerParam(varIndex, oldValue);
+            }
+        }
+    }
     else if (!setEAParam(varIndex, value)) {
         setIntegerParam(varIndex, value);
         if (ADMBAnalyserParamsInstantiated_) {
@@ -682,6 +778,18 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
        This ensures that when a user writes to an ADDriver parameter, the corresponding
        EAVariable is updated and the new value is sent to LabVIEW via JSON. */
     if (mappedToAlternateVariable) {
+        // Only startY/endX/endY route through here with a LabVIEW-confirmed bound to
+        // check (startX is validated directly in the ADMinX branch above); softBinX/
+        // softBinY/numScans are not range-checked - see createEAParams().
+        if (alternateVariableID == StartY || alternateVariableID == EndX || alternateVariableID == EndY) {
+            std::string rangeErrMsg;
+            if (!checkIntRange(alternateVariableID, alternateVariableValue, rangeErrMsg)) {
+                setStringParam(ADStatusMessage, rangeErrMsg.c_str());
+                setIntegerParam(ADStatus, ADStatusError);
+                callParamCallbacks();
+                return asynError;
+            }
+        }
         setIntegerParam(varIndex, value);
         setIntegerParam(alternateVariableID, alternateVariableValue);
         // Skip the SET if LabVIEW already holds this value (e.g. autosave restoring the
@@ -793,9 +901,11 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         int connected = 0;
         getIntegerParam(ADMBAnalyserConnected_, &connected);
         if (connected) {
-            this->unlock();
-            asynStatus waitSt = waitForLabViewStandby();
-            this->lock();
+            asynStatus waitSt;
+            {
+                DriverUnlockGuard unlockForWait(this);
+                waitSt = waitForLabViewStandby();
+            }
             if (waitSt != asynSuccess) {
                 DEBUG(0, "Timed out waiting for LabVIEW STANDBY before writing " << reasonName);
                 setStringParam(ADStatusMessage, "Timed out waiting for LabVIEW STANDBY");
@@ -881,6 +991,19 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     }
 
     else if (varIndex == StepSize){
+        // Confirmed (2026-12-03): LabVIEW coerces any lower value back up to 0.000761 and
+        // has no real upper limit, so only the lower bound is enforced here - see
+        // createEAParams() for the full rationale.
+        if (value < getEAParam(StepSize)->getDoubleMin()) {
+            std::ostringstream oss;
+            oss << "ERROR: stepSize value " << value << " is below the minimum of "
+                << getEAParam(StepSize)->getDoubleMin();
+            setStringParam(ADStatusMessage, oss.str().c_str());
+            setIntegerParam(ADStatus, ADStatusError);
+            callParamCallbacks();
+            return asynError;
+        }
+
         double start_ke = 0.0;
         double end_ke = 0.0;
         getDoubleParam(StartKE, &start_ke);
@@ -1158,9 +1281,27 @@ static void configADMBAnalyserCallFunc(const iocshArgBuf *args)
 					args[4].ival, args[5].ival, args[6].ival, args[7].ival, args[8].ival);
 }
 
+/** Toggle structured (key=value) logging at runtime, callable from iocsh: e.g.
+ * "ADMBAnalyserSetStructuredLogging(1)". See the DEBUG_KV() comment in ADMBAnalyser.h. */
+extern "C" int ADMBAnalyserSetStructuredLogging(int enabled)
+{
+    set_structured_logging(enabled != 0);
+    return asynSuccess;
+}
+
+static const iocshArg structuredLoggingArg0 = {"enabled (0 or 1)", iocshArgInt};
+static const iocshArg * const structuredLoggingArgs[] = {&structuredLoggingArg0};
+static const iocshFuncDef structuredLoggingFuncDef = {"ADMBAnalyserSetStructuredLogging", 1, structuredLoggingArgs};
+
+static void structuredLoggingCallFunc(const iocshArgBuf *args)
+{
+    ADMBAnalyserSetStructuredLogging(args[0].ival);
+}
+
 static void ADMBAnalyserRegister(void)
 {
     iocshRegister(&configADMBAnalyser, configADMBAnalyserCallFunc);
+    iocshRegister(&structuredLoggingFuncDef, structuredLoggingCallFunc);
 }
 
 extern "C" {

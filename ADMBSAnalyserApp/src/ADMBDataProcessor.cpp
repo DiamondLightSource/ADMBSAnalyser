@@ -112,6 +112,15 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
     getIntegerParam(NDArrayCounter, &arrayCounter);
     DEBUG(4, "Array counter value before data callback:" << arrayCounter);
 
+    // Observability: ms since the previous data frame (skipped for the very first frame of
+    // a run, since there is no previous frame to measure against).
+    if (haveLastFrameTimeStamp_) {
+        double latencySec = epicsTimeDiffInSeconds(&timeStamp, &lastFrameTimeStamp_);
+        setIntegerParam(ADMBAnalyserLastFrameLatencyMs_, (int)(latencySec * 1000.0));
+    }
+    lastFrameTimeStamp_ = timeStamp;
+    haveLastFrameTimeStamp_ = true;
+
     pImage = this->pNDArrayPool->alloc(ndims, dims, NDInt32, dims[0]*dims[1]*dataSize, NULL);
 
     // Flip image vertically directly into pImage->pData
@@ -138,9 +147,8 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
         getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
         if (arrayCallbacks) {
             DEBUG(4, "NDArray callback for the corrected Image32Main data.");
-            unlock();
+            DriverUnlockGuard unlockForCallback(this);
             doCallbacksGenericPointer(this->pArrays[2], NDArrayData, 2);
-            lock();
         }
     }
 
@@ -161,9 +169,8 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
         DEBUG(4, "NDArray data callback.");
         getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
         if (arrayCallbacks) {
-            unlock();
+            DriverUnlockGuard unlockForCallback(this);
             doCallbacksGenericPointer(pImage, NDArrayData, index);
-            lock();
         }
     } else {
         DEBUG(4, "Labview bug -- Received data will be null.");
@@ -206,7 +213,7 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
     int dataSize = sizeof(epicsInt32);
     epicsTimeStamp timeStamp;
 
-    this->lock();
+    DriverLockGuard driverLock(this);
 
     dims[0] = width;
     dims[1] = height;
@@ -215,7 +222,6 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
     if (width <= 0 || height <= 0) {
         DEBUG(0, "ERROR: Invalid image dimensions in liveDataCallback - width=" << width 
                  << ", height=" << height << ". Skipping frame processing to prevent allocation errors.");
-        this->unlock();
         return asynError;
     }
 
@@ -247,17 +253,14 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
     getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
     if (arrayCallbacks) {
         DEBUG(4, "NDArray live data callback.");
-        unlock();
+        DriverUnlockGuard unlockForCallback(this);
         doCallbacksGenericPointer(pImage, NDArrayData, index);
-        lock();
     }
 
     if (this->pArrays[index]) this->pArrays[index]->release();
     this->pArrays[index] = pImage;
 
     callParamCallbacks();
-
-    this->unlock();
 
     return status;
 }
