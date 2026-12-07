@@ -857,34 +857,6 @@ record(bo, "$(P)$(R)DetectorOff")
   field(VAL,  "0")
 }
 
-# Load region parameter defaults from file
-record(bo, "$(P)$(R)LoadRpDefault")
-{
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_LOAD_RP_DEFAULT")
-  field(VAL,  "0")
-}
-
-# Override the auto detectorOff command
-record(bo, "$(P)$(R)DetectorOffOverride")
-{
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_DET_OFF_OVERRIDE")
-  field(VAL,  "0")
-  field(ZNAM, "Auto")
-  field(ONAM, "Override")
-}
-
-# Override the auto detectorOff command
-record(bi, "$(P)$(R)DetectorOffOverride_RBV")
-{
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_DET_OFF_OVERRIDE")
-  field(SCAN, "I/O Intr")
-  field(ZNAM, "Auto")
-  field(ONAM, "Override")
-}
-
 record(ai, "$(P)$(R)ScanTime_RBV")
 {
   field(DESC, "ScanTime")

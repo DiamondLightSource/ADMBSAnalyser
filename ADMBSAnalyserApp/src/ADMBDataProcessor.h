@@ -7,7 +7,6 @@
 //   setEnergyScales()     - energy and lens scale setup
 //   getSpectra()          - spectral data request
 //   substract_images()    - image arithmetic helper
-//   reapplyVoltages()     - voltage reapplication helper
 //   dataCallback()        - acquired image data callback
 //   liveDataCallback()    - live preview data callback
 //   specCallback()        - spectrum data callback

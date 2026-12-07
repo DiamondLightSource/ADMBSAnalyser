@@ -130,9 +130,6 @@ asynStatus ADMBAnalyser::updateParameters()
                                                                          : (varIndex == PEList) ? PassEnergy
                                                                                                : SlitNo;
                     std::vector<std::string> items;
-                    // SlitNo: prepend "0" (open/no-slit) so it is always a valid enum choice
-                    if (varIndex == SlitNoList)
-                        items.push_back("0");
                     std::string listStr = newParam->getStringValue();
                     std::stringstream ss(listStr);
                     std::string item;
@@ -208,14 +205,13 @@ asynStatus ADMBAnalyser::updateParameters()
     syncEnumIndex(AcqMode, AcqModeList);
     syncEnumIndex(LensMode, LMList);
     syncEnumIndex(PassEnergy, PEList);
-    // SlitNo: prepend "0" (open/no-slit) to the list before matching, mirroring the doCallbacksEnum treatment
     {
         std::string slitListStr;
         getStringParam(SlitNoList, slitListStr);
         if (!slitListStr.empty())
         {
             std::string currentSlitStr = paramMap.count(SlitNo) ? paramMap.at(SlitNo)->getStringValue() : "";
-            std::stringstream ss("0," + slitListStr);
+            std::stringstream ss(slitListStr);
             std::string item;
             int idx = 0, i = 0;
             while (std::getline(ss, item, ','))

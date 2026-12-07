@@ -1,10 +1,14 @@
 <?xml version="1.0" ?>
 <components arch="linux-x86_64">
-	<asyn.AsynIP name="MB.IP" port="labview-host.example.com:1234"/>
-	<asyn.AsynIP name="MB.IPDATA" port="labview-host.example.com:1235"/>
-	<asyn.AsynIP name="MB.IPLIVEDATA" port="labview-host.example.com:1236"/>
-	<ADMBSAnalyser.ADMBSAnalyser DEBUG="5" IPDATADRIVER="MB.IPDATA" IPDRIVER="MB.IP" IPLIVEDATADRIVER="MB.IPLIVEDATA" P="BL05I-EA-SIM-02" PORT="MB.CAM" R=":CAM:"/>
-	<ADCore.NDStdArrays ENABLED="1" FTVL="LONG" NDARRAY_ADDR="2" NDARRAY_PORT="MB.CAM" NELEMENTS="2000000" P="BL05I-EA-SIM-02" PORT="MB.image" QUEUE="16" R=":LatestData:" TYPE="Int32"/>
-	<adUtil.gdaPlugins ARRFTVL="LONG" ARRTYPE="Int32" CAM="MB.CAM" NELEMENTS="2000000" P="BL05I-EA-SIM-02" PORTPREFIX="MB"/>
 	<EPICS_BASE.EpicsEnvSet key="EPICS_CA_MAX_ARRAY_BYTES" value="20000000"/>
+	<asyn.AsynIP name="MB.IP" port="localhost:1234"/>
+	<asyn.AsynIP name="MB.IPDATA" port="localhost:1235"/>
+	<asyn.AsynIP name="MB.IPLIVEDATA" port="localhost:1236"/>
+	<ADMBSAnalyser.ADMBSAnalyser DEBUG="2" IPDATADRIVER="MB.IPDATA" IPDRIVER="MB.IP" IPLIVEDATADRIVER="MB.IPLIVEDATA" P="BLXXI-EA-SIM-01" PORT="MB.CAM" R=":CAM:"/>
+	<!--Input array address 0 corresponds to the full image whose data is accumulated over the scans.-->
+	<ADCore.NDStdArrays ENABLED="1" FTVL="LONG" NDARRAY_ADDR="0" NDARRAY_PORT="MB.CAM" NELEMENTS="5000000" P="BLXXI-EA-DET-01" PORT="MB.image" QUEUE="250" R=":ARR:" TYPE="Int32"/>
+	<!--Input array address 2 corresponds to the data resulting from each image scan.-->
+	<ADCore.NDStdArrays ENABLED="1" FTVL="LONG" NDARRAY_ADDR="2" NDARRAY_PORT="MB.CAM" NELEMENTS="5000000" P="BLXXI-EA-DET-01" PORT="MB.latest" QUEUE="250" R=":SINGLE:ARR:" TYPE="Int32"/>
+	<adUtil.gdaPlugins ARRFTVL="LONG" ARRTYPE="Int32" CAM="MB.CAM" HTTP_PORT="8081" NELEMENTS="5000000" P="BLXXI-EA-SIM-01" PORTPREFIX="MB" XSIZE="1235" YSIZE="940"/>
+	<EPICS_BASE.dbpf pv="BLXXI-EA-SIM-01:CAM:ImageMode" value="0"/>
 </components>

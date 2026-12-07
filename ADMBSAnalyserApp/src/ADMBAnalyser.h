@@ -59,8 +59,6 @@
 #define ADMBAnalyserAcquireTimeString       "ADMBAnalyser_TotalTime"
 
 #define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
-#define ADMBAnalyserDetOffOverrideString    "ADMBAnalyser_DET_OFF_OVERRIDE"
-#define ADMBAnalyserLoadRpDefaultString     "ADMBAnalyser_LOAD_RP_DEFAULT"
 #define ADMBAnalyserAcqStartDelayString     "ADMBAnalyser_ACQ_START_DELAY"
 
 extern int debug_level;
@@ -155,6 +153,7 @@ private:
     epicsMutexId                    liveMutex_;
     bool                            firstConnect_;
     bool                            detectorIsOn_;
+    bool                            prevAcquisitionLive_;  // true once any acquisition has had labviewReady=true
     JsonGenerator                   *jg;
 
     epicsTimeStamp                  acquireStart_;
@@ -182,9 +181,7 @@ private:
     asynStatus                      stopAcquisition();
     asynStatus                      getAcquisitionStats();
     asynStatus                      getAcquisitionImage();
-    asynStatus                      detectorAutoOff();
     asynStatus                      detectorOff();
-    asynStatus                      loadRpDefault();
     asynStatus                      startLiveData();
     asynStatus                      getImageSize();
     asynStatus                      validateImageSize();
@@ -241,7 +238,6 @@ private:
     ImageDataType                   t_Image;
     bool                            last_scan_;
     char*                           substract_images(const char* image1, const char* image2, int length, int dataSize);
-    asynStatus                      reapplyVoltages(const char* contextMsg);
 
 protected:
     int ADMBAnalyserPauseAcq_;
@@ -257,8 +253,6 @@ protected:
     int ADMBAnalyserProgressPct_;
 
     int ADMBAnalyserDetectorOff_;
-    int ADMBAnalyserDetOffOverride_;
-    int ADMBAnalyserLoadRpDefault_;
 
     int ADMBAnalyserEScale_;
     int ADMBAnalyserLScale_;

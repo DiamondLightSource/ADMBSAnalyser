@@ -8,7 +8,6 @@
 //   setEnergyScales()    - energy and lens scale setup
 //   getSpectra()         - spectral data request
 //   substract_images()   - image arithmetic helper (private)
-//   reapplyVoltages()    - voltage reapplication helper
 //   dataCallback()       - acquired image data callback
 //   liveDataCallback()   - live preview data callback
 //   specCallback()       - spectrum data callback
@@ -109,66 +108,6 @@ char* ADMBAnalyser::substract_images(const char* image1, const char* image2,
                    length,
                    reinterpret_cast<int32_t*>(result));
     return result;
-}
-
-
-asynStatus ADMBAnalyser::reapplyVoltages(const char* contextMsg)
-/**
- * Send an energy parameter (delta KE) to LabVIEW to reapply detector voltages.
- *
- * For Fixed/Dither mode: sends CentreKE + small delta, then CentreKE.
- * For Swept mode:        sends StartKE  + small delta, then StartKE.
- *
- * @param contextMsg debug message prefix describing the call context
- * @returns asynStatus from the WriteRead commands
- */
-{
-    int status = asynSuccess;
-    std::string mode = getEAParam("acqMode")->getStringValue();
-
-    if (mode == "Fixed" || mode == "Dither") {
-        double centre_ke = 0.0;
-        getDoubleParam(CentreKE, &centre_ke);
-        double delta = centre_ke * 0.0001;
-
-        setEAParam(CentreKE, centre_ke + delta);
-        std::vector<EAVariable*> v;
-        v.push_back(getEAParam(CentreKE));
-        std::string jsonOut(jg->put(v));
-        DEBUG(0, "Sending CentreKE + delta " << contextMsg << ": " << jsonOut);
-        status = asynWriteRead(jsonOut.c_str(), EA_MAX_STRING);
-
-        v.clear();
-        setEAParam(CentreKE, centre_ke);
-        v.push_back(getEAParam(CentreKE));
-        std::string jsonOut2(jg->put(v));
-        DEBUG(0, "Sending CentreKE " << contextMsg << ": " << jsonOut2);
-        status |= asynWriteRead(jsonOut2.c_str(), EA_MAX_STRING);
-    }
-    else if (mode == "Swept") {
-        double start_ke = 0.0;
-        getDoubleParam(StartKE, &start_ke);
-        double delta = start_ke * 0.0001;
-
-        setEAParam(StartKE, start_ke + delta);
-        std::vector<EAVariable*> v;
-        v.push_back(getEAParam(StartKE));
-        std::string jsonOut(jg->put(v));
-        DEBUG(0, "Sending StartKE + delta " << contextMsg << ": " << jsonOut);
-        status = asynWriteRead(jsonOut.c_str(), EA_MAX_STRING);
-
-        v.clear();
-        setEAParam(StartKE, start_ke);
-        v.push_back(getEAParam(StartKE));
-        std::string jsonOut2(jg->put(v));
-        DEBUG(0, "Sending StartKE " << contextMsg << ": " << jsonOut2);
-        status |= asynWriteRead(jsonOut2.c_str(), EA_MAX_STRING);
-    }
-
-    if (!status)
-        detectorIsOn_ = true;  // reapplyVoltages brings detector voltages back up
-
-    return (asynStatus)status;
 }
 
 

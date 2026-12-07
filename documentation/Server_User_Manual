@@ -69,7 +69,7 @@ Processing commands
 The main work of processing commands is handled in three different ways.
 - When getting a parameter’s value (GET command), the mapped parameter’s value is retrieved; a boolean output indicates if the parameter is unknown, and an error is raised.
 - To set a parameter (SET command), the server checks if the value is new and within limits. If the value is not new i.e. the same as the current value, no action is taken within GenAcqTE, and a successful response is sent to the client. If the value is new and within limits, the value is set using a mapped reference in GenAcqTE, and then the value is checked again to ensure that the new value has been set.
-- Each of the ACTION commands are handled differently: the START, STOP, LOAD_RP_DEFAULT, and DET_OFF actions operate the corresponding button on the Front
+- Each of the ACTION commands are handled differently: the START, STOP, and DET_OFF actions operate the corresponding button on the Front
 Panel of GenAcqTE.
 GET_IMAGE initiates a write over the data socket of a header with details on the image and the current and cumulative frames; and GET_IMAGE_STATS writes only the
 data header to the data socket. The data header includes a value for the overall state, combining values for the AcqState and MOVINGFlag from the GenAcqTE Front Panel.

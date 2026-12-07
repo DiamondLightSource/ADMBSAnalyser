@@ -165,7 +165,6 @@ Contains the acquisition thread entry points and all state-machine helpers:
 | `getAcquisitionStats()` | Request acquisition status via JSON |
 | `getAcquisitionImage()` | Request current image frame via JSON |
 | `detectorOff()` | Send DET_OFF command |
-| `detectorAutoOff()` | Conditional DET_OFF (checks override flag) |
 | `handleAcquisitionWaitingState()` | Reset counters, wait for start event, configure energy scales |
 | `processReceivedImageIndex()` | Validate frame index, handle pre-images and frame skips |
 | `readAndProcessImage()` | Request and read a full image frame |
@@ -209,7 +208,6 @@ Handles all image and spectra data processing:
 | `getImageSize()` | Update image dimension parameters from hardware |
 | `validateImageSize()` | Guard against zero-dimension images |
 | `substract_images()` | Per-pixel image subtraction (used for Fixed-mode last-scan correction) |
-| `reapplyVoltages()` | Send energy ± delta to force A1Soft to re-apply HV supplies |
 
 ### 3.5 ADMBParameterManager — EA parameter table
 
@@ -396,8 +394,6 @@ Both modes support `ADImageMultiple`: after `numImages` full scans complete, the
 | Wrong frame index returned on the last frame of a swept scan | Index is corrected by detecting a shift of exactly `numSteps` and overwriting `receivedIndex = currentIndex` |
 | `Image32Main` contains zeros for the last scan in fixed mode | Corrected in `dataCallback()` by computing `Image32Main_corrected = ImageBuff_current − ImageBuff_previous`, stored in `pArrays[2]` before the callback |
 | LabVIEW drops the connection on inactivity | On reconnect, a forced disconnect/reconnect cycle (`pasynCommonSyncIO->disconnectDevice` + `connectDevice`) with a 1-second sleep is performed |
-| Voltages not re-applied if acquisition restarts quickly | Before sending the START action the driver calls `reapplyVoltages()`, which sends the energy parameter twice (value + tiny delta, then original value) to force A1Soft to re-apply HV supplies |
-| SET of unchanged value has no effect in A1Soft | The `reapplyVoltages()` workaround relies on the delta ensuring the value is seen as changed |
 | **Zero-dimension placeholder header before each frame (scan 2 onwards)** | LabVIEW writes a 40-byte header with `imgWidth = imgHeight = 0` to the data socket before the real frame header for every scan after the first. `asynDataWriteRead` detects this (width = 0 or height = 0 with a valid marker), immediately reads the follow-up 40-byte header, and processes the real frame normally. If the follow-up header marker is unexpected, `flushData()` is called to resync. |
 | `state` field is always 0 for finite-scan acquisitions | The driver does not rely on `state` to detect acquisition completion; it uses frame-index tracking (`lastIndex`) instead |
 
@@ -533,7 +529,6 @@ PV prefix: `$(P)$(R)` (e.g. `BL05I-EA-SIM-02:`)
 | PV | Type | Description |
 |---|---|---|
 | `DetectorOff` | bo | Manually switch off detector voltages |
-| `DetectorOffOverride` | bo/bi | Override automatic detector-off (0=Auto, 1=Override) |
 
 ### Progress and timing
 
@@ -614,7 +609,7 @@ The following issues (identified during code review) were addressed:
 
 | Issue | Fix |
 |---|---|
-| **Duplicate voltage re-application code in four places** | Extracted into `reapplyVoltages(const char* contextMsg)`, called from both `writeInt32()` branches |
+| **Duplicate voltage re-application code in four places** | ~~Extracted into `reapplyVoltages()`~~ — subsequently removed entirely; LabVIEW reapplies voltages itself after parameter changes |
 | **O(N) parameter name lookup** | Added `paramNameMap` (a `std::map<std::string, int>`) populated in `createEAParam()`; `getParamIndex()` is now O(log N) |
 | **Excessive thread stack size** (240 MB total for 2 threads) | Replaced `RETURN_BUFFER_DATA * 3` with `THREAD_STACK_SIZE = 4 * 1024 * 1024` (4 MB); image buffers moved to the heap |
 | **`createEAParams` / `updateParameters` memory leaks** | `paramMap` changed from `std::map<int, EAVariable*>` to `std::map<int, std::unique_ptr<EAVariable>>`; ownership is now explicit |

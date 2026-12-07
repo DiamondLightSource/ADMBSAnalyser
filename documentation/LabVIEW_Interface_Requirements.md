@@ -211,12 +211,6 @@ All parameters below are transferred over the JSON control channel. The JSON par
 | `passEnergy` | Enum/String | `PE001`, `PE002`, `PE005`, `PE010`, `PE020`, `PE030`, `PE050`, `PE100`, `PE200` | `PassEnergy` | Pass energy selection |
 | `deflX` | Float | | `DeflX` | Deflector X |
 | `deflY` | Float | | `DeflY` | Deflector Y |
-| `addFms` | Unsigned Int | | `AddFms` | Additional frames |
-| `regName` | String | | `RegName` | Region name |
-| `nameString` | String | | `NameString` | Measurement name |
-| `relativePath` | String | | `RelativePath` | Relative file path for data saving |
-| `comment1` | String | | `Comment1` | Free-text comment |
-| `startTime` | String | | `StartTime` | Start time string |
 | `startX` | Integer | > 0 | `StartX` | Detector ROI start column |
 | `startY` | Integer | > 0 | `StartY` | Detector ROI start row |
 | `endX` | Integer | > 0 | `EndX` | Detector ROI end column |
@@ -224,8 +218,6 @@ All parameters below are transferred over the JSON control channel. The JSON par
 | `numSlice` | Integer | > 0 | `NumSlice` | Number of spatial slices |
 | `softBinX` | Integer | > 0 | `SoftBinX` | Software binning in X (triggers image size recalculation) |
 | `softBinY` | Integer | > 0 | `SoftBinY` | Software binning in Y (triggers image size recalculation) |
-| `spinOffs` | Float | | `SpinOffs` | Spin offset |
-| `presentation` | Enum | `EDC`, `IMAGE`, `Y Distribution` | `Presentation` | Data presentation mode |
 
 > **Mode constraints enforced by the C++ driver:**
 > - `NumSteps` cannot be set in Fixed or Dither mode.
@@ -239,16 +231,9 @@ These are returned in GET responses and in responses to every SET command. The C
 | JSON name | Type | EPICS PV suffix | Notes |
 |-----------|------|-----------------|-------|
 | `actScans` | Unsigned Int | `ActScans_RBV` | Number of active/completed scans (reported by LabVIEW) |
-| `dateNumber` | Boolean | `DateNumber_RBV` | |
-| `dbl10` | Float | `Dbl10_RBV` | Spare double |
 | `firstEnergy` | Float | `FirstEnergy_RBV` | First energy step |
-| `fitting` | Enum | `Fitting_RBV` | Peak fitting mode: `NONE`, `GAUSSIAN`, `FERMI` |
-| `generatedName` | String | `GeneratedName_RBV` | Auto-generated file name |
-| `locDet` | Boolean | `LocDet_RBV` | Local detector flag |
 | `numSteps` | Unsigned Int | `NumSteps_RBV` | Actual number of steps (set indirectly via EndKE) |
 | `totSteps` | Unsigned Int | `TotSteps_RBV` | Total steps across all scans |
-| `regNum` | Unsigned Int | `RegNum_RBV` | Region number |
-| `spin` | Boolean | `Spin_RBV` | Spin channel flag |
 | `width` | Float | `Width_RBV` | Energy window width |
 | `Discr` | Integer | `Discr_RBV` | Discriminator threshold |
 | `adcMask` | Integer | `AdcMask_RBV` | ADC channel mask |
@@ -266,11 +251,8 @@ These are returned in GET responses and in responses to every SET command. The C
 | `XScaleMax` | Float | `XScaleMax_RBV` | Lens/X scale maximum |
 | `XScaleMin` | Float | `XScaleMin_RBV` | Lens/X scale minimum |
 | `XScaleName` | String | `XScaleName_RBV` | X axis label |
-| `PsuMode` | String | `PsuMode_RBV` | PSU operating mode |
 | `OverRange` | Boolean | `OverRange_RBV` | Over-range flag |
 | `OverRArr` | String (serialised bool array) | `OverRArr_RBV` | Per-channel over-range array |
-| `Progress` | Integer | `Progress_RBV` | Acquisition progress (0–100) reported by LabVIEW |
-| `xtab` | Integer | *(internal)* | Look-up table index |
 
 > **Image size parameters:** `startX`, `startY`, `endX`, `endY`, `softBinX`, `softBinY` are sent by the C++ driver but are also read back from LabVIEW. Changes to any of them trigger an image dimension recalculation in the driver. The resulting `NDArraySizeX` / `NDArraySizeY` EPICS parameters are derived from these values.
 

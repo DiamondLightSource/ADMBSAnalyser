@@ -14,7 +14,6 @@
 //   getAcquisitionStats()       - request acquisition status via JSON
 //   getAcquisitionImage()       - request current image frame via JSON
 //   detectorOff()               - send detector-off command to LabVIEW
-//   detectorAutoOff()           - conditional detector-off (checks override flag)
 //
 // State-machine helper methods:
 //   handleAcquisitionWaitingState()     - reset counters and wait for start event

@@ -157,7 +157,6 @@ asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
             case GET_IMG: DEBUG(2, "ACTION: GET_IMG");break;
             case DETECTOR_OFF: DEBUG(2, "ACTION: DETECTOR_OFF");break;
             case LIVE_DATA: DEBUG(2, "ACTION: LIVE_DATA");break;
-            case LOAD_RP_DEFAULT: DEBUG(2, "ACTION: LOAD_RP_DEFAULT");break;
             default: DEBUG(2, "ACTION: UNKNOWN");break;
         }
     }

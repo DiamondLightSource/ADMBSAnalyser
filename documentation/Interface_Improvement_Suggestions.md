@@ -25,7 +25,9 @@ These are advisory recommendations only and are independent of the normative req
 
 **Current behaviour:** LabVIEW ignores a SET command when the new value is identical to the current value, and returns `OK` without touching the hardware.
 
-**Problem:** This is normally harmless, but after certain configuration changes the detector voltages need to be physically reapplied even when the energy parameter has not numerically changed. Because LabVIEW silently discards the SET, the C++ driver contains a workaround function `reapplyVoltages()` that:
+**Current behaviour (resolved):** This workaround (`reapplyVoltages()`) was previously implemented in the driver but has since been removed. The driver now follows LabVIEW's own behaviour and does not send redundant energy perturbations before acquisition.
+
+**Original problem:** After certain configuration changes the detector voltages needed to be physically reapplied even when the energy parameter had not numerically changed. Because LabVIEW silently discards the SET, the C++ driver used to contain a workaround function `reapplyVoltages()` that:
 
 1. Sends `SET centreKe = <current_value> × 1.0001` (a tiny perturbation to make the value "new").
 2. Waits for `OK`.

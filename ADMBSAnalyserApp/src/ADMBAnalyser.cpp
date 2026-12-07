@@ -79,6 +79,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     int status = asynSuccess;
     ADMBAnalyserParamsInstantiated_ = false;
     detectorIsOn_ = true;  // conservative: assume on until we know otherwise
+    prevAcquisitionLive_ = false;  // no prior acquisition on data port at IOC start
 
     portUser_  = NULL;
     portDataUser_ = NULL;
@@ -110,8 +111,6 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,         &ADMBAnalyserProgressCounter_);
     createParam(ADMBAnalyserProgressPctString,       asynParamInt32,         &ADMBAnalyserProgressPct_);
     createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,         &ADMBAnalyserDetectorOff_);
-    createParam(ADMBAnalyserDetOffOverrideString,    asynParamInt32,         &ADMBAnalyserDetOffOverride_);
-    createParam(ADMBAnalyserLoadRpDefaultString,     asynParamInt32,         &ADMBAnalyserLoadRpDefault_);
     createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
     createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
     createParam(ADMBAnalyserStepNumberString,        asynParamInt32,         &ADMBAnalyserStepNumber_);
@@ -151,8 +150,6 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     status |= setIntegerParam(ADMBAnalyserProgressPct_,        0);
     status |= setIntegerParam(NDArrayCallbacks,                1);
     status |= setIntegerParam(ADMBAnalyserDetectorOff_,        0);
-    status |= setIntegerParam(ADMBAnalyserDetOffOverride_,     0);
-    status |= setIntegerParam(ADMBAnalyserLoadRpDefault_,      0);
     status |= setIntegerParam(ADMBAnalyserStepNumber_,         0);
     status |= setIntegerParam(ADMBAnalyserScanNumber_,         0);
     status |= setDoubleParam(ADMBAnalyserScanTime_,            0.0);
@@ -234,7 +231,7 @@ ADMBAnalyser::~ADMBAnalyser()
 // ADMBAnalyserTask(), ADMBAnalyserLiveDataTask()
 // -> moved to ADMBAcquisitionController.cpp
 
-// setEnergyScales(), getSpectra(), substract_images(), reapplyVoltages(),
+// setEnergyScales(), getSpectra(), substract_images(),
 // dataCallback(), liveDataCallback(), getImageSize(), specCallback(), validateImageSize()
 // -> moved to ADMBDataProcessor.cpp
 
@@ -313,21 +310,51 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         }
     }
 
-    // Block EA / driver parameters from being written while acquiring.
-    // ADDriver base-class params (index < FIRST_MBS_DETECTOR_PARAM) are allowed
+    // Block or allow MBS parameters during acquisition according to mode-dependent rules.
+    // ADDriver base-class params (index < FIRST_MBS_DETECTOR_PARAM) are always allowed
     // through so they can be handled by ADDriver::writeInt32 without triggering
     // a spurious "read-only" error (e.g. POOL_POLL_STATS, NDArrayCallbacks).
-    // AbortAfterScan, PauseAcqand LiveDataEnabled must also be writable mid-acquisition.
+    // Control params (ADAcquire, ADReadStatus, AbortAfterScan, PauseAcq, DetectorOff,
+    // LiveDataEnabled) are always writable regardless of acquisition state.
     getIntegerParam(ADAcquire, &isAquiring);
-    if ((isAquiring)
+    if (isAquiring
         && (varIndex != ADAcquire)
         && (varIndex != ADReadStatus)
         && (varIndex != ADMBAnalyserAbortAfterScan_)
         && (varIndex != ADMBAnalyserPauseAcq_)
+        && (varIndex != ADMBAnalyserDetectorOff_)
         && (varIndex != ADMBAnalyserLiveDataEnabled_)
         && (varIndex >= FIRST_MBS_DETECTOR_PARAM)) {
-        setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
-        return asynError;
+
+        mode = getEAParam("acqMode")->getStringValue();
+
+        // These parameters will cause LabVIEW to abort the acquisition if changed.
+        if (varIndex == LensMode || varIndex == PassEnergy || varIndex == AcqMode || varIndex == DithSteps) {
+            setStringParam(ADStatusMessage, "ERROR: Parameter cannot be changed during acquisition");
+            DEBUG(0, "Parameter " << reasonName << " cannot be changed during acquisition (would abort LabVIEW).");
+            return asynError;
+        }
+
+        // NumScans (and ADNumExposures which maps to it) can be updated in all modes, but
+        // only if the new value exceeds currentScan + 1.  Requiring at least two scans of
+        // headroom avoids a race where LabVIEW finishes the current scan (and stops) before
+        // the driver has processed the updated NumScans value, leaving the driver stuck acquiring.
+        if (varIndex == NumScans || varIndex == ADNumExposures) {
+            int currentScan = 0;
+            getIntegerParam(ADMBAnalyserScanNumber_, &currentScan);
+            if (value <= currentScan + 1) {
+                setStringParam(ADStatusMessage, "ERROR: NumScans must be at least 2 greater than current scan number during acquisition");
+                DEBUG(0, "NumScans value " << value << " must be > currentScan+1 (" << (currentScan + 1) << ") to avoid a race condition.");
+                return asynError;
+            }
+            // Value is acceptable; allow the write to proceed.
+        }
+        else {
+            // No other integer parameters may be changed during acquisition in any mode.
+            setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
+            DEBUG(0, "Parameter " << reasonName << " is read-only during acquisition, write attempt ignored.");
+            return asynError;
+        }
     }
 
     // Perform checks on the mode to see if the parameter is allowed to be changed
@@ -376,9 +403,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         std::string listStr;
         getStringParam(listParamIdx, listStr);
         std::vector<std::string> listItems;
-        // SlitNo: prepend "0" (open/no-slit) to mirror the enum choices shown in the mbbo/mbbi
-        if (varIndex == SlitNo)
-            listItems.push_back("0");
         std::stringstream ssList(listStr);
         std::string listItem;
         while (std::getline(ssList, listItem, ',')) {
@@ -413,32 +437,9 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 
     else if (varIndex == ADAcquire) {
         if (value && (adstatus == ADStatusIdle || adstatus == ADStatusError || adstatus == ADStatusAborted)){
-            DEBUG(0, "Start acquisition has been initiated");
-
-            // Check for mode = Auto and only then turn on the detector automatically
-            int detOffOverride = 0;
-            getIntegerParam(ADMBAnalyserDetOffOverride_, &detOffOverride);
-
-            if (detOffOverride == 0){
-                // reapplyVoltages() sends two SET commands (energy nudge + restore)
-                // to LabVIEW immediately before signalling the acquisition loop.
-                // In most modes this leaves LabVIEW in a transient MOVING state
-                // (re-applying lens voltages) when the STATE_MACHINE loop sends
-                // START moments later; LabVIEW's swept acquisition cannot accept
-                // START while MOVING and silently aborts.  Skip it for Swept mode
-                // — the voltages are already set correctly from the user's parameter
-                // writes.  Somehow, fixed mode appears unaffected.
-                std::string currentMode = getEAParam("acqMode")->getStringValue();
-                // if (currentMode != "Swept") {
-                if (currentMode == "Fixed") {
-                    status = reapplyVoltages("prior to starting to re-apply voltages");
-                }
-            }
-
             // Now send an event to wake up the electronAnalyser task.
-            DEBUG(0, "Energy set, signalling acquisition loop");
+            DEBUG(0, "Start acquisition has been initiated; signalling acquisition loop.");
             epicsEventSignal(this->startEventId_);
-
         }
 
         if (!value && (adstatus != ADStatusIdle)){
@@ -449,9 +450,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             status = detectorOff();
             // Reset the paused state
             setIntegerParam(ADMBAnalyserPauseAcq_, 0);
-            // This is an abort so turn on the automatic safety
-            DEBUG(0, "Aborting - turn on override and set acquire off");
-            setIntegerParam(ADMBAnalyserDetOffOverride_, 0);
+            DEBUG(0, "Aborting - set acquire off");
             setIntegerParam(ADAcquire, 0);
             setIntegerParam(ADStatus, ADStatusAborted);
             callParamCallbacks();
@@ -545,14 +544,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         alternateVariableValue = value;
     }
 
-    else if (varIndex == ADMBAnalyserDetOffOverride_) {
-        setIntegerParam(varIndex, value);
-        if (value == 1){
-            // First send out an energy parameter that will reapply the voltages
-            status = reapplyVoltages("as mode set to override");
-        }
-    }
-
     else if (varIndex == ADReadStatus) {
         // ADReadStatus (param ~94, "READ_STATUS") is written with value=1 by a
         // periodic 1-second EPICS scan record to trigger the heartbeat getAll()
@@ -593,10 +584,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 
     else if (varIndex == ADMBAnalyserDetectorOff_) {
         status = detectorOff();
-    }
-
-    else if (varIndex == ADMBAnalyserLoadRpDefault_) {
-        status = loadRpDefault();
     }
     
     // For parameters which are mapped to EAVariables but don't require any special handling,
@@ -664,10 +651,6 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         setIntegerParam(ADNumExposures, value);
     }
 
-    if ((varIndex != ADAcquire) && (varIndex != ADReadStatus) && (varIndex != ADMBAnalyserDetectorOff_) && (varIndex != ADMBAnalyserLoadRpDefault_)) {
-        detectorAutoOff();
-    }
-
     callParamCallbacks();
     DEBUG(3, "writeInt32 completed for parameter " << reasonName);
 
@@ -732,6 +715,27 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         else if (varIndex == EndKE){
             setStringParam(ADStatusMessage, "ERROR: Cannot set end KE in dither mode");
             setIntegerParam(ADStatus, ADStatusError);
+            return asynError;
+        }
+    }
+
+    // Block or allow float parameters during acquisition according to mode-dependent rules.
+    int isAcquiring = 0;
+    getIntegerParam(ADAcquire, &isAcquiring);
+    if (isAcquiring) {
+        if (mode == "Fixed" || mode == "FixedTrigd") {
+            // In Fixed/FixedTriggered modes, exposure time, centre kinetic energy, and
+            // deflector X/Y may be updated mid-acquisition without interrupting LabVIEW.
+            if (varIndex != ADAcquireTime && varIndex != CentreKE && varIndex != DeflX && varIndex != DeflY) {
+                setStringParam(ADStatusMessage, "ERROR: Parameter is read-only during acquisition in this mode");
+                DEBUG(0, "Parameter " << reasonName << " is read-only during acquisition in " << mode << " mode.");
+                return asynError;
+            }
+        }
+        else {
+            // In Dither and Swept modes, no float parameters can be changed during acquisition.
+            setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
+            DEBUG(0, "Parameter " << reasonName << " is read-only during acquisition, write attempt ignored.");
             return asynError;
         }
     }
@@ -862,8 +866,6 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         status = ADDriver::writeFloat64(pasynUser, value);
     }
 
-    detectorAutoOff();
-
     callParamCallbacks();
     DEBUG(3, "writeFloat64 completed for parameter " << reasonName);
 
@@ -958,9 +960,6 @@ asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int valu
 
     std::vector<std::string> allowed_values;
     if (listParamIndex != -1) {
-        // SlitNo: prepend "0" (open/no-slit) to mirror doCallbacksEnum and syncEnumIndex behaviour
-        if (varIndex == SlitNo)
-            allowed_values.push_back("0");
         std::string listStr;
         getStringParam(listParamIndex, listStr);
         std::stringstream ss(listStr);

@@ -60,7 +60,6 @@ A full list of allowed commands, a description of each command, and a descriptio
     GET_IMAGE           Initiate a transfer of the last received image
     GET_ACQ_STATS       Get the current acquired image stats: index and a
                         boolean indicating if acquisition is finished
-    LOAD_RP_DEFAULT     Loads the default RegionParam values
     DET_OFF             Turn the detector off
 
 

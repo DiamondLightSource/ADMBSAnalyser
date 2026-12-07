@@ -1,0 +1,24 @@
+# Requirements for the LabVIEW Analyser Simulator and its test suite
+#
+# Python >= 3.10 required (uses structural pattern matching — PEP 634).
+# Python 3.11 or 3.12 are the recommended interpreters.
+#
+# Set up a virtual environment once:
+#
+#   python3.11 -m venv etc/.venv
+#   source etc/.venv/bin/activate
+#   pip install -r etc/requirements-simulator.txt
+#
+# Then run the simulator or tests with the activated environment.
+
+# ---------------------------------------------------------------------------
+# Runtime
+# ---------------------------------------------------------------------------
+numpy>=1.20          # fast synthetic image generation (pure-Python fallback exists)
+matplotlib>=3.5      # GUI plots in client_simulator.py
+
+# ---------------------------------------------------------------------------
+# Testing
+# ---------------------------------------------------------------------------
+pytest>=7.4
+pytest-cov>=4.1      # optional: coverage reporting (pip install pytest-cov)

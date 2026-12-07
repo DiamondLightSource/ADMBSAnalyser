@@ -14,7 +14,6 @@
 //   getAcquisitionStats()       - request acquisition status via JSON
 //   getAcquisitionImage()       - request current image frame via JSON
 //   detectorOff()               - send detector-off command to LabVIEW
-//   detectorAutoOff()           - conditional detector-off (checks override flag)
 //
 // State-machine helper methods:
 //   processReceivedImageIndex()         - validate index, handle pre-images and frame skips
@@ -142,6 +141,12 @@ asynStatus ADMBAnalyser::detectorOff()
 
     asynStatus status = asynSuccess;
 
+    // Skip the network round-trip if we already know the detector is off
+    if (!detectorIsOn_) {
+        DEBUG(3, "DetectorOff skipped — detector already off");
+        return status;
+    }
+
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->detectorOff(jg->currentCommandIndex()+1));
     sprintf(cmd, jsonOut.c_str() );
@@ -154,60 +159,6 @@ asynStatus ADMBAnalyser::detectorOff()
     return status;
 }
 
-
-asynStatus ADMBAnalyser::loadRpDefault()
-{
-    DEBUG(5, "ADMBAnalyser::loadRpDefault() has been called.");
-
-    DEBUG(2, "Loading region parameter defaults...");
-
-    asynStatus status = asynSuccess;
-
-    char cmd[EA_MAX_STRING];
-    std::string jsonOut(jg->loadRpDefault(jg->currentCommandIndex()+1));
-    sprintf(cmd, jsonOut.c_str());
-    DEBUG(3, "Load RP Default Command: " << cmd);
-    status = asynWriteRead(cmd, EA_MAX_STRING);
-
-    return status;
-}
-
-
-asynStatus ADMBAnalyser::detectorAutoOff()
-{
-    DEBUG(5, "ADMBAnalyser::detectorAutoOff() has been called.");
-
-    asynStatus status = asynSuccess;
-
-    // Skip the network round-trip if we already know the detector is off
-    if (!detectorIsOn_) {
-        DEBUG(3, "Auto detectorOff skipped — detector already off");
-        return status;
-    }
-
-    // Check we are not acquiring
-    int isAcquiring;
-    getIntegerParam(ADAcquire, &isAcquiring);
-    if (isAcquiring){
-        // Do not send the auto detectorOff during an acquisition
-        DEBUG(0, "Auto detectorOff not active during an acquisition");
-        return status;
-    }
-
-    // Check the flag override flag is not set
-    int detOffOverride;
-    getIntegerParam(ADMBAnalyserDetOffOverride_, &detOffOverride);
-    if (detOffOverride){
-        // Do not send the auto detectorOff if the override is active
-        DEBUG(0, "Auto detectorOff not active due to override");
-        return status;
-    }
-
-    DEBUG(2, "Auto detectorOff executing...");
-    status = detectorOff();
-
-    return status;
-}
 
 
 asynStatus ADMBAnalyser::startLiveData()
@@ -342,7 +293,6 @@ bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int
             setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
             callParamCallbacks();
             acquire = 0;
-            detectorAutoOff();
         } else {
             // Inform the Labview software to start acquiring again
             DEBUG(0, "Experiment yet incomplete. " << imageCounter << "/" << numImages << " images done, starting acquisition again.");
@@ -419,8 +369,7 @@ void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumbe
             abortScanNumber = completedScans + 1;
             DEBUG(2, "Setting abort current scan number to :" << abortScanNumber);
         } else if ((mode != "Swept") || ((mode == "Swept") && (abortScanNumber == completedScans))) {
-            DEBUG(0, "Aborting after scan " << completedScans << "- turn on detector override and set acquire off");
-            setIntegerParam(ADMBAnalyserDetOffOverride_, 0);
+            DEBUG(0, "Aborting after scan " << completedScans << " - set acquire off");
             setIntegerParam(ADAcquire, 0);
         }
     }
@@ -484,6 +433,10 @@ asynStatus ADMBAnalyser::handleImageDataReading(int currentIndex, int &receivedI
             setDoubleParam(ADMBAnalyserLastScanTime_, time_diff);
             epicsTimeGetCurrent(&scanStart_);
             setIntegerParam(ADMBAnalyserPreProgress_, 0);
+            // LabVIEW automatically reapplies detector voltages after each scan
+            // completes (ready for the next scan or the end of the acquisition),
+            // so the detector is on again from this point.
+            detectorIsOn_ = true;
         }
 
         setIntegerParam(ADMBAnalyserStepNumber_, currentScanStepNumber);
@@ -511,7 +464,6 @@ void ADMBAnalyser::handleAcquisitionEndSequence(int &acquire)
         stopAcquisition();
         setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
         callParamCallbacks();
-        detectorAutoOff();
         epicsEventSignal(this->stopEventId_);
     }
 }
@@ -700,6 +652,7 @@ bool ADMBAnalyser::processNewIndex(
         if (receivedActScan == 0) {
             DEBUG(0, "LabVIEW ready: actScans reset to 0, new acquisition is live.");
             labviewReady = true;
+            prevAcquisitionLive_ = true;
             if (receivedIndex == 0) {
                 // Index 0 is a readiness signal in Fixed/Dither mode, not a data frame.
                 // Consume it and re-poll for the first real frame (index 1).
@@ -716,7 +669,23 @@ bool ADMBAnalyser::processNewIndex(
                   << "). Recovering data for final frame " << receivedIndex
                   << "; preceding frame(s) are unavailable.");
             labviewReady = true;
+            prevAcquisitionLive_ = true;
             // Do NOT return — fall through to process this frame's image data.
+        } else if (!prevAcquisitionLive_) {
+            // No previous acquisition was ever live on the data port (e.g. first
+            // acquisition after IOC start), so there are no stale frames from a prior
+            // run to guard against.  LabVIEW may have omitted the actScans=0 reset
+            // because the data port was not yet synchronised at startup.
+            // Bypass the actScans=0 gate and treat this frame as live data.
+            // Frame 0 (the normal readiness signal) was missed but currentIndex is
+            // already 1 in Fixed/Dither mode, so processing starts correctly.
+            DEBUG(3, "Bypassing actScans=0 gate: no prior acquisition was active "
+                  << "(first run after IOC start).");
+            DEBUG(2, "Processing frame " << receivedIndex
+                  << " directly (actScans=" << receivedActScan << ").");
+            labviewReady = true;
+            prevAcquisitionLive_ = true;
+            // Do NOT return — fall through to process this frame.
         } else {
             // Stale header from the previous acquisition: discard it.
             DEBUG(0, "Ignoring stale frame with index " << receivedIndex
@@ -958,6 +927,21 @@ void ADMBAnalyser::ADMBAnalyserTask()
         // -------------------------------------------------------------------
         else {
             if (!pauseAcquire && ADMBAnalyserParamsInstantiated_) {
+                // Refresh numScans from the EAVariable in case it was changed mid-acquisition.
+                // totSteps must be kept consistent so that all terminal conditions
+                // (handleUnchangedIndexConditions, processNewIndex) and the scan counter
+                // cap in advanceAcquisitionCounters all use the updated value.
+                {
+                    int newNumScans = getEAParam("numScans")->getIntValue();
+                    if (newNumScans != numScans) {
+                        DEBUG(0, "numScans updated mid-acquisition: " << numScans << " -> " << newNumScans);
+                        numScans = newNumScans;
+                        totSteps = (mode == "Swept") ? numScans * numSteps : numScans;
+                        setIntegerParam(ADMBAnalyserTotalProgress_, totSteps);
+                        setIntegerParam(TotSteps, totSteps);
+                    }
+                }
+
                 setStringParam(ADStatusMessage, "Acquiring data...");
                 DEBUG(2, "Acquiring data... attempting to read image index " << currentIndex);
                 DEBUG(2, "\tprevious scan=" << previousScanNumber << ", current scan=" << currentScanNumber << ", current scan step=" << currentScanStepNumber);

@@ -8,3 +8,11 @@ O.*
 doxygen
 iocs
 .vscode
+
+# Python virtual environments (etc/simulator/.venv/)
+.venv/
+
+# Python bytecode cache
+__pycache__/
+*.pyc
+*.pyo
