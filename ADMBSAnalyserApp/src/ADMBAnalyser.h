@@ -8,6 +8,7 @@
 #include <map>
 #include <string>
 #include <memory>
+#include <vector>
 
 // Asyn driver includes
 #include "asynOctetSyncIO.h"
@@ -73,6 +74,21 @@ extern int debug_level;
 
 void set_debug_level(unsigned int level);
 
+// Logging policy (Phase 7, documentation/REFACTORING_PLAN.md): debugLevel is 0-5, higher is
+// more verbose, each level includes everything from the levels below it. Recommended default
+// for production use is 2 (errors, warnings, and key lifecycle events incl. acquisition
+// start/succeeded/failed summaries; excludes high-volume per-operation/per-poll detail).
+//   0  ERROR/CRITICAL  operation failed / driver cannot continue safely (connection failure,
+//                      malformed JSON reply, marker != 0xF0F0, SET rejected by LabVIEW, or an
+//                      acquisition failing to start/complete)
+//   1  WARNING         unexpected but handled condition the operator should be aware of
+//                      (parameter write blocked, frame-index skip/quirk recovered, watchdog hit)
+//   2  INFO            normal lifecycle event (connected/disconnected, acquisition/live-data
+//                      started or stopped, scan completed, mode changed)
+//   3  DEBUG           per-operation detail useful when diagnosing a specific issue (parameter
+//                      name/value written, JSON command/response strings, frame dimensions)
+//   4  DEBUG (verbose) high-frequency per-operation detail (per-poll status, array counters)
+//   5  TRACE           function entry/exit ("X has been called"), per-iteration/per-lookup detail
 #define DEBUG(level, message) { \
   if (debug_level >= level) { \
     char buff[32];\
@@ -162,8 +178,12 @@ private:
     epicsMutexId                    liveMutex_;
     bool                            firstConnect_;
     bool                            detectorIsOn_;
-    bool                            prevAcquisitionLive_;  // true once any acquisition has had labviewReady=true
-    JsonGenerator                   *jg;
+    std::unique_ptr<JsonGenerator>  jg;
+
+    // id of the last GET_ACQ_STATS/GET_IMAGE command sent, used to verify the
+    // corresponding StatsFrame/DataFrame's msgId before trusting it as fresh data.
+    int                             lastAcqStatsMsgId_;
+    int                             lastImgMsgId_;
 
     epicsTimeStamp                  acquireStart_;
     epicsTimeStamp                  scanStart_;
@@ -183,9 +203,7 @@ private:
     std::string                     makeGetRandoms();
     asynStatus                      dataCallback(char *pData, int width, int height, int index); //byteStream
     asynStatus                      liveDataCallback(char *pData, int width, int height, int index=1); //byteStream
-    asynStatus                      specCallback(EASpectrum spec);
     asynStatus                      updateParameters();
-    asynStatus                      getSpectra();
     asynStatus                      startAcquisition();
     asynStatus                      stopAcquisition();
     asynStatus                      getAcquisitionStats();
@@ -200,12 +218,10 @@ private:
     bool                            handleMultiImageSequence(int &acquire, int &imageCounter, int &numImages, int &imageMode,
                                                              int &numScans, int &previousScanNumber, int &currentScanNumber,
                                                              int &currentIndex, int &lastIndex, int &receivedIndex,
-                                                             int &currentPreImage, int &imageAcqCounter, std::string &mode,
-                                                             bool &labviewReady);
+                                                             int &currentPreImage, int &imageAcqCounter, std::string &mode);
     asynStatus                      processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
                                                               int &currentScanNumber, int &currentPreImage, int &totPreImages,
-                                                              int numSteps, std::string &mode, int &acquisitionState,
-                                                              int maxPlausibleIndex);
+                                                              int numSteps, std::string &mode, int &acquisitionState);
 
     // Additional helper methods for error handling, abort logic, and protocol operations
     asynStatus                      handleAcquisitionStatsError(int connectionStatus, const std::string &mode);
@@ -228,19 +244,17 @@ private:
                                                                    int acquisitionState, int receivedActScan,
                                                                    int numScans, std::string &mode,
                                                                    int &previousScanNumber, int currentScanNumber,
-                                                                   int &stuckSentinelCount, int &acquire,
-                                                                   bool labviewReady);
-    bool                            processNewIndex(bool &labviewReady, int &lastIndex, int &currentIndex,
+                                                                   int &stuckSentinelCount, int &acquire);
+    bool                            processNewIndex(int &lastIndex, int &currentIndex,
                                                    int &nextIndex, int receivedIndex, int totSteps,
                                                    int acquisitionState, int receivedActScan, int numScans,
                                                    std::string &mode, int numSteps, int imageMode, int numImages,
                                                    int &currentScanNumber, int &previousScanNumber,
                                                    int &currentScanStepNumber, int &currentPreImage,
                                                    int &totPreImages, int &imageAcqCounter, int &acquire);
-    bool                            waitForLabViewActScansReset(bool &labviewReady);
 
-    double                          *energy_scale;
-    double                          *lens_scale;
+    std::vector<double>             energy_scale;
+    std::vector<double>             lens_scale;
 
     // Required as temporary fix to Image32Main = 0 for last scan in fixed mode
     enum ImageDataType {
@@ -250,7 +264,7 @@ private:
     ImageDataType                   t_Image;
     bool                            last_scan_;
     bool                            totStepsSeeded_;    // Indicates whether TotSteps has been initially seeded from LabVIEW
-    char*                           substract_images(const char* image1, const char* image2, int length, int dataSize);
+    std::vector<char>               substract_images(const char* image1, const char* image2, int length, int dataSize);
 
 protected:
     int ADMBAnalyserPauseAcq_;

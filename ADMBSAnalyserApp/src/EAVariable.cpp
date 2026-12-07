@@ -61,7 +61,7 @@ EAEnum::EAEnum(std::string n, int v, std::vector<std::string> a_v) : EAVariable(
         allowed_values.push_back(a_v.at(i));
     }
     if (a_v.size() == 0) {
-        //std::cout<<"WARNING: enum """<<n<<""" has no values"<<std::endl;
+        declareError("enum \"" + n + "\" has no allowed values");
         allowed_values.push_back("");
     }
 }
@@ -69,7 +69,13 @@ EAEnum::EAEnum(std::string n, int v, std::vector<std::string> a_v) : EAVariable(
 EAEnum::~EAEnum() {}
 
 std::string EAEnum::getStringValue() {
-    return allowed_values.at(value);}
+    if (value < 0 || static_cast<size_t>(value) >= allowed_values.size()) {
+        declareError("enum " + name + " value index " + toString(value) + " out of range (0.."
+                     + toString(allowed_values.size()) + ")");
+        return allowed_values.empty() ? std::string() : allowed_values.front();
+    }
+    return allowed_values.at(value);
+}
 
 int EAEnum::getIntValue() {return value;}
 
@@ -119,9 +125,14 @@ std::string EAInt::getStringValue() {return toString(value);}
 
 int EAInt::getIntValue() {return value;}
 
-std::string EAInt::getRandomValidValue() {return toString(min + (rand() % (max - min)));}
+std::string EAInt::getRandomValidValue() {
+    if (max <= min) return toString(min);
+    return toString(min + (rand() % (max - min)));
+}
 
-void EAInt::setRandomValue() {value = (min + (rand() % (max - min)));}
+void EAInt::setRandomValue() {
+    value = (max <= min) ? min : (min + (rand() % (max - min)));
+}
 
 int EAInt::setValue(std::string v) {std::stringstream(v.c_str()) >> value;return 0;}
 int EAInt::setValue(int v) {value = v;return 0;}
@@ -141,9 +152,14 @@ std::string EADouble::getStringValue() {return toString(value);}
 
 double EADouble::getDoubleValue() {return value;}
 
-std::string EADouble::getRandomValidValue() {return toString(min + (rand() % ((int)max - (int)min - 1) + (double)rand() / RAND_MAX ) );}
+std::string EADouble::getRandomValidValue() {
+    if (max <= min) return toString(min);
+    return toString(min + (max - min) * ((double)rand() / RAND_MAX));
+}
 
-void EADouble::setRandomValue() {value = ( (min + (rand() % ((int)max - (int)min - 1) + (double)rand() / RAND_MAX ) ) );}
+void EADouble::setRandomValue() {
+    value = (max <= min) ? min : (min + (max - min) * ((double)rand() / RAND_MAX));
+}
 
 int EADouble::setValue(std::string v) {std::stringstream(v.c_str()) >> value;return 0;}
 int EADouble::setValue(double v) {value = v;return 0;}

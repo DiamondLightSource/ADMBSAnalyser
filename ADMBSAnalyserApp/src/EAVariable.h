@@ -7,9 +7,6 @@
 #include "rapidjson.h"
 #include "document.h"
 
-// #include "JsonGenerator.h"
-#include "EAVariable.h"
-
 
 class EAVariable {
 public:
@@ -22,7 +19,7 @@ public:
       EATypeEnum
     };
     EAVariable();
-    ~EAVariable();
+    virtual ~EAVariable();
     virtual int setValue(std::string v);
     virtual int setValue(int i);
     virtual int setValue(double d);

@@ -73,7 +73,7 @@ asynStatus ADMBAnalyser::startAcquisition()
 
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->startAcq(jg->currentCommandIndex()+1));
-    sprintf(cmd, jsonOut.c_str() );
+    snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
     DEBUG(3, "Start Acquisition Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
@@ -96,7 +96,7 @@ asynStatus ADMBAnalyser::stopAcquisition()
 
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->stopAcq(jg->currentCommandIndex() + 1));
-    sprintf(cmd, jsonOut.c_str());
+    snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
     DEBUG(3, "Stop Acquisition Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
@@ -122,7 +122,7 @@ asynStatus ADMBAnalyser::getAcquisitionStats()
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->getAcqStats(jg->currentCommandIndex()+1));
     lastAcqStatsMsgId_ = jg->currentCommandIndex();  // correlated against the response's msgId
-    sprintf(cmd, jsonOut.c_str() );
+    snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
     DEBUG(3, "Get Acquisition Status Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
@@ -141,7 +141,7 @@ asynStatus ADMBAnalyser::getAcquisitionImage()
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->getImg(jg->currentCommandIndex()+1));
     lastImgMsgId_ = jg->currentCommandIndex();  // correlated against the response's msgId
-    sprintf(cmd, jsonOut.c_str() );
+    snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
     DEBUG(3, "Get Image Acquisition Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
@@ -222,7 +222,7 @@ asynStatus ADMBAnalyser::detectorOff()
 
     char cmd[EA_MAX_STRING];
     std::string jsonOut(jg->detectorOff(jg->currentCommandIndex()+1));
-    sprintf(cmd, jsonOut.c_str() );
+    snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
     DEBUG(3, "Detector Off Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
@@ -247,7 +247,7 @@ asynStatus ADMBAnalyser::startLiveData()
         DEBUG(1, "Starting live data...");
         char cmd[EA_MAX_STRING];
         std::string jsonOut(jg->startLiveData(jg->currentCommandIndex() + 1));
-        sprintf(cmd, jsonOut.c_str());
+        snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
         DEBUG(3, "Start Live Data Command: " << cmd);
         status = asynWriteRead(cmd, EA_MAX_STRING);
         if (!status) {

@@ -45,7 +45,7 @@ asynStatus ADMBAnalyser::makeConnection()
 
         if (firstConnect_){
             // Create a Json configuration which will regroup the current analyser parameters.
-            jg = new JsonGenerator();
+            jg.reset(new JsonGenerator());
             jg->UpdateADParamSet();
             DEBUG(1, "New Json generator instance created.");
 
@@ -124,6 +124,9 @@ asynStatus ADMBAnalyser::connect()
         status |= pasynCommonSyncIO->disconnectDevice(tmp);
         status |= pasynCommonSyncIO->connectDevice(tmp);
     }
+    // tmp was only needed to force the reconnect above; release it now rather than leaking
+    // the asynUser pasynCommonSyncIO->connect() allocated for it.
+    pasynCommonSyncIO->disconnect(tmp);
     // Must wait for a short while here, otherwise the LabVIEW application doesn't see the first message.
     sleep(1);
 
@@ -133,8 +136,9 @@ asynStatus ADMBAnalyser::connect()
     } else {
         DEBUG(1, "Connection Success, using port " << driverPort_);
         status |= setIntegerParam(ADMBAnalyserConnected_, 1);
+        ITransport *newTransport = new AsynTransport(portUser_);
         delete controlTransport_;
-        controlTransport_ = new AsynTransport(portUser_);
+        controlTransport_ = newTransport;
     }
 
     return (asynStatus)status;
@@ -163,8 +167,9 @@ asynStatus ADMBAnalyser::connectData()
     } else {
         DEBUG(1, "Data Connection Success, using port " << driverDataPort_);
         status |= setIntegerParam(ADMBAnalyserDataConnected_, 1);
+        ITransport *newTransport = new AsynTransport(portDataUser_);
         delete dataTransport_;
-        dataTransport_ = new AsynTransport(portDataUser_);
+        dataTransport_ = newTransport;
     }
 
     return (asynStatus)status;
@@ -197,8 +202,9 @@ asynStatus ADMBAnalyser::connectLiveData()
     } else {
         DEBUG(1, "Live Data Connection Success, using port " << driverLiveDataPort_);
         status |= setIntegerParam(ADMBAnalyserLiveDataConnected_, 1);
+        ITransport *newTransport = new AsynTransport(portLiveDataUser_);
         delete liveDataTransport_;
-        liveDataTransport_ = new AsynTransport(portLiveDataUser_);
+        liveDataTransport_ = newTransport;
         // Drain any frames buffered on the fresh socket and clear the stale NDArray.
         flushLiveData();
         if (this->pArrays[1]) { this->pArrays[1]->release(); this->pArrays[1] = nullptr; }

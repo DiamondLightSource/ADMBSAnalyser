@@ -98,8 +98,8 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     strcpy(driverDataPort_, driverDataPort);
     strcpy(driverLiveDataPort_, driverLiveDataPort);
     
-    this->energy_scale = (double *)calloc(MAX_ENERGY_SCALE, sizeof(epicsFloat64));
-    this->lens_scale = (double *)calloc(MAX_LENS_SCALE, sizeof(epicsFloat64));
+    this->energy_scale.assign(MAX_ENERGY_SCALE, 0.0);
+    this->lens_scale.assign(MAX_LENS_SCALE, 0.0);
 
     // Create the parameters specific to the MBS electron analyser
     createEAParams();
@@ -229,7 +229,6 @@ ADMBAnalyser::~ADMBAnalyser()
     delete controlTransport_;
     delete dataTransport_;
     delete liveDataTransport_;
-    delete jg;
 }
 
 
@@ -446,7 +445,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             std::vector<EAVariable*> v;
             v.push_back(getEAParam(varIndex));
             std::string jsonOut2(jg->put(v));
-            sprintf(cmd, jsonOut2.c_str());
+            snprintf(cmd, sizeof(cmd), "%s", jsonOut2.c_str());
             status = asynWriteRead(cmd, EA_MAX_STRING);
 
             if (varIndex == AcqMode) {
@@ -458,7 +457,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
                     v.clear();
                     v.push_back(getEAParam(StepSize));
                     std::string jsonOut(jg->put(v));
-                    sprintf(cmd, jsonOut.c_str());
+                    snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
                     status = asynWriteRead(cmd, EA_MAX_STRING);
                 }
             }
@@ -504,7 +503,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         std::vector<EAVariable*> v;
         v.push_back(getEAParam(NumSteps));
         std::string jsonOut(jg->put(v));
-        sprintf(cmd, jsonOut.c_str());
+        snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
         status = asynWriteRead(cmd, EA_MAX_STRING);
         if (!status) {
             getAll();
@@ -539,7 +538,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             std::vector<EAVariable*> v;
             v.push_back(getEAParam(alternateVariableID));
             std::string jsonOut(jg->put(v));
-            sprintf(cmd, jsonOut.c_str() );
+            snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
             status = asynWriteRead(cmd, EA_MAX_STRING);
         }
 
@@ -551,7 +550,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             std::vector<EAVariable*> ve;
             ve.push_back(getEAParam(alternateVariableID));
             std::string jsonOut2(jg->put(ve));
-            sprintf(cmd, jsonOut2.c_str() );
+            snprintf(cmd, sizeof(cmd), "%s", jsonOut2.c_str());
             status = asynWriteRead(cmd, EA_MAX_STRING);
         }
     }
@@ -637,7 +636,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             v.push_back(getEAParam(varIndex));
             std::string jsonOut(jg->put(v));
 
-            sprintf(cmd, jsonOut.c_str() );
+            snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
             status = asynWriteRead(cmd, EA_MAX_STRING);
 
             if (!status){
@@ -667,7 +666,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             std::vector<EAVariable*> v;
             v.push_back(getEAParam(alternateVariableID));
             std::string jsonOut(jg->put(v));
-            sprintf(cmd, jsonOut.c_str() );
+            snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
             status = asynWriteRead(cmd, EA_MAX_STRING);
 
             // If the write failed, revert both the ADDriver parameter and the alternate variable to their old values
@@ -822,7 +821,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
             std::vector<EAVariable*> v;
             v.push_back(getEAParam("frames"));
             std::string jsonOut(jg->put(v));
-            sprintf(cmd, jsonOut.c_str() );
+            snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
             status = asynWriteRead(cmd, EA_MAX_STRING);
         }
     }
@@ -837,7 +836,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         std::vector<EAVariable*> v;
         v.push_back(getEAParam(CentreKE));
         std::string jsonOut(jg->put(v));
-        sprintf(cmd, jsonOut.c_str());
+        snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
         status = asynWriteRead(cmd, EA_MAX_STRING);
         if (!status) {
             getAll();
@@ -899,7 +898,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         std::vector<EAVariable*> v;
         v.push_back(getEAParam(varIndex));
         std::string jsonOut(jg->put(v));
-        sprintf(cmd, jsonOut.c_str());
+        snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
         status = asynWriteRead(cmd, EA_MAX_STRING);
         if (!status) {
             // Let LabVIEW recompute all interdependent swept params, then sync back
@@ -917,7 +916,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
             v.push_back(getEAParam(varIndex));
             std::string jsonOut(jg->put(v));
 
-            sprintf(cmd, jsonOut.c_str() );
+            snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
             status = asynWriteRead(cmd, EA_MAX_STRING);
         }
         if (!status){
@@ -976,7 +975,7 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
             std::vector<EAVariable*> v;
             v.push_back(getEAParam(varIndex));
             std::string jsonOut(jg->put(v));
-            sprintf(cmd, jsonOut.c_str() );
+            snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
             status = asynWriteRead(cmd, EA_MAX_STRING);
         }
         
@@ -1134,7 +1133,7 @@ asynStatus ADMBAnalyser::setMBSValue(int param, double value)
     std::vector<EAVariable*> v;
     v.push_back(getEAParam(param));
     std::string jsonOut(jg->put(v));    
-    sprintf(cmd, jsonOut.c_str() );
+    snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
 
     DEBUG(3, "Setting MBS parameter " << param << " to value " << value);
     status = asynWriteRead(cmd, EA_MAX_STRING);

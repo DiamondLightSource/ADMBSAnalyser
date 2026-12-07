@@ -472,7 +472,7 @@ asynStatus ADMBAnalyser::pushParam(EAVariable *ea)
     std::vector<EAVariable *> v;
     v.push_back(ea);
     std::string jsonOut(jg->put(v));
-    sprintf(cmd, jsonOut.c_str());
+    snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
     DEBUG(3, "Pushing EA Parameter command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 

@@ -6,11 +6,9 @@
 //
 // Methods contained:
 //   setEnergyScales()    - energy and lens scale setup
-//   getSpectra()         - spectral data request
 //   substract_images()   - image arithmetic helper (private)
 //   dataCallback()       - acquired image data callback
 //   liveDataCallback()   - live preview data callback
-//   specCallback()       - spectrum data callback
 //   getImageSize()       - image dimension update
 //   validateImageSize()  - image dimension validation
 
@@ -35,59 +33,28 @@ void ADMBAnalyser::setEnergyScales()
     }
 
     DEBUG(2, "Setting up the Analyser energy scale.");
-    memset(this->energy_scale, 0, MAX_ENERGY_SCALE);
+    std::fill(energy_scale.begin(), energy_scale.end(), 0.0);
     double escalemin = getEAParam("EScaleMin")->getDoubleValue();
     double escalemult = getEAParam("EScaleMult")->getDoubleValue();
-    double *dptr = this->energy_scale;
     for (int index = 0; index < numSteps; index++) {
-        *dptr = escalemin + ((double)index * escalemult);
-        dptr++;
+        energy_scale[index] = escalemin + ((double)index * escalemult);
     }
-    doCallbacksFloat64Array(this->energy_scale, numSteps, ADMBAnalyserEScale_, 0);
+    doCallbacksFloat64Array(energy_scale.data(), numSteps, ADMBAnalyserEScale_, 0);
 
     DEBUG(2, "Setting up the Analyser lens scale.");
-    memset(this->lens_scale, 0, MAX_LENS_SCALE);
+    std::fill(lens_scale.begin(), lens_scale.end(), 0.0);
     double lscalemin = getEAParam("XScaleMin")->getDoubleValue();
     double lscalemult = getEAParam("XScaleMult")->getDoubleValue();
     int numSlices = getEAParam("numSlice")->getIntValue();
-    dptr = this->lens_scale;
     for (int index = 0; index < numSlices; index++) {
-        *dptr = lscalemin + ((double)index * lscalemult);
-        dptr++;
+        lens_scale[index] = lscalemin + ((double)index * lscalemult);
     }
-    doCallbacksFloat64Array(this->lens_scale, numSlices, ADMBAnalyserLScale_, 0);
+    doCallbacksFloat64Array(lens_scale.data(), numSlices, ADMBAnalyserLScale_, 0);
 }
 
 
-asynStatus ADMBAnalyser::getSpectra()
-{
-    DEBUG(5, "ADMBAnalyser::getSpectra() has been called.");
-
-    EASpectrum Spec_EDC;
-    Spec_EDC.type = EDC;
-    Spec_EDC.index = 0;
-
-    EASpectrum Spec_Y;
-    Spec_Y.type = Y_DISTRIBUTION;
-    Spec_Y.index = 0;
-
-    int status;
-    char cmd[EA_MAX_STRING];
-
-    std::string jsonOut(jg->getSpectrum(Spec_EDC));
-    sprintf(cmd, jsonOut.c_str());
-    status = asynWriteRead(cmd, RETURN_BUFFER);
-
-    jsonOut = jg->getSpectrum(Spec_Y);
-    sprintf(cmd, jsonOut.c_str());
-    status |= asynWriteRead(cmd, RETURN_BUFFER);
-
-    return (asynStatus)status;
-}
-
-
-char* ADMBAnalyser::substract_images(const char* image1, const char* image2,
-                                     int length, int /*dataSize*/)
+std::vector<char> ADMBAnalyser::substract_images(const char* image1, const char* image2,
+                                                 int length, int /*dataSize*/)
 /**
  * Get the difference between two image data arrays.
  * Required to overcome Labview Image32Main data being reset for the last scan in fixed mode.
@@ -102,18 +69,18 @@ char* ADMBAnalyser::substract_images(const char* image1, const char* image2,
 {
     DEBUG(5, "ADMBAnalyser::substract_images(const char*, const char*, int, int) has been called.");
 
-    char *result = new char[length * sizeof(epicsInt32)];
+    std::vector<char> result(length * sizeof(epicsInt32));
     subtractImages(reinterpret_cast<const int32_t*>(image1),
                    reinterpret_cast<const int32_t*>(image2),
                    length,
-                   reinterpret_cast<int32_t*>(result));
+                   reinterpret_cast<int32_t*>(result.data()));
     return result;
 }
 
 
 asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int index)
 {
-    DEBUG(3, "ADMBAnalyser::dataCallback(char*, int, int, int) has been called.");
+    DEBUG(5, "ADMBAnalyser::dataCallback(char*, int, int, int) has been called.");
 
     DEBUG(3, "Image Data Callback...");
     asynStatus status = asynSuccess;
@@ -155,12 +122,11 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
         DEBUG(3, "Calculating Image32Main data for the last acquisition scan.");
 
         int length = width * height;
-        char *pImageDelta = substract_images((char*)(pImage->pData),
+        std::vector<char> pImageDelta = substract_images((char*)(pImage->pData),
                                              (char*)(this->pArrays[2]->pData),
                                              length, dataSize);
         DEBUG(4, "Overwriting last Image32Main data with corrected value.");
-        memcpy(this->pArrays[2]->pData, pImageDelta, dims[0]*dims[1]*dataSize);
-        delete[] pImageDelta;
+        memcpy(this->pArrays[2]->pData, pImageDelta.data(), dims[0]*dims[1]*dataSize);
 
         getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
         if (arrayCallbacks) {
@@ -222,7 +188,7 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
 
 asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, int index)
 {
-    DEBUG(3, "ADMBAnalyser::liveDataCallback(char*, int, int, int) has been called.");
+    DEBUG(5, "ADMBAnalyser::liveDataCallback(char*, int, int, int) has been called.");
 
     asynStatus status = asynSuccess;
     NDArray *pImage;
@@ -296,8 +262,8 @@ asynStatus ADMBAnalyser::getImageSize()
  * Image sizes cannot be modified in EPICS; values must be changed through Labview A1Soft.
  */
 {
-    DEBUG(6, "ADMBAnalyser::getImageSize() has been called.");
-    DEBUG(6, "Updating image dimensions...");
+    DEBUG(5, "ADMBAnalyser::getImageSize() has been called.");
+    DEBUG(5, "Updating image dimensions...");
 
     int xStart = getEAParam("startX")->getIntValue();
     int xEnd   = getEAParam("endX")->getIntValue();
@@ -345,72 +311,18 @@ asynStatus ADMBAnalyser::getImageSize()
     getIntegerParam(ADMaxSizeX, &mx);
     getIntegerParam(ADMaxSizeY, &my);
 
-    DEBUG(6, "Read startX: " << xStart);
-    DEBUG(6, "Read endX: "   << xEnd);
-    DEBUG(6, "Read startY: " << yStart);
-    DEBUG(6, "Read endY: "   << yEnd);
-    DEBUG(6, "Read softBinX: " << xBin);
-    DEBUG(6, "Read softBinY: " << yBin);
-    DEBUG(6, "Read xWidth: "   << xWidth);
-    DEBUG(6, "Read yWidth: "   << yWidth);
-    DEBUG(6, "Read maxX: " << mx);
-    DEBUG(6, "Read maxY: " << my);
+    DEBUG(5, "Read startX: " << xStart);
+    DEBUG(5, "Read endX: "   << xEnd);
+    DEBUG(5, "Read startY: " << yStart);
+    DEBUG(5, "Read endY: "   << yEnd);
+    DEBUG(5, "Read softBinX: " << xBin);
+    DEBUG(5, "Read softBinY: " << yBin);
+    DEBUG(5, "Read xWidth: "   << xWidth);
+    DEBUG(5, "Read yWidth: "   << yWidth);
+    DEBUG(5, "Read maxX: " << mx);
+    DEBUG(5, "Read maxY: " << my);
 
     return asynSuccess;
-}
-
-
-asynStatus ADMBAnalyser::specCallback(EASpectrum spec)
-{
-    DEBUG(3, "ADMBAnalyser::specCallback(EASpectrum) has been called.");
-    DEBUG(1, "Spectrum callback...");
-
-    asynStatus status = asynSuccess;
-    NDArray *pImage;
-    int ndims = 1;
-    size_t dims[ndims];
-    int arrayCallbacks;
-    int imageCounter;
-    epicsTimeStamp timeStamp;
-
-    epicsTimeGetCurrent(&timeStamp);
-    getIntegerParam(NDArrayCounter, &imageCounter);
-
-    const std::vector<double> spectrum_array = spec.spectrum_array;
-    dims[0] = spectrum_array.size();
-
-    pImage = this->pNDArrayPool->alloc(ndims, dims, NDFloat64,
-                                       dims[0]*sizeof(epicsFloat64), NULL);
-    memcpy(pImage->pData, &(*spectrum_array.begin()), dims[0]*sizeof(epicsFloat64));
-
-    pImage->dataType = NDFloat64;
-    pImage->ndims = ndims;
-    pImage->dims[0].size = dims[0];
-    pImage->dims[0].offset = 0;
-    pImage->dims[0].binning = 1;
-    pImage->uniqueId = imageCounter;
-    pImage->timeStamp = timeStamp.secPastEpoch + timeStamp.nsec / 1e9;
-
-    this->getAttributes(pImage->pAttributeList);
-
-    int i = 1;
-    if      (spec.type == EDC)            { i = 1; }
-    else if (spec.type == Y_DISTRIBUTION) { i = 2; }
-
-    getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
-    if (arrayCallbacks) {
-        DEBUG(4, "NDArray spectrum data callback.");
-        unlock();
-        doCallbacksGenericPointer(pImage, NDArrayData, i);
-        lock();
-    }
-
-    if (this->pArrays[i]) this->pArrays[i]->release();
-    this->pArrays[i] = pImage;
-
-    callParamCallbacks();
-
-    return status;
 }
 
 
@@ -424,14 +336,14 @@ asynStatus ADMBAnalyser::validateImageSize()
     int endY   = getEAParam("endY")->getIntValue();
 
     if (startX >= endX) {
-        DEBUG(0, "WARNING: startX >= endX - setting to min, max values");
+        DEBUG(1, "WARNING: startX >= endX - setting to min, max values");
 
         int minX = getEAParam("startX")->getIntMin();
         if (!pushParam(getEAParam("startX"))) {
             setEAParam("startX", minX);
             setIntegerParam(StartX, minX);
         } else {
-            DEBUG(0, "WARNING: could not set startX to safe value");
+            DEBUG(0, "ERROR: could not set startX to safe value");
         }
 
         int maxX = getEAParam("startX")->getIntMax();
@@ -439,19 +351,19 @@ asynStatus ADMBAnalyser::validateImageSize()
             setEAParam("endX", maxX);
             setIntegerParam(EndX, maxX);
         } else {
-            DEBUG(0, "WARNING: could not set endX to safe value");
+            DEBUG(0, "ERROR: could not set endX to safe value");
         }
     }
 
     if (startY >= endY) {
-        DEBUG(0, "WARNING: startY >= endY - setting to min, max values");
+        DEBUG(1, "WARNING: startY >= endY - setting to min, max values");
 
         int minY = getEAParam("startY")->getIntMin();
         if (!pushParam(getEAParam("startY"))) {
             setEAParam("startY", minY);
             setIntegerParam(StartY, minY);
         } else {
-            DEBUG(0, "WARNING: could not set startY to safe value");
+            DEBUG(0, "ERROR: could not set startY to safe value");
         }
 
         int maxY = getEAParam("startY")->getIntMax();
@@ -459,7 +371,7 @@ asynStatus ADMBAnalyser::validateImageSize()
             setEAParam("endY", maxY);
             setIntegerParam(EndY, maxY);
         } else {
-            DEBUG(0, "WARNING: could not set endY to safe value");
+            DEBUG(0, "ERROR: could not set endY to safe value");
         }
     }
 
