@@ -39,6 +39,14 @@
 #include "ADMBAnalyser.h"
 #include "AcquisitionCounters.h"
 
+// Fixed, FixedTrigd, and Dither modes share the same frame-index/scan-boundary behaviour
+// here, as opposed to Swept; of the four acquisition modes (see AcqModeList), only Swept
+// needs different handling throughout this file.
+static bool isFixedLikeMode(const std::string &mode)
+{
+    return mode != "Swept";
+}
+
 
 // ============================================================================
 // Acquisition command methods
@@ -302,6 +310,8 @@ asynStatus ADMBAnalyser::processReceivedImageIndex(int receivedIndex, int &curre
         DEBUG(2, "Frame index ahead of expected: received " << receivedIndex
               << ", expected " << currentIndex << ".");
 
+        // See README §5.4 "Wrong frame index returned on the last frame of a swept scan" for the
+        // full description of this LabVIEW quirk (last verified against A1Soft v20250227).
         if ((currentIndex + 1) % numSteps == 0) {  // last frame of the scan
             DEBUG(1, "Labview scan failed on last image of scan " << currentScanNumber << " by returning wrong index.");
             if (receivedIndex == (lastIndex + numSteps)) {
@@ -315,7 +325,7 @@ asynStatus ADMBAnalyser::processReceivedImageIndex(int receivedIndex, int &curre
             DEBUG(1, "Skipping " << skip << " frame(s) at index " << currentIndex << " in " << mode << " mode.");
             currentIndex = receivedIndex;
             nextIndex = receivedIndex + 1;
-            if (mode != "Swept") { currentScanNumber = receivedIndex; }
+            if (!isFixedLikeMode(mode)) { currentScanNumber = receivedIndex; }
         }
     }
     else {
@@ -367,7 +377,7 @@ bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int
             // Inform the Labview software to start acquiring again
             DEBUG(1, "Experiment yet incomplete. " << imageCounter << "/" << numImages << " images done, starting acquisition again.");
             currentIndex = (mode == "Swept") ? 0 : 1;
-            lastIndex = (mode == "Swept") ? -1033 : -1;  // -1 so index-0 readiness signal passes the guard
+            lastIndex = (mode == "Swept") ? SWEPT_INIT_SENTINEL : -1;  // -1 so index-0 readiness signal passes the guard
             receivedIndex = 0;
             currentPreImage = 0;
             imageAcqCounter = 0;
@@ -431,6 +441,12 @@ asynStatus ADMBAnalyser::readAcquisitionStats(int &acquisitionState, int &receiv
 
 
 // Helper method: Handle abort after scan logic
+//
+// acquire and numScans are intentionally unused: this function stops acquisition directly
+// via setIntegerParam(ADAcquire, 0) rather than through the acquire reference. Confirmed
+// (by tracing the call site in ADMBAnalyserTask()) that this is not stale-reference bug:
+// the very next call after this one, handleAcquisitionEndSequence(acquire), immediately
+// re-reads ADAcquire via getIntegerParam() into the same local variable before using it.
 void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumber, int &/*acquire*/,
                                         std::string &mode, int completedScans, int /*numScans*/)
 {
@@ -442,7 +458,7 @@ void ADMBAnalyser::handleAbortAfterScan(int &abortAfterScan, int &abortScanNumbe
         if ((mode == "Swept") && (abortScanNumber == -1)) {
             abortScanNumber = completedScans + 1;
             DEBUG(2, "Setting abort current scan number to :" << abortScanNumber);
-        } else if ((mode != "Swept") || ((mode == "Swept") && (abortScanNumber == completedScans))) {
+        } else if (isFixedLikeMode(mode) || (abortScanNumber == completedScans)) {
             DEBUG(1, "Aborting after scan " << completedScans << " - set acquire off");
             DEBUG(0, "Acquisition partially succeeded: mode=" << mode << ", aborted after scan "
                   << completedScans << ", image completed with " << completedScans << " scan(s).");
@@ -460,8 +476,10 @@ asynStatus ADMBAnalyser::handleImageDataReading(int currentIndex, int &receivedI
 {
     DEBUG(5, "ADMBAnalyser::handleImageDataReading() has been called.");
 
-    // Overcome issue from A1Soft about Image32Main being reset in fixed mode for the last scan
-    if ((mode != "Swept") && (currentScanNumber == numScans)) {
+    // A1Soft resets Image32Main to 0 for the last scan in fixed mode (see dataCallback() and
+    // documentation/Interface_Improvement_Suggestions.md §1.3); flag it here so dataCallback()
+    // knows to apply the substract_images() correction.
+    if (isFixedLikeMode(mode) && (currentScanNumber == numScans)) {
         last_scan_ = true;
         DEBUG(4, "Last scan iteration detected.");
     }
@@ -569,7 +587,7 @@ void ADMBAnalyser::initAcquisitionParameters(
     // Fixed/FixedTrigd/Dither: first real frame is index 1; each scan is a single step.
     // Swept: first real frame is index 0; pre-images carry negative indices.
     mode = getEAParam("acqMode")->getStringValue();
-    if (mode == "Fixed" || mode == "FixedTrigd" || mode == "Dither") {
+    if (isFixedLikeMode(mode)) {
         totSteps = numScans;
         currentIndex = 1;
         currentScanStepNumber = 1;
@@ -582,7 +600,7 @@ void ADMBAnalyser::initAcquisitionParameters(
         totSteps = numScans * numSteps;
         currentIndex = 0;
         currentScanStepNumber = -1;
-        lastIndex = -1033;  // Reset to sentinel so the init signal from LabVIEW is not mistaken for a new frame
+        lastIndex = SWEPT_INIT_SENTINEL;  // Reset to sentinel so the init signal from LabVIEW is not mistaken for a new frame
 
         // Pre-compute the number of negative (pre-image) frames per scan from LabVIEW's
         // totSteps EA parameter.  LabVIEW reports totSteps = pre-frames + numSteps (per scan),
@@ -624,8 +642,8 @@ void ADMBAnalyser::initAcquisitionParameters(
 //   - Swept mode terminal: LabVIEW STANDBY at last valid index (totSteps-1) with all scans done.
 //   - Fixed/Dither terminal: LabVIEW STANDBY at final index (totSteps) with all scans done
 //     (fast-completion path — intermediate frames were never observed by the driver).
-//   - Swept watchdog: LabVIEW stuck in STANDBY at the initialisation sentinel (-1033),
-//     indicating the acquisition was aborted on the LabVIEW side.
+//   - Swept watchdog: LabVIEW stuck in STANDBY at the initialisation sentinel
+//     (SWEPT_INIT_SENTINEL), indicating the acquisition was aborted on the LabVIEW side.
 void ADMBAnalyser::handleUnchangedIndexConditions(
         int receivedIndex, int totSteps, int acquisitionState, int receivedActScan,
         int numScans, std::string &mode,
@@ -656,7 +674,7 @@ void ADMBAnalyser::handleUnchangedIndexConditions(
     // completed so fast that the C++ side never observed intermediate frames.
     // LabVIEW is already in STANDBY at the final index with all scans done.
     // This is the non-Swept equivalent of the Swept terminal condition above.
-    else if (mode != "Swept" && numScans > 0 &&
+    else if (isFixedLikeMode(mode) && numScans > 0 &&
              receivedIndex == totSteps &&
              acquisitionState == 0 &&
              receivedActScan >= numScans) {
@@ -669,11 +687,11 @@ void ADMBAnalyser::handleUnchangedIndexConditions(
     // still at the swept-mode initialization sentinel, the acquisition has
     // been aborted on the LabVIEW side (typically because the data-port
     // TCP connection was stale).
-    else if (mode == "Swept" && receivedIndex == -1033 && acquisitionState == 0) {
+    else if (mode == "Swept" && receivedIndex == SWEPT_INIT_SENTINEL && acquisitionState == 0) {
         stuckSentinelCount++;
         if (stuckSentinelCount > 50) {
-            DEBUG(0, "Acquisition failed: mode=Swept, LabVIEW stuck in standby at sentinel index -1033."
-                  " Data port may have been stale — check connectData() reconnection.");
+            DEBUG(0, "Acquisition failed: mode=Swept, LabVIEW stuck in standby at sentinel index "
+                  << SWEPT_INIT_SENTINEL << ". Data port may have been stale — check connectData() reconnection.");
             setIntegerParam(ADAcquire, 0);
             setIntegerParam(ADStatus, ADStatusError);
             setStringParam(ADStatusMessage, "ERROR: LabVIEW swept acq aborted (data port stale?)");
@@ -728,7 +746,7 @@ bool ADMBAnalyser::processNewIndex(
 
     // In Fixed/Dither/FixedTrigd modes LabVIEW emits a stats header with index=0 as an
     // acquisition-start readiness signal — not a data frame.  Consume it unconditionally.
-    if (mode != "Swept" && receivedIndex == 0) {
+    if (isFixedLikeMode(mode) && receivedIndex == 0) {
         DEBUG(2, "Consuming index-0 LabVIEW readiness signal (Fixed/Dither mode).");
         lastIndex = 0;
         return true;
@@ -736,10 +754,10 @@ bool ADMBAnalyser::processNewIndex(
 
     // Swept start-up: right after START, LabVIEW may still report the previous scan's last
     // frame (e.g. index 1999, activeScan=1, state=2). Nothing has been accepted yet
-    // (lastIndex/currentIndex still hold their initial -1033/0), so a positive index with a
-    // non-zero activeScan in a non-standby state is stale; accepting it would push
+    // (lastIndex/currentIndex still hold their initial SWEPT_INIT_SENTINEL/0), so a positive
+    // index with a non-zero activeScan in a non-standby state is stale; accepting it would push
     // currentIndex past the real frames and discard them.
-    if (mode == "Swept" && lastIndex == -1033 && currentIndex == 0 &&
+    if (mode == "Swept" && lastIndex == SWEPT_INIT_SENTINEL && currentIndex == 0 &&
         receivedIndex > 0 && receivedActScan > 0 && acquisitionState != 0) {
         DEBUG(2, "Ignoring stale previous-scan frame at swept start: index " << receivedIndex
               << ", activeScan=" << receivedActScan << ", state=" << acquisitionState << "; re-polling.");
@@ -844,7 +862,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
     epicsTimeGetCurrent(&timeStamp);
     int status = asynSuccess;
     int acquire, pauseAcquire, currentIndex, nextIndex, receivedIndex, acquisitionState, receivedActScan;
-    int lastIndex = -1033;      // same value as the one hardcoded in Labview to signal the sweep scan initialisation
+    int lastIndex = SWEPT_INIT_SENTINEL;
     int arrayCounter = 0;
     int imageAcqCounter = 0;
     int imageCounter = 0;
@@ -859,7 +877,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
     int currentScanStepNumber = 0;
     int abortAfterScan = 0;
     int abortScanNumber = 0;
-    int stuckSentinelCount = 0;        // watchdog: consecutive polls seeing -1033 with State=0
+    int stuckSentinelCount = 0;        // watchdog: consecutive polls seeing SWEPT_INIT_SENTINEL with State=0
     std::string mode = "";
     epicsTimeStamp lastPollTime;        // time of the last GET_ACQ_STATS request, for adaptive pacing
 
@@ -1097,6 +1115,11 @@ void ADMBAnalyser::ADMBAnalyserTask()
 
 
 void ADMBAnalyser::ADMBAnalyserLiveDataTask()
+/**
+ * Live-preview streaming loop: while enabled, continuously polls the live-data channel and
+ * pushes frames to the live NDArray plugin, independently of the main acquisition state
+ * machine in ADMBAnalyserTask().
+ */
 {
     DEBUG(1, "ADMBAnalyserLiveDataTask running...");
     int status = asynSuccess;

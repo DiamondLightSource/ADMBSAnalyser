@@ -171,6 +171,11 @@ asynStatus ADMBAnalyser::connectData()
     int status = asynSuccess;
     status = pasynOctetSyncIO->connect(driverDataPort_, 0, &portDataUser_, NULL);
 
+    // Skipped on the very first connect (see the rationale in connect(), above) so an IOC
+    // restart doesn't force a fresh TCP session that could make LabVIEW abort a still-running
+    // acquisition. firstConnect_ is already false on every other call to this function --
+    // including the reconnect startAcquisition() does just before every START -- so the
+    // disconnect/reconnect dance below does run then.
     if (!firstConnect_) {
         pasynCommonSyncIO->disconnectDevice(portDataUser_);
         pasynCommonSyncIO->connectDevice(portDataUser_);
@@ -207,6 +212,9 @@ asynStatus ADMBAnalyser::connectLiveData()
         EpicsMutexGuard guard(liveMutex_);
         status = pasynOctetSyncIO->connect(driverLiveDataPort_, 0, &portLiveDataUser_, NULL);
 
+        // Skipped on the very first connect, same rationale as connect()/connectData() above;
+        // runs on every subsequent reconnect (this function is only ever called from
+        // makeConnection(), unlike connectData()'s extra call from startAcquisition()).
         if (!firstConnect_){
             pasynCommonSyncIO->disconnectDevice(portLiveDataUser_);
             pasynCommonSyncIO->connectDevice(portLiveDataUser_);

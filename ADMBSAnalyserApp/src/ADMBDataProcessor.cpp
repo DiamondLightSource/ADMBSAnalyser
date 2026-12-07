@@ -24,6 +24,10 @@
 
 
 void ADMBAnalyser::setEnergyScales()
+/**
+ * Recompute and push the energy-scale and lens-scale waveform arrays (EScale_RBV/LScale_RBV)
+ * from LabVIEW's current min/mult/count EA parameters; called whenever any of those change.
+ */
 {
     DEBUG(5, "ADMBAnalyser::setEnergyScales() has been called.");
 
@@ -57,7 +61,8 @@ std::vector<char> ADMBAnalyser::substract_images(const char* image1, const char*
                                                  int length, int /*dataSize*/)
 /**
  * Get the difference between two image data arrays.
- * Required to overcome Labview Image32Main data being reset for the last scan in fixed mode.
+ * Used to reconstruct Image32Main for the last fixed-mode scan (see the workaround note in
+ * dataCallback() and documentation/Interface_Improvement_Suggestions.md §1.3).
  *
  * @param image1 input data array to substract background from
  * @param image2 input background data array to substract
@@ -117,7 +122,9 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
                   &dest[((height - 1 - i) * width) * dataSize]);
     }
 
-    // Temporary fix: Image32Main is reset to 0 for the last fixed-mode scan (Labview design)
+    // A1Soft itself resets Image32Main to 0 for the last scan in fixed mode; this is a
+    // LabVIEW-side bug (documentation/Interface_Improvement_Suggestions.md §1.3), not a driver
+    // design choice, and this reconstruction must stay until that LabVIEW-side fix ships.
     if ((last_scan_) && (t_Image == t_ImageBuff)) {
         DEBUG(3, "Calculating Image32Main data for the last acquisition scan.");
 

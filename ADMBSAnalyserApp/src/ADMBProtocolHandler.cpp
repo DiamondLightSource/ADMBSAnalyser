@@ -27,6 +27,10 @@
 
 
 asynStatus ADMBAnalyser::asynPortConnect(const char *port, int addr, asynUser **ppasynUser, const char *inputEos, const char *outputEos)
+/**
+ * Low-level asyn port connect helper shared by connect()/connectData()/connectLiveData():
+ * opens the port and sets its input/output end-of-string terminators.
+ */
 {
     DEBUG(5, "ADMBAnalyser::asynPortConnect(const char*, int, asynUser**, const char*, const char*) has been called.");
 
@@ -45,6 +49,9 @@ asynStatus ADMBAnalyser::asynPortConnect(const char *port, int addr, asynUser **
 
 
 asynStatus ADMBAnalyser::asynPortDisconnect(asynUser *pasynUser)
+/**
+ * Low-level asyn port disconnect helper; counterpart to asynPortConnect().
+ */
 {
     DEBUG(5, "ADMBAnalyser::asynPortDisconnect(asynUser*) has been called.");
 
@@ -113,6 +120,10 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
 
 
 asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[EA_MAX_STRING])
+/**
+ * Parse a raw JSON reply and dispatch it via doJsonCommand(), rejecting replies whose index
+ * doesn't match the command just sent (stale/out-of-order reply protection).
+ */
 {
     DEBUG(5, "ADMBAnalyser::tryWriteReadCommand(JsonGenerator, char[]) has been called.");
 
@@ -153,6 +164,10 @@ asynStatus ADMBAnalyser::tryWriteReadCommand(JsonGenerator &jg, char replyArray[
 
 
 asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
+/**
+ * Act on a successfully-parsed JSON reply: log ACTION replies, or import GET/SET replies'
+ * returned variables into EPICS parameters via updateParameters().
+ */
 {
     DEBUG(5, "ADMBAnalyser::doJsonCommand(JsonGenerator) has been called.");
 
@@ -180,7 +195,11 @@ asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
 }
 
 
-asynStatus ADMBAnalyser::flushData() 
+asynStatus ADMBAnalyser::flushData()
+/**
+ * Drain and discard any bytes currently buffered on the data channel, used to resync after
+ * a corrupt/unexpected frame header or before a fresh acquisition's first poll.
+ */
 {
     DEBUG(5, "ADMBAnalyser::flushData() has been called.");
 
@@ -201,7 +220,11 @@ asynStatus ADMBAnalyser::flushData()
 }
 
 
-asynStatus ADMBAnalyser::flushLiveData() 
+asynStatus ADMBAnalyser::flushLiveData()
+/**
+ * Drain and discard any bytes currently buffered on the live-preview channel; see flushData()
+ * for the data-channel equivalent and the reasons a resync is needed.
+ */
 {
     DEBUG(5, "ADMBAnalyser::flushLiveData() has been called.");
 
@@ -272,6 +295,12 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
             DEBUG(4, "Data port read timed out (no frame header available yet).");
             return asynTimeout;
         case StatsFrame::InvalidMarker:
+            // Unlike asynDataWriteRead()'s/asynLiveDataRead()'s InvalidMarker handling, this does
+            // not call flushData() to resync the socket. This stats header is re-requested every
+            // poll (ACQ_STATS_POLL_INTERVAL), so treating one bad marker as "not ready yet" rather
+            // than draining the channel is deliberate-looking, but unconfirmed: if the data port
+            // is genuinely desynchronised at the byte level, every subsequent poll would also see
+            // a garbled marker here with no recovery path. Flagged, not changed, per Phase 12.
             DEBUG(0, "Invalid header marker in stats frame (expected 0xF0F0), treating as not ready.");
             return asynTimeout;
         default:

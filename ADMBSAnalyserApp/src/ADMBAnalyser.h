@@ -40,6 +40,9 @@
                                        // test showed LabVIEW handles this alone at 2700+ req/s with zero 
                                        // backlog/corruption, so this is now just a small safety margin against
                                        // untested concurrent EPICS-client load, not a LabVIEW response-rate limit.
+#define SWEPT_INIT_SENTINEL -1033  // Hardcoded in LabVIEW itself to signal "swept scan not yet started";
+                                   // used as the initial/reset value of lastIndex in Swept mode so the
+                                   // first real frame's index never accidentally matches it.
 
 #define ADMBAnalyserConnectString           "ADMBAnalyser_CONNECT"
 #define ADMBAnalyserConnectedString         "ADMBAnalyser_CONNECTED"
@@ -148,6 +151,17 @@ private:
     EAVariable*                     getEAParam(std::string name);
     EAVariable*                     getEAParam(int index);
     asynStatus                      getAll();
+    // Shared helpers for the string-backed enum parameters (AcqMode/LensMode/PassEnergy/
+    // SlitNo), used by writeInt32() and readEnum() so the varIndex->list-param mapping and
+    // the comma-list parsing each have exactly one implementation.
+    int                             enumListParamIndex(int varIndex);
+    static std::vector<std::string> splitCommaList(const std::string &str);
+    // Single source of truth for "parameter X cannot be set in mode Y" rules, used by both
+    // writeInt32() and writeFloat64() instead of each having its own near-identical
+    // mode == "..." / varIndex == ... chain. Returns true (and fills errorMessage with the
+    // exact ADStatusMessage text used before this was a table) if varIndex is restricted in
+    // the current mode, false otherwise.
+    bool                            paramRestrictedInMode(int varIndex, const std::string &mode, std::string &errorMessage);
     template <class T1> int setEAParam(int index, T1 v)
     {
         int rv = 1;
@@ -313,14 +327,19 @@ private:
     std::vector<double>             energy_scale;
     std::vector<double>             lens_scale;
 
-    // Required as temporary fix to Image32Main = 0 for last scan in fixed mode
+    // A1Soft resets Image32Main to 0 for the last scan in fixed mode (LabVIEW-side bug, tracked
+    // as documentation/Interface_Improvement_Suggestions.md §1.3); this workaround must stay
+    // until that LabVIEW-side fix ships.
     enum ImageDataType {
         t_ImageBuff = 0,        // Accumulated image
         t_ImageMain32 = 1,      // Single acquisition image
     };
     ImageDataType                   t_Image;
     bool                            last_scan_;
-    bool                            totStepsSeeded_;    // Indicates whether TotSteps has been initially seeded from LabVIEW
+    // Set once the driver has computed and pushed the first TotSteps value for this connection;
+    // guards against a later idle GET * heartbeat overwriting a total now owned by the
+    // acquisition state machine (see the totSteps case in ADMBParameterManager::updateParameters()).
+    bool                            totStepsSeeded_;
     std::vector<char>               substract_images(const char* image1, const char* image2, int length, int dataSize);
 
 protected:

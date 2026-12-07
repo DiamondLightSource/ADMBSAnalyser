@@ -75,6 +75,11 @@ asynStatus ADMBAnalyser::updateParameters()
 
             existing.reset(newParam); // Take ownership (i.e. create unique_ptr from raw pointer) regardless of whether the value changed
 
+            // If LabVIEW reports a value EPICS already holds, this is a silent no-op: no
+            // setXxxParam call, no DEBUG line, no record processing. This avoids redundant PV
+            // churn on every heartbeat GET, but it also means a LabVIEW-side change that happens
+            // to land back on the previous value is indistinguishable from "nothing happened" --
+            // unconfirmed whether that is the intended behaviour or an overlooked edge case.
             if (!changed)
                 continue;
 
@@ -159,15 +164,7 @@ asynStatus ADMBAnalyser::updateParameters()
                     int enumParam = (varIndex == AcqModeList) ? AcqMode : (varIndex == LMList) ? LensMode
                                                                          : (varIndex == PEList) ? PassEnergy
                                                                                                : SlitNo;
-                    std::vector<std::string> items;
-                    std::string listStr = newParam->getStringValue();
-                    std::stringstream ss(listStr);
-                    std::string item;
-                    while (std::getline(ss, item, ','))
-                    {
-                        if (!item.empty())
-                            items.push_back(item);
-                    }
+                    std::vector<std::string> items = splitCommaList(newParam->getStringValue());
                     const size_t maxEnums = 16;
                     char *enumStrings[maxEnums] = {};
                     int enumValues[maxEnums] = {};
@@ -215,46 +212,15 @@ asynStatus ADMBAnalyser::updateParameters()
         if (listStr.empty())
             return;
         std::string currentStr = paramMap.count(enumParam) ? paramMap.at(enumParam)->getStringValue() : "";
-        std::stringstream ss(listStr);
-        std::string item;
-        int idx = 0, i = 0;
-        while (std::getline(ss, item, ','))
-        {
-            if (!item.empty())
-            {
-                if (item == currentStr)
-                {
-                    idx = i;
-                    break;
-                }
-                i++;
-            }
-        }
+        std::vector<std::string> items = splitCommaList(listStr);
+        auto it = std::find(items.begin(), items.end(), currentStr);
+        int idx = (it != items.end()) ? static_cast<int>(it - items.begin()) : 0;
         setIntegerParam(enumParam, idx);
     };
     syncEnumIndex(AcqMode, AcqModeList);
     syncEnumIndex(LensMode, LMList);
     syncEnumIndex(PassEnergy, PEList);
-    {
-        std::string slitListStr;
-        getStringParam(SlitNoList, slitListStr);
-        if (!slitListStr.empty())
-        {
-            std::string currentSlitStr = paramMap.count(SlitNo) ? paramMap.at(SlitNo)->getStringValue() : "";
-            std::stringstream ss(slitListStr);
-            std::string item;
-            int idx = 0, i = 0;
-            while (std::getline(ss, item, ','))
-            {
-                if (!item.empty())
-                {
-                    if (item == currentSlitStr) { idx = i; break; }
-                    i++;
-                }
-            }
-            setIntegerParam(SlitNo, idx);
-        }
-    }
+    syncEnumIndex(SlitNo, SlitNoList);
 
     callParamCallbacks();
 

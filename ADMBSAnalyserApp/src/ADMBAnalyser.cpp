@@ -28,21 +28,31 @@
 
 #include "ADDriver.h"
 #include <epicsExport.h>
-#include "rapidjson/rapidjson.h"
-#include "rapidjson/document.h"
+// Flat includes (not "rapidjson/..."), matching JsonGenerator.cpp's convention and resolved
+// via the EPICS-installed headers in the top-level include/ (populated from JsonGenerator's
+// build, which DIRS orders before src/ in ADMBSAnalyserApp/Makefile) -- not the vendored
+// rapidjson/ subdirectory this file used to reach via a since-removed local duplicate.
+#include "rapidjson.h"
+#include "document.h"
 
 #include "ADMBAnalyser.h"
 #include "EAVariable.h"
 #include "FrameProtocol.h"
 
-// unsigned int debug_level;
 int debug_level;
 
 static const char *driverName = "ADMBSAnalyser";
 
+// Routes EAVariable::declareError() through the driver's timestamped DEBUG log (Phase 7)
+// instead of raw std::cout; registered once below since set_debug_level() runs once per ctor.
+static void eaVariableErrorLog(const std::string &msg) {
+    DEBUG(0, "EAVariable: " << msg);
+}
+
 void set_debug_level(unsigned int level) {
     debug_level = level;
     setFrameProtocolDebugLevel(level);
+    EAVariable::setErrorLogCallback(eaVariableErrorLog);
 }
 
 // WRITEREAD_TIMEOUT, MAX_ENERGY_SCALE, MAX_LENS_SCALE, MAX_NO_OF_STEPS, THREAD_STACK_SIZE
@@ -81,7 +91,6 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     int status = asynSuccess;
     ADMBAnalyserParamsInstantiated_ = false;
     detectorIsOn_ = true;  // conservative: assume on until we know otherwise
-    prevAcquisitionLive_ = false;  // no prior acquisition on data port at IOC start
     totStepsSeeded_ = false;
     lastAcqStatsMsgId_ = -1;
     lastImgMsgId_ = -1;
@@ -147,29 +156,32 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     status |= setIntegerParam(NDColorMode, colorMode);
     status |= setIntegerParam(NDDataType, 4);
 
-    // Set default values for the connection status and acquisition progress parameters
-    status |= setIntegerParam(ADMBAnalyserConnected_,          0);
-    status |= setIntegerParam(ADMBAnalyserDataConnected_,      0);
-    status |= setIntegerParam(ADMBAnalyserLiveDataConnected_,  0);
-    status |= setIntegerParam(ADMBAnalyserLiveDataEnabled_,    0);
-    status |= setIntegerParam(ADMBAnalyserPauseAcq_,           0);
-    status |= setIntegerParam(ADMBAnalyserTotalProgress_,      0);
-    status |= setIntegerParam(ADMBAnalyserPreProgress_,        0);
-    status |= setIntegerParam(ADMBAnalyserProgressCounter_,    0);
-    status |= setIntegerParam(ADMBAnalyserProgressPct_,        0);
-    status |= setIntegerParam(ADMBAnalyserImageIndex_,         0);
-    status |= setIntegerParam(NDArrayCallbacks,                1);
-    status |= setIntegerParam(ADMBAnalyserDetectorOff_,        0);
-    status |= setIntegerParam(ADMBAnalyserState_,              0);
-    status |= setIntegerParam(ADMBAnalyserLastBuffer_,         0);
-    status |= setIntegerParam(ADMBAnalyserStepNumber_,         0);
-    status |= setIntegerParam(ADMBAnalyserScanNumber_,         0);
-    status |= setDoubleParam(ADMBAnalyserScanTime_,            0.0);
-    status |= setDoubleParam(ADMBAnalyserLastScanTime_,        0.0);
-    status |= setDoubleParam(ADMBAnalyserAcquireTime_,         0.0);
-    status |= setIntegerParam(ADMBAnalyserCompletedScans_,     0);
-    status |= setIntegerParam(ADMBAnalyserAbortAfterScan_,     0);
-    status |= setDoubleParam(ADMBAnalyserAcqStartDelay_,       0.0);
+    // Set default values for the connection status and acquisition progress parameters.
+    // All of these default to 0 (int) / 0.0 (double), so initialise them from a table
+    // instead of one repeated setXxxParam(..., 0) line per parameter.
+    static const int zeroIntParams[] = {
+        ADMBAnalyserConnected_,         ADMBAnalyserDataConnected_,
+        ADMBAnalyserLiveDataConnected_, ADMBAnalyserLiveDataEnabled_,
+        ADMBAnalyserPauseAcq_,          ADMBAnalyserTotalProgress_,
+        ADMBAnalyserPreProgress_,       ADMBAnalyserProgressCounter_,
+        ADMBAnalyserProgressPct_,       ADMBAnalyserImageIndex_,
+        ADMBAnalyserDetectorOff_,       ADMBAnalyserState_,
+        ADMBAnalyserLastBuffer_,        ADMBAnalyserStepNumber_,
+        ADMBAnalyserScanNumber_,        ADMBAnalyserCompletedScans_,
+        ADMBAnalyserAbortAfterScan_,
+    };
+    for (int param : zeroIntParams) {
+        status |= setIntegerParam(param, 0);
+    }
+    status |= setIntegerParam(NDArrayCallbacks, 1);
+
+    static const int zeroDoubleParams[] = {
+        ADMBAnalyserScanTime_, ADMBAnalyserLastScanTime_,
+        ADMBAnalyserAcquireTime_, ADMBAnalyserAcqStartDelay_,
+    };
+    for (int param : zeroDoubleParams) {
+        status |= setDoubleParam(param, 0.0);
+    }
 
     if (status) {
         DEBUG(0, "" << functionName << ": unable to set camera parameters\n");
@@ -238,45 +250,79 @@ ADMBAnalyser::~ADMBAnalyser()
 }
 
 
-// readStatus() -> moved to ADMBConnectionManager.cpp
-
-// handleAcquisitionWaitingState(), processReceivedImageIndex(), readAndProcessImage(),
-// updateAcquisitionProgressCounters(), handleMultiImageSequence(),
-// handleAcquisitionStatsError(), readAcquisitionStats(), handleAbortAfterScan(),
-// handleImageDataReading(), handleAcquisitionEndSequence()
-// ADMBAnalyserTask(), ADMBAnalyserLiveDataTask()
-// -> moved to ADMBAcquisitionController.cpp
-
-// setEnergyScales(), getSpectra(), substract_images(),
-// dataCallback(), liveDataCallback(), getImageSize(), specCallback(), validateImageSize()
-// -> moved to ADMBDataProcessor.cpp
-
-
-
-// makeConnection() -> moved to ADMBConnectionManager.cpp
-
-
-// connect() -> moved to ADMBConnectionManager.cpp
-
-
-// connectData() -> moved to ADMBConnectionManager.cpp
-
-
-// connectLiveData() -> moved to ADMBConnectionManager.cpp
-
-
-// disconnect() -> moved to ADMBConnectionManager.cpp
-
-
-// getAll() -> moved to ADMBConnectionManager.cpp
-
-
-// updateParameters(), getParamIndex(), createEAParams(), createEAParam(),
-// getEAParam() (both overloads)
-// -> moved to ADMBParameterManager.cpp
+// The Phase 5 subsystem split moved most of this file's original content out into:
+//   ADMBAcquisitionController.cpp  - acquisition state machine and command methods
+//   ADMBDataProcessor.cpp          - energy/lens scales, image callbacks, image arithmetic
+//   ADMBConnectionManager.cpp      - connect/disconnect/getAll/readStatus
+//   ADMBParameterManager.cpp       - EA parameter creation, sync, and lookup
+// See each file's own header comment for its exact method list.
 
 
 // setEAParam template definitions are in ADMBAnalyser.h (inline member templates)
+
+
+// Maps a string-backed enum parameter's varIndex to its corresponding comma-separated
+// list parameter's index. Returns -1 if varIndex is not one of these enum parameters.
+int ADMBAnalyser::enumListParamIndex(int varIndex)
+{
+    if (varIndex == AcqMode)    return AcqModeList;
+    if (varIndex == LensMode)   return LMList;
+    if (varIndex == PassEnergy) return PEList;
+    if (varIndex == SlitNo)     return SlitNoList;
+    return -1;
+}
+
+// Splits a comma-separated string into its (non-empty) items.
+std::vector<std::string> ADMBAnalyser::splitCommaList(const std::string &str)
+{
+    std::vector<std::string> items;
+    std::stringstream ss(str);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        if (!item.empty()) items.push_back(item);
+    }
+    return items;
+}
+
+
+namespace {
+// One row per (parameter, mode) combination that is disallowed. paramLabel reproduces
+// the exact wording of the original per-function if-chains so ADStatusMessage text is
+// unchanged; mode is lower-cased for the message ("Fixed" -> "fixed mode").
+struct ModeRestriction {
+    int paramIndex;
+    const char *paramLabel;  // exact text used in "Cannot set <paramLabel> in ..."
+    const char *mode;        // exact EA acqMode string this restriction applies to
+};
+}  // namespace
+
+bool ADMBAnalyser::paramRestrictedInMode(int varIndex, const std::string &mode, std::string &errorMessage)
+{
+    // NumSteps/DithSteps/StepSize/StartKE/EndKE are asyn param indices assigned at
+    // runtime (createParam()), not compile-time constants, so this table is built fresh
+    // on each call rather than as a static/global.
+    const ModeRestriction restrictions[] = {
+        { NumSteps,  "NumSteps",     "Fixed"  },
+        { DithSteps, "dither steps", "Fixed"  },
+        { NumSteps,  "NumSteps",     "Dither" },
+        { DithSteps, "dither steps", "Swept"  },
+        { StepSize,  "step size",    "Fixed"  },
+        { StartKE,   "start KE",     "Fixed"  },
+        { EndKE,     "end KE",       "Fixed"  },
+        { StepSize,  "step size",    "Dither" },
+        { StartKE,   "start KE",     "Dither" },
+        { EndKE,     "end KE",       "Dither" },
+    };
+    for (const ModeRestriction &r : restrictions) {
+        if (mode != r.mode) continue;
+        if (varIndex != r.paramIndex) continue;
+        std::string modeLower = r.mode;
+        std::transform(modeLower.begin(), modeLower.end(), modeLower.begin(), ::tolower);
+        errorMessage = std::string("ERROR: Cannot set ") + r.paramLabel + " in " + modeLower + " mode";
+        return true;
+    }
+    return false;
+}
 
 
 asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
@@ -375,28 +421,10 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 
     // Perform checks on the mode to see if the parameter is allowed to be changed
     mode = getEAParam("acqMode")->getStringValue();
-    if (mode == "Fixed"){
-        if (varIndex == NumSteps){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set NumSteps in fixed mode");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        }
-        else if (varIndex == DithSteps){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set dither steps in fixed mode");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        }
-    }
-    if (mode == "Dither"){
-        if (varIndex == NumSteps){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set NumSteps in dither mode");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        }
-    }
-    if (mode == "Swept"){
-        if (varIndex == DithSteps){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set dither steps in swept mode");
+    {
+        std::string modeErrMsg;
+        if (paramRestrictedInMode(varIndex, mode, modeErrMsg)) {
+            setStringParam(ADStatusMessage, modeErrMsg.c_str());
             setIntegerParam(ADStatus, ADStatusError);
             return asynError;
         }
@@ -433,17 +461,9 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     if (varIndex == AcqMode || varIndex == LensMode || varIndex == PassEnergy || varIndex == SlitNo) {
         // Convert integer index from mbbo to the corresponding string value using the list param,
         // then store the string in the EAVariable and send it to LabVIEW.
-        int listParamIdx = (varIndex == AcqMode) ? AcqModeList :
-                           (varIndex == LensMode) ? LMList :
-                           (varIndex == SlitNo)   ? SlitNoList : PEList;
         std::string listStr;
-        getStringParam(listParamIdx, listStr);
-        std::vector<std::string> listItems;
-        std::stringstream ssList(listStr);
-        std::string listItem;
-        while (std::getline(ssList, listItem, ',')) {
-            if (!listItem.empty()) listItems.push_back(listItem);
-        }
+        getStringParam(enumListParamIndex(varIndex), listStr);
+        std::vector<std::string> listItems = splitCommaList(listStr);
         if (value >= 0 && value < (int)listItems.size()) {
             std::string selectedStr = listItems[value];
             setEAParam(varIndex, selectedStr);
@@ -474,7 +494,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     else if (varIndex == ADAcquire) {
         if (value && (adstatus == ADStatusIdle || adstatus == ADStatusError || adstatus == ADStatusAborted)){
             // Now send an event to wake up the electronAnalyser task.
-            DEBUG(1, "Start acquisition has been initiated; signalling acquisition loop.");
+            DEBUG(2, "Start acquisition has been initiated; signalling acquisition loop.");
             epicsEventSignal(this->startEventId_);
         }
 
@@ -736,36 +756,10 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 
     // Perform checks on the mode to see if the parameter is allowed to be changed
     mode = getEAParam("acqMode")->getStringValue();
-    if (mode == "Fixed"){
-        if (varIndex == StepSize){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set step size in fixed mode");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        }
-        else if (varIndex == StartKE){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set start KE in fixed mode");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        }
-        else if (varIndex == EndKE){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set end KE in fixed mode");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        }
-    }
-    if (mode == "Dither"){
-        if (varIndex == StepSize){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set step size in dither mode");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        }
-        else if (varIndex == StartKE){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set start KE in dither mode");
-            setIntegerParam(ADStatus, ADStatusError);
-            return asynError;
-        }
-        else if (varIndex == EndKE){
-            setStringParam(ADStatusMessage, "ERROR: Cannot set end KE in dither mode");
+    {
+        std::string modeErrMsg;
+        if (paramRestrictedInMode(varIndex, mode, modeErrMsg)) {
+            setStringParam(ADStatusMessage, modeErrMsg.c_str());
             setIntegerParam(ADStatus, ADStatusError);
             return asynError;
         }
@@ -1008,17 +1002,6 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
 }
 
 
-asynStatus writeEnum(asynUser *, char *[], int[], int[], size_t)
-{
-    // This method is required to be implemented by asynEnum interfaces but is not used in this driver.
-    // We handle enum parameters as strings with corresponding list parameters for allowed values.
-    // NOTE: this is a free function, not ADMBAnalyser::writeEnum, so asyn never actually calls it;
-    // flagged for the Phase 13 dead-code review rather than removed here (Phase 6 is warnings-only).
-    asynStatus status = asynSuccess;
-    return status;
-}
-
-
 asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int values[], int severities[], size_t nElements, size_t *nIn)
 {
     DEBUG(5, "ADMBAnalyser::readEnum(asynUser, char[], int[], int[], size_t, size_t*) has been called.");
@@ -1031,23 +1014,13 @@ asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int valu
     DEBUG(3, "Trying to write new value to Enum parameter named: " << reasonName);
 
     // For string-backed enum parameters, get allowed values from the corresponding list parameter
-    int listParamIndex = -1;
-    if      (varIndex == AcqMode)    listParamIndex = AcqModeList;
-    else if (varIndex == LensMode)   listParamIndex = LMList;
-    else if (varIndex == PassEnergy) listParamIndex = PEList;
-    else if (varIndex == SlitNo)     listParamIndex = SlitNoList;
+    int listParamIndex = enumListParamIndex(varIndex);
 
     std::vector<std::string> allowed_values;
     if (listParamIndex != -1) {
         std::string listStr;
         getStringParam(listParamIndex, listStr);
-        std::stringstream ss(listStr);
-        std::string item;
-        while (std::getline(ss, item, ',')) {
-            if (!item.empty()) {
-                allowed_values.push_back(item);
-            }
-        }
+        allowed_values = splitCommaList(listStr);
     } else if (paramMap.count(varIndex) > 0) {
         EAVariable *v_enum = getEAParam(varIndex);
         allowed_values = v_enum->getAllowedValues();
@@ -1070,9 +1043,6 @@ asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int valu
 
     return status;
 }
-
-
-// pushParams() -> moved to ADMBParameterManager.cpp
 
 
 /** Set a new value to four random EA parameters. */
@@ -1113,19 +1083,13 @@ std::string ADMBAnalyser::makeGetRandoms()
 }
 
 
-// printParams() -> moved to ADMBParameterManager.cpp
-
-
-// startAcquisition(), stopAcquisition(), getAcquisitionStats(), getAcquisitionImage(),
-// detectorOff(), detectorAutoOff()
-// -> moved to ADMBAcquisitionController.cpp
-
-
-// pushParam() -> moved to ADMBParameterManager.cpp
-
-
 /** Set a new value to an MBS parameter. */
 asynStatus ADMBAnalyser::setMBSValue(int param, double value)
+/**
+ * Push a single EA parameter's new value to LabVIEW outside the normal writeFloat64() path
+ * (used by StartKE/EndKE's interdependent-recompute handling, which needs to set StepSize
+ * from inside another parameter's write handler).
+ */
 {
     DEBUG(5, "ADMBAnalyser::setMBSValue() has been called.");
 
