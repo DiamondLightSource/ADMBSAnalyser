@@ -8,6 +8,7 @@ include $(TOP)/configure/CONFIG
 # templates like this
 #
 DB += detApp.template
+DB += ADMBSAnalyser_detail.template
 
 include $(TOP)/configure/RULES
 #----------------------------------------

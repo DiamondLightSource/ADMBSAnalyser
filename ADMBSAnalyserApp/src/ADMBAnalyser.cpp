@@ -86,9 +86,9 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     controlTransport_  = nullptr;
     dataTransport_     = nullptr;
     liveDataTransport_ = nullptr;
-    DEBUG(1, "portName="<<portName);
-    DEBUG(1, "DriverPort="<<driverPort);
-    DEBUG(1, "DriverDataPort="<<driverDataPort);
+    DEBUG(2, "portName="<<portName);
+    DEBUG(2, "DriverPort="<<driverPort);
+    DEBUG(2, "DriverDataPort="<<driverDataPort);
     strcpy(driverPort_, driverPort);
     strcpy(driverDataPort_, driverDataPort);
     strcpy(driverLiveDataPort_, driverLiveDataPort);
@@ -110,7 +110,10 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserPreProgressString,       asynParamInt32,         &ADMBAnalyserPreProgress_);
     createParam(ADMBAnalyserProgressCounterString,   asynParamInt32,         &ADMBAnalyserProgressCounter_);
     createParam(ADMBAnalyserProgressPctString,       asynParamInt32,         &ADMBAnalyserProgressPct_);
+    createParam(ADMBAnalyserImageIndexString,        asynParamInt32,         &ADMBAnalyserImageIndex_);
     createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,         &ADMBAnalyserDetectorOff_);
+    createParam(ADMBAnalyserStateString,             asynParamInt32,         &ADMBAnalyserState_);
+    createParam(ADMBAnalyserLastBufferString,        asynParamInt32,         &ADMBAnalyserLastBuffer_);
     createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
     createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
     createParam(ADMBAnalyserStepNumberString,        asynParamInt32,         &ADMBAnalyserStepNumber_);
@@ -148,8 +151,11 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     status |= setIntegerParam(ADMBAnalyserPreProgress_,        0);
     status |= setIntegerParam(ADMBAnalyserProgressCounter_,    0);
     status |= setIntegerParam(ADMBAnalyserProgressPct_,        0);
+    status |= setIntegerParam(ADMBAnalyserImageIndex_,         0);
     status |= setIntegerParam(NDArrayCallbacks,                1);
     status |= setIntegerParam(ADMBAnalyserDetectorOff_,        0);
+    status |= setIntegerParam(ADMBAnalyserState_,              0);
+    status |= setIntegerParam(ADMBAnalyserLastBuffer_,         0);
     status |= setIntegerParam(ADMBAnalyserStepNumber_,         0);
     status |= setIntegerParam(ADMBAnalyserScanNumber_,         0);
     status |= setDoubleParam(ADMBAnalyserScanTime_,            0.0);
@@ -286,9 +292,9 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 
     // Guard against attempts to write to parameters before the first successful connection and parameter initialization.
     if (!ADMBAnalyserParamsInstantiated_) {
-        DEBUG(0, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
+        DEBUG(1, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
         if (varIndex == ADMBAnalyserConnect_) {
-            DEBUG(0, "Attempting a reconnection...");
+            DEBUG(1, "Attempting a reconnection...");
             status = makeConnection();
             return status;
         } else {
@@ -300,13 +306,13 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     // This is to avoid attempts to write to other parameters which would fail and cause errors in the absence of a connection.
     getIntegerParam(ADMBAnalyserConnected_, &connected);
     if (!connected){
-        DEBUG(0, "Not connected to LabVIEW, only allowing writes to the connect parameter to enable reconnection.");
+        DEBUG(1, "Not connected to LabVIEW, only allowing writes to the connect parameter to enable reconnection.");
         if (varIndex != ADMBAnalyserConnect_){
             setStringParam(ADStatusMessage, "Disconnected from the LabVIEW application");
             setIntegerParam(ADStatus, ADStatusError);
             return asynError;
         } else {
-            DEBUG(0, "ADMBAnalyserConnect: " << value);
+            DEBUG(1, "ADMBAnalyserConnect: " << value);
         }
     }
 
@@ -331,7 +337,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         // These parameters will cause LabVIEW to abort the acquisition if changed.
         if (varIndex == LensMode || varIndex == PassEnergy || varIndex == AcqMode || varIndex == DithSteps) {
             setStringParam(ADStatusMessage, "ERROR: Parameter cannot be changed during acquisition");
-            DEBUG(0, "Parameter " << reasonName << " cannot be changed during acquisition (would abort LabVIEW).");
+            DEBUG(1, "Parameter " << reasonName << " cannot be changed during acquisition (would abort LabVIEW).");
             return asynError;
         }
 
@@ -344,7 +350,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             getIntegerParam(ADMBAnalyserScanNumber_, &currentScan);
             if (value <= currentScan + 1) {
                 setStringParam(ADStatusMessage, "ERROR: NumScans must be at least 2 greater than current scan number during acquisition");
-                DEBUG(0, "NumScans value " << value << " must be > currentScan+1 (" << (currentScan + 1) << ") to avoid a race condition.");
+                DEBUG(1, "NumScans value " << value << " must be > currentScan+1 (" << (currentScan + 1) << ") to avoid a race condition.");
                 return asynError;
             }
             // Value is acceptable; allow the write to proceed.
@@ -352,7 +358,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         else {
             // No other integer parameters may be changed during acquisition in any mode.
             setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
-            DEBUG(0, "Parameter " << reasonName << " is read-only during acquisition, write attempt ignored.");
+            DEBUG(1, "Parameter " << reasonName << " is read-only during acquisition, write attempt ignored.");
             return asynError;
         }
     }
@@ -390,9 +396,29 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     getIntegerParam(ADStatus, &adstatus);
     getIntegerParam(varIndex, &oldValue);
 
+    // Before sending a SET to LabVIEW, wait for it to reach STANDBY so that the
+    // previous parameter write has been fully applied.  Only poll EA/MBS params
+    // (varIndex >= FIRST_MBS_DETECTOR_PARAM) when not acquiring and connected.
+    // ADMBAnalyserLastBuffer_ is excluded: it's not a SET to LabVIEW, and it must stay
+    // callable while LabVIEW is genuinely still acquiring after an IOC restart (only
+    // this driver's own ADAcquire, checked inside getLastBuffer() itself, should gate it).
+    if (!isAquiring && connected && (varIndex == ADAcquire ||
+        (varIndex >= FIRST_MBS_DETECTOR_PARAM && varIndex != ADMBAnalyserLastBuffer_))) {
+        this->unlock();
+        asynStatus waitSt = waitForLabViewStandby();
+        this->lock();
+        if (waitSt != asynSuccess) {
+            DEBUG(0, "Timed out waiting for LabVIEW STANDBY before writing " << reasonName);
+            setStringParam(ADStatusMessage, "Timed out waiting for LabVIEW STANDBY");
+            setIntegerParam(ADStatus, ADStatusError);
+            callParamCallbacks();
+            return asynError;
+        }
+    }
+
     // Handle writes to specific parameters which require special processing beyond just
     // setting the corresponding EAVariable and sending the new value to LabVIEW.
-    DEBUG(1, "writeInt32 called for parameter: " << varIndex << " value: " << value);
+    DEBUG(3, "writeInt32 called for parameter: " << varIndex << " value: " << value);
     
     if (varIndex == AcqMode || varIndex == LensMode || varIndex == PassEnergy || varIndex == SlitNo) {
         // Convert integer index from mbbo to the corresponding string value using the list param,
@@ -422,7 +448,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
                 // Changing the acquisition mode to 'Swept' requires changing the step size to ensure compatibility with the new mode.
                 if (mode != "Swept" && getEAParam("acqMode")->getStringValue() == "Swept") {
                     epicsThreadSleep(0.1);
-                    DEBUG(0, "Mode has been changed to swept mode, setting step size to 0.01");
+                    DEBUG(1, "Mode has been changed to swept mode, setting step size to 0.01");
                     setEAParam(StepSize, 0.01);
                     v.clear();
                     v.push_back(getEAParam(StepSize));
@@ -438,19 +464,19 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     else if (varIndex == ADAcquire) {
         if (value && (adstatus == ADStatusIdle || adstatus == ADStatusError || adstatus == ADStatusAborted)){
             // Now send an event to wake up the electronAnalyser task.
-            DEBUG(0, "Start acquisition has been initiated; signalling acquisition loop.");
+            DEBUG(1, "Start acquisition has been initiated; signalling acquisition loop.");
             epicsEventSignal(this->startEventId_);
         }
 
         if (!value && (adstatus != ADStatusIdle)){
             epicsEventTryWait(stopEventId_);
-            DEBUG(0, "Abort has been initiated");
+            DEBUG(1, "Abort has been initiated");
             // Send an immediate detector off
-            DEBUG(0, "Aborting - detectorOff called");
+            DEBUG(1, "Aborting - detectorOff called");
             status = detectorOff();
             // Reset the paused state
             setIntegerParam(ADMBAnalyserPauseAcq_, 0);
-            DEBUG(0, "Aborting - set acquire off");
+            DEBUG(1, "Aborting - set acquire off");
             setIntegerParam(ADAcquire, 0);
             setIntegerParam(ADStatus, ADStatusAborted);
             callParamCallbacks();
@@ -461,7 +487,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             this->unlock();
             epicsEventWaitWithTimeout(stopEventId_, 5);
             this->lock();
-            DEBUG(0, "Abort has completed");
+            DEBUG(1, "Abort has completed");
         }
     }
 
@@ -500,22 +526,29 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         alternateVariableValue = value;
         setIntegerParam(varIndex, value);
         setIntegerParam(alternateVariableID, alternateVariableValue);
-        setEAParam(alternateVariableID, alternateVariableValue);
-        std::vector<EAVariable*> v;
-        v.push_back(getEAParam(alternateVariableID));
-        std::string jsonOut(jg->put(v));
-        sprintf(cmd, jsonOut.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
+        // Skip the SET if LabVIEW already holds this value (e.g. autosave restoring the
+        // same ROI on IOC boot) - a redundant push can make LabVIEW abort a still-running
+        // acquisition even though nothing actually changed.
+        if (getEAParam("startX")->getIntValue() != alternateVariableValue) {
+            setEAParam(alternateVariableID, alternateVariableValue);
+            std::vector<EAVariable*> v;
+            v.push_back(getEAParam(alternateVariableID));
+            std::string jsonOut(jg->put(v));
+            sprintf(cmd, jsonOut.c_str() );
+            status = asynWriteRead(cmd, EA_MAX_STRING);
+        }
 
         alternateVariableID = getParamIndex("endX");
         alternateVariableValue = getEAParam("startX")->getIntValue() + size - 1;
         setIntegerParam(alternateVariableID, alternateVariableValue);
-        setEAParam(alternateVariableID, alternateVariableValue);
-        std::vector<EAVariable*> ve;
-        ve.push_back(getEAParam(alternateVariableID));
-        std::string jsonOut2(jg->put(ve));
-        sprintf(cmd, jsonOut2.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
+        if (getEAParam("endX")->getIntValue() != alternateVariableValue) {
+            setEAParam(alternateVariableID, alternateVariableValue);
+            std::vector<EAVariable*> ve;
+            ve.push_back(getEAParam(alternateVariableID));
+            std::string jsonOut2(jg->put(ve));
+            sprintf(cmd, jsonOut2.c_str() );
+            status = asynWriteRead(cmd, EA_MAX_STRING);
+        }
     }
 
     else if (varIndex == ADMinY) {
@@ -571,19 +604,23 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
                 callParamCallbacks();
             }
         } else {
-            DEBUG(0, "Live data disabled.");
+            DEBUG(2, "Live data disabled.");
             setIntegerParam(varIndex, 0);
             callParamCallbacks();
         }
     }
 
     else if (varIndex == ADMBAnalyserConnect_) {
-        DEBUG(0, "Attempting a reconnection to the LabVIEW application...");
+        DEBUG(1, "Attempting a reconnection to the LabVIEW application...");
         status = makeConnection();
     }
 
     else if (varIndex == ADMBAnalyserDetectorOff_) {
         status = detectorOff();
+    }
+
+    else if (varIndex == ADMBAnalyserLastBuffer_) {
+        status = getLastBuffer();
     }
     
     // For parameters which are mapped to EAVariables but don't require any special handling,
@@ -599,7 +636,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             status = asynWriteRead(cmd, EA_MAX_STRING);
 
             if (!status){
-                DEBUG(1, "Updating status due to integer type parameter change");
+                DEBUG(3, "Updating status due to integer type parameter change");
                 status = readStatus();
             }
         }
@@ -617,18 +654,23 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     if (mappedToAlternateVariable) {
         setIntegerParam(varIndex, value);
         setIntegerParam(alternateVariableID, alternateVariableValue);
-        setEAParam(alternateVariableID, alternateVariableValue);
-        std::vector<EAVariable*> v;
-        v.push_back(getEAParam(alternateVariableID));
-        std::string jsonOut(jg->put(v));
-        sprintf(cmd, jsonOut.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
+        // Skip the SET if LabVIEW already holds this value (e.g. autosave restoring the
+        // same ROI/bin on IOC boot) - a redundant push can make LabVIEW abort a
+        // still-running acquisition even though nothing actually changed.
+        if (getEAParam(alternateVariableID)->getIntValue() != alternateVariableValue) {
+            setEAParam(alternateVariableID, alternateVariableValue);
+            std::vector<EAVariable*> v;
+            v.push_back(getEAParam(alternateVariableID));
+            std::string jsonOut(jg->put(v));
+            sprintf(cmd, jsonOut.c_str() );
+            status = asynWriteRead(cmd, EA_MAX_STRING);
 
-        // If the write failed, revert both the ADDriver parameter and the alternate variable to their old values
-        if (status) {
-            setEAParam(alternateVariableID, oldValue);
-            setIntegerParam(alternateVariableID, oldValue);
-            setIntegerParam(varIndex, oldValue);
+            // If the write failed, revert both the ADDriver parameter and the alternate variable to their old values
+            if (status) {
+                setEAParam(alternateVariableID, oldValue);
+                setIntegerParam(alternateVariableID, oldValue);
+                setIntegerParam(varIndex, oldValue);
+            }
         }
     }
 
@@ -663,7 +705,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     DEBUG(5, "ADMBAnalyser::writeFloat64(asynUser, epicsFloat64) has been called.");
 
     if (!ADMBAnalyserParamsInstantiated_) {
-        DEBUG(0, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
+        DEBUG(1, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
         return asynSuccess;
     }
 
@@ -728,31 +770,56 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
             // deflector X/Y may be updated mid-acquisition without interrupting LabVIEW.
             if (varIndex != ADAcquireTime && varIndex != CentreKE && varIndex != DeflX && varIndex != DeflY) {
                 setStringParam(ADStatusMessage, "ERROR: Parameter is read-only during acquisition in this mode");
-                DEBUG(0, "Parameter " << reasonName << " is read-only during acquisition in " << mode << " mode.");
+                DEBUG(1, "Parameter " << reasonName << " is read-only during acquisition in " << mode << " mode.");
                 return asynError;
             }
         }
         else {
             // In Dither and Swept modes, no float parameters can be changed during acquisition.
             setStringParam(ADStatusMessage, "ERROR: Parameters are read-only during acquisition");
-            DEBUG(0, "Parameter " << reasonName << " is read-only during acquisition, write attempt ignored.");
+            DEBUG(1, "Parameter " << reasonName << " is read-only during acquisition, write attempt ignored.");
             return asynError;
+        }
+    }
+
+    // Before sending a SET to LabVIEW, wait for it to reach STANDBY so that the
+    // previous parameter write has been fully applied.  Only poll EA/MBS params
+    // (varIndex >= FIRST_MBS_DETECTOR_PARAM) when not acquiring and connected.
+    if (!isAcquiring && varIndex >= FIRST_MBS_DETECTOR_PARAM) {
+        int connected = 0;
+        getIntegerParam(ADMBAnalyserConnected_, &connected);
+        if (connected) {
+            this->unlock();
+            asynStatus waitSt = waitForLabViewStandby();
+            this->lock();
+            if (waitSt != asynSuccess) {
+                DEBUG(0, "Timed out waiting for LabVIEW STANDBY before writing " << reasonName);
+                setStringParam(ADStatusMessage, "Timed out waiting for LabVIEW STANDBY");
+                setIntegerParam(ADStatus, ADStatusError);
+                callParamCallbacks();
+                return asynError;
+            }
         }
     }
 
     // Handle writes to specific parameters which require special processing beyond just
     // setting the corresponding EAVariable and sending the new value to LabVIEW.
-    DEBUG(1, "writeFloat64 called for parameter: " << varIndex << " value: " << value);
+    DEBUG(3, "writeFloat64 called for parameter: " << varIndex << " value: " << value);
 
     if (varIndex == ADAcquireTime){
         // Calculate ms exposure time in milliseconds.
         int msexp = (int)(value * 1000.0);
-        setEAParam("frames", msexp);
-        std::vector<EAVariable*> v;
-        v.push_back(getEAParam("frames"));
-        std::string jsonOut(jg->put(v));
-        sprintf(cmd, jsonOut.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);     
+        // Skip the SET if LabVIEW already holds this value (e.g. autosave restoring the
+        // same exposure time on IOC boot) - a redundant push can make LabVIEW abort a
+        // still-running acquisition even though nothing actually changed.
+        if (getEAParam("frames")->getIntValue() != msexp) {
+            setEAParam("frames", msexp);
+            std::vector<EAVariable*> v;
+            v.push_back(getEAParam("frames"));
+            std::string jsonOut(jg->put(v));
+            sprintf(cmd, jsonOut.c_str() );
+            status = asynWriteRead(cmd, EA_MAX_STRING);
+        }
     }
 
     if (varIndex == CentreKE){
@@ -849,7 +916,7 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
             status = asynWriteRead(cmd, EA_MAX_STRING);
         }
         if (!status){
-            DEBUG(1, "Updating status due to double type parameter change");
+            DEBUG(3, "Updating status due to double type parameter change");
             status = readStatus();
         }
         if (status) {
@@ -878,7 +945,7 @@ asynStatus ADMBAnalyser::writeOctet(asynUser *pasynUser, const char *value, size
     DEBUG(5, "ADMBAnalyser::writeOctet(asynUser, const char*, size_t, size_t) has been called.");
 
     if (!ADMBAnalyserParamsInstantiated_) {
-        DEBUG(0, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
+        DEBUG(1, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
         return asynSuccess;
     }
     

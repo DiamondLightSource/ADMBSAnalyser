@@ -1,0 +1,137 @@
+## This file provides the definitions for the CSS-style detail screen
+
+## This associates a BOY screen with the template
+# % gui, $(PORT), boydetail, ADMBSAnalyserApp_opi/ADMBSAnalyser_detail.opi, P=$(P), R=$(R), DESC=$(DESC=MBS Electron Analyser)
+# % gui, $(PORT), boyembed, ADMBSAnalyserApp_opi/ADMBSAnalyser_embed.opi, P=$(P), R=$(R), DESC=$(DESC=MBS Electron Analyser)
+# % gui, $(PORT), boyembed, ADMBSAnalyserApp_opi/ADMBSAnalyser_embed_box.opi, P=$(P), R=$(R), DESC=$(DESC=MBS Electron Analyser)
+## Gui tag style is as follows:
+## # % gui, <name>, <typ>, <screen_filename>[, <pv>, <macros>, <labels>]
+## Info
+# % gui, $(PORT), groupHeading, Info
+# % gui, $(PORT), readback, Port Name , $(P)$(R)PortName_RBV
+# % gui, $(PORT), readback, Detector State , $(P)$(R)DetectorState_RBV
+# % gui, $(PORT), readback, Status Message , $(P)$(R)StatusMessage_RBV
+# % gui, $(PORT), readback, Manufacturer , $(P)$(R)Manufacturer_RBV
+# % gui, $(PORT), readback, Model , $(P)$(R)Model_RBV
+# % gui, $(PORT), groupExit, InfoExit
+## Image
+# % gui, $(PORT), groupHeading, Image
+# % gui, $(PORT), enum, Data Type , $(P)$(R)DataType
+# % gui, $(PORT), readback, Max Size X , $(P)$(R)MaxSizeX_RBV
+# % gui, $(PORT), readback, Max Size Y , $(P)$(R)MaxSizeY_RBV
+# % gui, $(PORT), demand, Bin X , $(P)$(R)BinX
+# % gui, $(PORT), readback, Bin X , $(P)$(R)BinX_RBV
+# % gui, $(PORT), demand, Bin Y , $(P)$(R)BinY
+# % gui, $(PORT), readback, Bin Y , $(P)$(R)BinY_RBV
+# % gui, $(PORT), demand, Min X , $(P)$(R)MinX
+# % gui, $(PORT), readback, Min X , $(P)$(R)MinX_RBV
+# % gui, $(PORT), demand, Min Y , $(P)$(R)MinY
+# % gui, $(PORT), readback, Min Y , $(P)$(R)MinY_RBV
+# % gui, $(PORT), demand, Size X , $(P)$(R)SizeX
+# % gui, $(PORT), readback, Size X , $(P)$(R)SizeX_RBV
+# % gui, $(PORT), demand, Size Y , $(P)$(R)SizeY
+# % gui, $(PORT), readback, Size Y , $(P)$(R)SizeY_RBV
+# % gui, $(PORT), readback, Array Size X , $(P)$(R)ArraySizeX_RBV
+# % gui, $(PORT), readback, Array Size Y , $(P)$(R)ArraySizeY_RBV
+# % gui, $(PORT), readback, Array Size , $(P)$(R)ArraySize_RBV
+# % gui, $(PORT), groupExit, ImageExit
+## Acquisition
+# % gui, $(PORT), groupHeading, Acquisition
+# % gui, $(PORT), demand, Acquire Time , $(P)$(R)AcquireTime
+# % gui, $(PORT), readback, Acquire Time , $(P)$(R)AcquireTime_RBV
+# % gui, $(PORT), demand, Num Exposures , $(P)$(R)NumExposures
+# % gui, $(PORT), readback, Num Exposures , $(P)$(R)NumExposures_RBV
+# % gui, $(PORT), demand, Num Images , $(P)$(R)NumImages
+# % gui, $(PORT), readback, Num Images , $(P)$(R)NumImages_RBV
+# % gui, $(PORT), enum, Image Mode , $(P)$(R)ImageMode
+# % gui, $(PORT), enum, Acquire , $(P)$(R)Acquire
+# % gui, $(PORT), readback, Acquire , $(P)$(R)Acquire
+# % gui, $(PORT), command, Abort After Scan , $(P)$(R)AbortAfterScan , Abort
+# % gui, $(PORT), groupExit, AcquisitionExit
+## Status
+# % gui, $(PORT), groupHeading, Status
+# % gui, $(PORT), demand, Array Counter , $(P)$(R)ArrayCounter
+# % gui, $(PORT), readback, Array Counter , $(P)$(R)ArrayCounter_RBV
+# % gui, $(PORT), readback, Array Rate , $(P)$(R)ArrayRate_RBV
+# % gui, $(PORT), readback, Num Exposures Counter , $(P)$(R)NumExposuresCounter_RBV
+# % gui, $(PORT), readback, Num Images Counter , $(P)$(R)NumImagesCounter_RBV
+# % gui, $(PORT), groupExit, StatusExit
+## Detector
+# % gui, $(PORT), groupHeading, Detector
+# % gui, $(PORT), enum, Detector Off , $(P)$(R)DetectorOff
+# % gui, $(PORT), groupExit, DetectorExit
+## Slits
+# % gui, $(PORT), groupHeading, Slits
+# % gui, $(PORT), readback, Slit No , $(P)$(R)SlitNo_RBV
+# % gui, $(PORT), groupExit, SlitsExit
+## Connection
+# % gui, $(PORT), groupHeading, Connection
+# % gui, $(PORT), readback, Connection Status , $(P)$(R)CONNECTED_RBV
+# % gui, $(PORT), command, Connect to Analyser , $(P)$(R)CONNECT , Connect
+# % gui, $(PORT), groupExit, ConnectionExit
+## Setup
+# % gui, $(PORT), groupHeading, Setup
+# % gui, $(PORT), readback, PS Connection , $(P)$(R)Connection_RBV
+# % gui, $(PORT), readback, Analyser State , $(P)$(R)AnalyserState_RBV
+# % gui, $(PORT), enum, Live Data Enable , $(P)$(R)LiveDataEnable
+# % gui, $(PORT), readback, Live Data Enable , $(P)$(R)LiveDataEnable_RBV
+# % gui, $(PORT), readback, Live Data Monitor , $(P)$(R)LiveDataMonitor_RBV
+# % gui, $(PORT), enum, Get Last Buffer , $(P)$(R)LastBuffer
+# % gui, $(PORT), groupExit, SetupExit
+## Energy (eV) 
+# % gui, $(PORT), groupHeading, Energy (eV) 
+# % gui, $(PORT), demand, Start KE , $(P)$(R)StartKE
+# % gui, $(PORT), readback, Start KE , $(P)$(R)StartKE_RBV
+# % gui, $(PORT), demand, End KE , $(P)$(R)EndKE
+# % gui, $(PORT), readback, End KE , $(P)$(R)EndKE_RBV
+# % gui, $(PORT), demand, Centre KE , $(P)$(R)CentreKE
+# % gui, $(PORT), readback, Centre KE , $(P)$(R)CentreKE_RBV
+# % gui, $(PORT), readback, Width , $(P)$(R)Width_RBV
+# % gui, $(PORT), groupExit, Energy (eV) Exit
+## Modes 
+# % gui, $(PORT), groupHeading, Modes 
+# % gui, $(PORT), enum, Lens Mode , $(P)$(R)LensMode
+# % gui, $(PORT), readback, Lens Mode , $(P)$(R)LensMode_RBV
+# % gui, $(PORT), enum, Acq Mode , $(P)$(R)AcqMode
+# % gui, $(PORT), readback, Acq Mode , $(P)$(R)AcqMode_RBV
+# % gui, $(PORT), enum, Pass Energy , $(P)$(R)PassEnergy
+# % gui, $(PORT), readback, Pass Energy , $(P)$(R)PassEnergy_RBV
+# % gui, $(PORT), demand, Defl X , $(P)$(R)DeflX
+# % gui, $(PORT), readback, Defl X , $(P)$(R)DeflX_RBV
+# % gui, $(PORT), demand, Defl Y , $(P)$(R)DeflY
+# % gui, $(PORT), readback, Defl Y , $(P)$(R)DeflY_RBV
+# % gui, $(PORT), groupExit, Modes Exit
+## Scan Parameters 
+# % gui, $(PORT), groupHeading, Scan Parameters 
+# % gui, $(PORT), demand, Num Scans , $(P)$(R)NumScans
+# % gui, $(PORT), readback, Num Scans , $(P)$(R)NumScans_RBV
+# % gui, $(PORT), demand, Num Slice , $(P)$(R)NumSlice
+# % gui, $(PORT), readback, Num Slice , $(P)$(R)NumSlice_RBV
+# % gui, $(PORT), demand, Num Steps , $(P)$(R)NumSteps
+# % gui, $(PORT), readback, Num Steps , $(P)$(R)NumSteps_RBV
+
+# % gui, $(PORT), demand, Step Size , $(P)$(R)StepSize
+# % gui, $(PORT), readback, Step Size , $(P)$(R)StepSize_RBV
+# % gui, $(PORT), demand, Dith Steps , $(P)$(R)DithSteps
+# % gui, $(PORT), readback, Dith Steps , $(P)$(R)DithSteps_RBV
+# % gui, $(PORT), groupExit, Scan Parameters Exit
+## Progress 
+# % gui, $(PORT), groupHeading, Progress 
+# % gui, $(PORT), readback, Completed Scans , $(P)$(R)CompletedScans_RBV
+# % gui, $(PORT), readback, Scan Time , $(P)$(R)ScanTime_RBV
+# % gui, $(PORT), readback, Total Time , $(P)$(R)TotalTime_RBV
+# % gui, $(PORT), readback, Last Scan Time , $(P)$(R)LastScanTime_RBV
+# % gui, $(PORT), readback, Image Index , $(P)$(R)ImageIndex_RBV
+# % gui, $(PORT), readback, Progress Counter , $(P)$(R)ProgressCounter_RBV
+# % gui, $(PORT), readback, Tot Steps , $(P)$(R)TotSteps_RBV
+# % gui, $(PORT), groupExit, Progress Exit
+## Additional Parameters 
+# % gui, $(PORT), groupHeading, Additional Parameters 
+# % gui, $(PORT), readback, E Scale Mult , $(P)$(R)EScaleMult_RBV
+# % gui, $(PORT), readback, E Scale Min , $(P)$(R)EScaleMin_RBV
+# % gui, $(PORT), readback, E Scale Max , $(P)$(R)EScaleMax_RBV
+# % gui, $(PORT), readback, X Scale Mult , $(P)$(R)XScaleMult_RBV
+# % gui, $(PORT), readback, X Scale Min , $(P)$(R)XScaleMin_RBV
+# % gui, $(PORT), readback, X Scale Max , $(P)$(R)XScaleMax_RBV
+# % gui, $(PORT), readback, X Scale Name , $(P)$(R)XScaleName_RBV
+# % gui, $(PORT), groupExit, Additional Parameters Exit

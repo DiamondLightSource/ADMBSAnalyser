@@ -34,6 +34,7 @@
 #define MAX_LENS_SCALE      2000    // Max elements in lens_scale[]: angular/spatial axis, computed as XScaleMin + i*XScaleMult, one entry per detector slice (numSlice)
 #define MAX_NO_OF_STEPS     8192    // LabVIEW upper limit for the numSteps parameter
 #define THREAD_STACK_SIZE   (4*1024*1024)  // 4 MB; increase if deep call stacks are observed
+#define LABVIEW_STANDBY_TIMEOUT_MS 5000  // Maximum ms to wait for LabVIEW to reach STANDBY before a parameter SET
 
 #define ADMBAnalyserConnectString           "ADMBAnalyser_CONNECT"
 #define ADMBAnalyserConnectedString         "ADMBAnalyser_CONNECTED"
@@ -45,6 +46,7 @@
 #define ADMBAnalyserPreProgressString       "ADMBAnalyser_PRE_PROG"
 #define ADMBAnalyserProgressCounterString   "ADMBAnalyser_PROG_CNTR"
 #define ADMBAnalyserProgressPctString       "ADMBAnalyser_PROG_PCT"
+#define ADMBAnalyserImageIndexString        "ADMBAnalyser_IMG_IDX"
 
 #define ADMBAnalyserEnergyScaleString       "ADMBAnalyser_EScale"
 #define ADMBAnalyserLensScaleString         "ADMBAnalyser_LScale"
@@ -60,6 +62,8 @@
 
 #define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
 #define ADMBAnalyserAcqStartDelayString     "ADMBAnalyser_ACQ_START_DELAY"
+#define ADMBAnalyserStateString             "ADMBAnalyser_ANALYSER_STATE"
+#define ADMBAnalyserLastBufferString        "ADMBAnalyser_LAST_BUFFER"
 
 extern int debug_level;
 
@@ -99,6 +103,7 @@ public:
     asynStatus                      flushData();
     asynStatus                      flushLiveData();
     asynStatus                      readStatus();
+    asynStatus                      waitForLabViewStandby(int timeoutMs = LABVIEW_STANDBY_TIMEOUT_MS);
     asynStatus                      asynDataStatsWriteRead(int *receivedStatus, int *receivedIndex, int *receivedActScan);
     asynStatus                      asynDataWriteRead(int requestedIndex, int *receivedIndex);
     asynStatus                      asynLiveDataRead();
@@ -116,10 +121,10 @@ private:
         auto it = paramMap.find(index);
         if (it != paramMap.end()) {
             std::string name = (*paramMap[index]).name;
-            DEBUG(1, "Setting EA Param, name = " << name << ", index = " << index << ", value = " << v);
+            DEBUG(3, "Setting EA Param, name = " << name << ", index = " << index << ", value = " << v);
             rv = paramMap[index]->setValue(v);
         }
-        else { DEBUG(1, "Param, index " << index << " not in parameter map."); }
+        else { DEBUG(3, "Param, index " << index << " not in parameter map."); }
         return rv;
     }
     template <class T1> int setEAParam(std::string index, T1 v)
@@ -129,10 +134,10 @@ private:
         auto it = paramMap.find(idx);
         if ((it != paramMap.end()) && (idx != -1)) {
             std::string name = (*paramMap[idx]).name;
-            DEBUG(1, "Setting EAParam " << index << ", name = " << name << ", index = " << idx << ", value = " << v);
+            DEBUG(3, "Setting EAParam " << index << ", name = " << name << ", index = " << idx << ", value = " << v);
             rv = paramMap[idx]->setValue(v);
         }
-        else { DEBUG(1, "Param '" << index << "' not in parameter map."); }
+        else { DEBUG(3, "Param '" << index << "' not in parameter map."); }
         return rv;
     }
 
@@ -181,6 +186,7 @@ private:
     asynStatus                      stopAcquisition();
     asynStatus                      getAcquisitionStats();
     asynStatus                      getAcquisitionImage();
+    asynStatus                      getLastBuffer();
     asynStatus                      detectorOff();
     asynStatus                      startLiveData();
     asynStatus                      getImageSize();
@@ -194,7 +200,8 @@ private:
                                                              bool &labviewReady);
     asynStatus                      processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
                                                               int &currentScanNumber, int &currentPreImage, int &totPreImages,
-                                                              int numSteps, std::string &mode, int &acquisitionState);
+                                                              int numSteps, std::string &mode, int &acquisitionState,
+                                                              int maxPlausibleIndex);
 
     // Additional helper methods for error handling, abort logic, and protocol operations
     asynStatus                      handleAcquisitionStatsError(int connectionStatus);
@@ -226,6 +233,7 @@ private:
                                                    int &currentScanNumber, int &previousScanNumber,
                                                    int &currentScanStepNumber, int &currentPreImage,
                                                    int &totPreImages, int &imageAcqCounter, int &acquire);
+    bool                            waitForLabViewActScansReset(bool &labviewReady);
 
     double                          *energy_scale;
     double                          *lens_scale;
@@ -251,8 +259,11 @@ protected:
     int ADMBAnalyserPreProgress_;
     int ADMBAnalyserProgressCounter_;
     int ADMBAnalyserProgressPct_;
+    int ADMBAnalyserImageIndex_;
 
     int ADMBAnalyserDetectorOff_;
+    int ADMBAnalyserState_;
+    int ADMBAnalyserLastBuffer_;
 
     int ADMBAnalyserEScale_;
     int ADMBAnalyserLScale_;
@@ -322,6 +333,7 @@ protected:
     int State;
     int Connection;
     int ConnectionList;
+    int MonitorOn;
 };
 
 #endif

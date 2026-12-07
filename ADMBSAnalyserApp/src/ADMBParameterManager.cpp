@@ -36,7 +36,7 @@ asynStatus ADMBAnalyser::updateParameters()
 
     asynStatus status = asynSuccess;
     bool updateImageSize = false;
-    DEBUG(2, "Updating " << jg->returnVariables.size() << " parameter map variables with their latest values");
+    DEBUG(3, "Updating " << jg->returnVariables.size() << " parameter map variables with their latest values");
 
     for (std::vector<EAVariable *>::iterator varIt = jg->returnVariables.begin(); varIt < jg->returnVariables.end(); varIt++)
     {
@@ -93,6 +93,11 @@ asynStatus ADMBAnalyser::updateParameters()
                     setDoubleParam(ADAcquireTime, exp_time);
                     callParamCallbacks();
                 }
+                else if (newParam->name == "numScans")
+                {
+                    // NumScans is the EA-backed source for ADBase NumExposures.
+                    setIntegerParam(ADNumExposures, newParam->getIntValue());
+                }
                 else if (newParam->name == "softBinX")
                 {
                     setIntegerParam(ADBinX, newParam->getIntValue());
@@ -106,6 +111,11 @@ asynStatus ADMBAnalyser::updateParameters()
                 else if ((newParam->name == "startX") || (newParam->name == "startY") || (newParam->name == "endX") || (newParam->name == "endY"))
                 {
                     updateImageSize = true;
+                }
+                else if (newParam->name == "totSteps")
+                {
+                    // TotSteps_RBV is bound to the driver's total-progress parameter, not the EA param.
+                    setIntegerParam(ADMBAnalyserTotalProgress_, newParam->getIntValue());
                 }
                 break;
             case EAVariable::EATypeString:
@@ -122,6 +132,21 @@ asynStatus ADMBAnalyser::updateParameters()
                     {
                         DEBUG(4, "String Parameter '" << newParam->name << "' has been updated to value " << newParam->getStringValue())
                     }
+                }
+                // When state is in the response, update the analyser state parameter immediately.
+                // Reading the cached paramMap value after the loop would overwrite the binary data socket header
+                // update in asynDataStatsWriteRead with a stale cached value (e.g. "STANDBY" from last getAll()).
+                if (varIndex == State)
+                {
+                    std::string sv = newParam->getStringValue();
+                    setStringParam(varIndex, sv);
+                    std::transform(sv.begin(), sv.end(), sv.begin(), ::toupper);
+                    int acqState = 1;  // default: busy/unknown
+                    if      (sv == "STANDBY") acqState = 0;
+                    else if (sv == "RUNNING") acqState = 1;
+                    else if (sv == "MOVING")  acqState = 2;
+                    setIntegerParam(ADMBAnalyserState_, acqState);
+                    DEBUG(3, "AnalyserState updated from JSON state '" << sv << "' -> " << acqState);
                 }
                 // When a list parameter changes, refresh enum choices for the corresponding mbbo/mbbi parameter
                 if (varIndex == AcqModeList || varIndex == LMList || varIndex == PEList || varIndex == SlitNoList)
@@ -256,11 +281,12 @@ void ADMBAnalyser::createEAParams()
 {
     DEBUG(5, "ADMBAnalyser::createEAParams() has been called.");
 
-    DEBUG(0, "Creating MBS EA parameters...");
+    DEBUG(1, "Creating MBS EA parameters...");
 
     createEAParam(State, std::unique_ptr<EAVariable>(new EAString("state", "")));
     createEAParam(Connection, std::unique_ptr<EAVariable>(new EAString("Connection", "")));
     createEAParam(ConnectionList, std::unique_ptr<EAVariable>(new EAString("ConnList", "")));
+    createEAParam(MonitorOn, std::unique_ptr<EAVariable>(new EAString("MonitorOn", "")));
 
     createEAParam(AcqMode, std::unique_ptr<EAVariable>(new EAString("acqMode", "")), asynParamInt32);
     createEAParam(AcqModeList, std::unique_ptr<EAVariable>(new EAString("AcqModeList", "")));
@@ -325,7 +351,7 @@ void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v)
 {
     DEBUG(5, "ADMBAnalyser::createEAParam(int, unique_ptr<EAVariable>) has been called.");
 
-    DEBUG(1, "Create EAParam: " << v->name << ", EAValuetype=" << v->getType());
+    DEBUG(2, "Create EAParam: " << v->name << ", EAValuetype=" << v->getType());
     std::string name = v->name;
     std::transform(name.begin(), name.end(), name.begin(), ::toupper);
     switch (v->getType())
@@ -360,7 +386,7 @@ void ADMBAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v, asyn
 {
     DEBUG(5, "ADMBAnalyser::createEAParam(int, unique_ptr<EAVariable>, asynParamType) has been called.");
 
-    DEBUG(1, "Create EAParam: " << v->name << ", forced asynParamType=" << forceType);
+    DEBUG(2, "Create EAParam: " << v->name << ", forced asynParamType=" << forceType);
     std::string name = v->name;
     std::transform(name.begin(), name.end(), name.begin(), ::toupper);
     createParam(name.c_str(), forceType, &index);
@@ -407,7 +433,7 @@ void ADMBAnalyser::pushParams()
         }
         jg->addToStringList(it->second->name, isString);
     }
-    DEBUG(1, "Pushed parameters to json generator");
+    DEBUG(2, "Pushed parameters to json generator");
 }
 
 void ADMBAnalyser::printParams()
@@ -433,7 +459,7 @@ asynStatus ADMBAnalyser::pushParam(EAVariable *ea)
 {
     DEBUG(5, "ADMBAnalyser::pushParam() has been called.");
 
-    DEBUG(0, "Pushing EA Parameter...");
+    DEBUG(2, "Pushing EA Parameter...");
 
     asynStatus status = asynSuccess;
 

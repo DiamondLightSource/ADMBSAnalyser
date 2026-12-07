@@ -12,3 +12,4 @@
 //   disconnect()        - close all three asyn port connections
 //   getAll()            - request all EA parameters via JSON ("*" GET)
 //   readStatus()        - heartbeat: poll parameters and disconnect on failure
+//   waitForLabViewStandby() - poll GET state until LabVIEW reports STANDBY or timeout

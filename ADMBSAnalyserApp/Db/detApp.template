@@ -1,18 +1,21 @@
-#=================================================================#
-# Template file: detApp.template
-# Database for the records specific to the MBScientific Electron Analyser
-# Ben Whitmore
-# April, 2020
+##=================================================================##
+## Template file: detApp.template
+## Database for the records specific to the MBScientific Electron Analyser
+## Ben Whitmore
+## April, 2020
 
-# Macros:
+## Macros:
 #% macro, P, Device Prefix
 #% macro, R, Device Suffix
 #% macro, PORT, Asyn Port name
 #% macro, ADDR, Asyn address
 #% macro, TIMEOUT, Timeout for Asyn communication
 
-# This associates the template with an edm screen
-# % gui, $(PORT), edmtab, MBAnalyser.edl, P=$(P),R=$(R)
+## This associates the template with an edm screen
+# % gui, $(PORT), edmtab, ADMBSAnalyser.edl, P=$(P),R=$(R)
+
+## This associates the detail template for CSS-style screens
+include "ADMBSAnalyser_detail.template"
 
 
 include "ADBase.template"
@@ -168,12 +171,22 @@ record(bi, "$(P)$(R)LiveDataEnable_RBV")
   field(ONAM, "Enabled")
 }
 
+# Whether LabVIEW's live data graph is currently active
+record(stringin, "$(P)$(R)LiveDataMonitor_RBV")
+{
+  field(DESC, "LabVIEW live data monitor state")
+  field(DTYP, "asynOctetRead")
+  field(INP,  "@asyn($(PORT) 0)MonitorOn")
+  field(SCAN, "I/O Intr")
+}
+
 # Force a connection to establish
 record(longout, "$(P)$(R)CONNECT") 
 {
   field(DESC, "Force a connection")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_CONNECT")
+  field(VAL,  "0")
 }
 
 # Report back the connected state of the IOC
@@ -193,6 +206,7 @@ record(ai, "$(P)$(R)CentreKE_RBV")
   field(DTYP, "asynFloat64")
   field(INP,  "@asyn($(PORT) 0)CentreKE")
   field(SCAN, "I/O Intr")
+  field(PREC, "3")
 }
 
 record(ao, "$(P)$(R)CentreKE") 
@@ -210,6 +224,7 @@ record(ai, "$(P)$(R)StepSize_RBV")
   field(DTYP, "asynFloat64")
   field(INP,  "@asyn($(PORT) 0)StepSize")
   field(SCAN, "I/O Intr")
+  field(PREC, "3")
 }
 
 record(ao, "$(P)$(R)StepSize") 
@@ -426,6 +441,7 @@ record(ai, "$(P)$(R)EndKE_RBV")
   field(DTYP, "asynFloat64")
   field(INP,  "@asyn($(PORT) 0)EndKE")
   field(SCAN, "I/O Intr")
+  field(PREC, "3")
 }
 
 record(ao, "$(P)$(R)EndKE") 
@@ -460,6 +476,7 @@ record(ai, "$(P)$(R)StartKE_RBV")
   field(DTYP, "asynFloat64")
   field(INP,  "@asyn($(PORT) 0)StartKE")
   field(SCAN, "I/O Intr")
+  field(PREC, "3")
 }
 
 record(ao, "$(P)$(R)StartKE") 
@@ -681,6 +698,14 @@ record(longin, "$(P)$(R)ProgressPct_RBV")
   field(SCAN, "I/O Intr")
 }
 
+record(longin, "$(P)$(R)ImageIndex_RBV")
+{
+  field(DESC, "Raw Labview image index")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_IMG_IDX")
+  field(SCAN, "I/O Intr")
+}
+
 record(waveform, "$(P)$(R)EScale_RBV")
 {
   field(DESC, "Energy Scale")
@@ -812,12 +837,28 @@ record(stringin, "$(P)$(R)SlitNumber_RBV")
   field(DISA, "1")
 }
 
+# Analyser state when not acquiring (LabVIEW JSON response only, idle only)
 record(stringin, "$(P)$(R)State_RBV")
 {
-  field(DESC, "Analyser state")
+  field(DESC, "Analyser state, not acquiring")
   field(DTYP, "asynOctetRead")
   field(INP,  "@asyn($(PORT) 0)State")
   field(SCAN, "I/O Intr")
+}
+
+# Analyser state from both the LabVIEW JSON response and the binary data socket header
+record(mbbi, "$(P)$(R)AnalyserState_RBV")
+{
+  field(DESC, "LabVIEW analyser state")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)ADMBAnalyser_ANALYSER_STATE")
+  field(SCAN, "I/O Intr")
+  field(ZRVL, "0")
+  field(ZRST, "Standby")
+  field(ONVL, "1")
+  field(ONST, "Running")
+  field(TWVL, "2")
+  field(TWST, "Moving")
 }
 
 record(stringin, "$(P)$(R)Connection_RBV")
@@ -849,11 +890,25 @@ record(longin, "$(P)$(R)CompletedScans_RBV")
   field(SCAN, "I/O Intr")
 }
 
-# Send the detector off command
 record(bo, "$(P)$(R)DetectorOff")
 {
+  field(DESC, "Send the detector off command")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_DETECTOR_OFF")
+  field(ZNAM, "Off")
+  field(ONAM, "Off")
+  field(VAL,  "0")
+}
+
+# Fetch the image currently held in LabVIEW's memory (e.g. the last completed
+# acquisition) without starting a new one. Requires Acquire to be idle.
+record(bo, "$(P)$(R)LastBuffer")
+{
+  field(DESC, "Fetch last image held in LabVIEW")
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_LAST_BUFFER")
+  field(ZNAM, "Fetch")
+  field(ONAM, "Fetch")
   field(VAL,  "0")
 }
 

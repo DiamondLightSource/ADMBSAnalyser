@@ -34,7 +34,7 @@ void ADMBAnalyser::setEnergyScales()
         numSteps = 1;
     }
 
-    DEBUG(1, "Setting up the Analyser energy scale.");
+    DEBUG(2, "Setting up the Analyser energy scale.");
     memset(this->energy_scale, 0, MAX_ENERGY_SCALE);
     double escalemin = getEAParam("EScaleMin")->getDoubleValue();
     double escalemult = getEAParam("EScaleMult")->getDoubleValue();
@@ -45,7 +45,7 @@ void ADMBAnalyser::setEnergyScales()
     }
     doCallbacksFloat64Array(this->energy_scale, numSteps, ADMBAnalyserEScale_, 0);
 
-    DEBUG(1, "Setting up the Analyser lens scale.");
+    DEBUG(2, "Setting up the Analyser lens scale.");
     memset(this->lens_scale, 0, MAX_LENS_SCALE);
     double lscalemin = getEAParam("XScaleMin")->getDoubleValue();
     double lscalemult = getEAParam("XScaleMult")->getDoubleValue();
@@ -115,7 +115,7 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
 {
     DEBUG(3, "ADMBAnalyser::dataCallback(char*, int, int, int) has been called.");
 
-    DEBUG(1, "Image Data Callback...");
+    DEBUG(3, "Image Data Callback...");
     asynStatus status = asynSuccess;
     NDArray *pImage;
     int ndims = 2;
@@ -131,7 +131,7 @@ asynStatus ADMBAnalyser::dataCallback(char *pDataIn, int width, int height, int 
 
     // Validate dimensions before attempting to allocate and process image data
     if (width <= 0 || height <= 0) {
-        DEBUG(1, "ERROR: Invalid image dimensions - width=" << width << ", height=" << height 
+        DEBUG(0, "ERROR: Invalid image dimensions - width=" << width << ", height=" << height 
                  << ". Skipping frame processing to prevent allocation errors.");
         return asynError;
     }
@@ -240,7 +240,7 @@ asynStatus ADMBAnalyser::liveDataCallback(char *pDataIn, int width, int height, 
 
     // Validate dimensions before attempting to allocate and process image data
     if (width <= 0 || height <= 0) {
-        DEBUG(1, "ERROR: Invalid image dimensions in liveDataCallback - width=" << width 
+        DEBUG(0, "ERROR: Invalid image dimensions in liveDataCallback - width=" << width 
                  << ", height=" << height << ". Skipping frame processing to prevent allocation errors.");
         this->unlock();
         return asynError;

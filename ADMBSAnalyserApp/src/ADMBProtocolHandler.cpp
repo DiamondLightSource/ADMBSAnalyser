@@ -52,7 +52,7 @@ asynStatus ADMBAnalyser::asynPortDisconnect(asynUser *pasynUser)
 
     status = pasynOctetSyncIO->disconnect(pasynUser);
     if (status) {
-        DEBUG(1, "Asyn port disconnection failed.");
+        DEBUG(0, "Asyn port disconnection failed.");
     }
     // Record that we are not connected
     setIntegerParam(ADMBAnalyserConnected_, 0);
@@ -74,7 +74,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
         controlTransport_->flush();
 
         if (jg->cmd == GET) {
-            DEBUG(1, "Message sent to Labview: " << command);
+            DEBUG(3, "Message sent to Labview: " << command);
         }
 
         std::vector<char> replyArray(returnBufferSize, 0);
@@ -87,7 +87,7 @@ asynStatus ADMBAnalyser::asynWriteRead(const char *command, int returnBufferSize
         replyArray[nread] = '\0';
 
         if (jg->cmd == GET) {
-            DEBUG(1, "Response received from Labview: " << replyArray.data());
+            DEBUG(3, "Response received from Labview: " << replyArray.data());
         }
 
         int status = (int)ts;  // TransportSuccess == asynSuccess == 0
@@ -222,7 +222,7 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
     int connected;
     getIntegerParam(ADMBAnalyserDataConnected_, &connected);
     if (connected != 1 || dataTransport_ == nullptr) {
-        DEBUG(0, "Not connected to analyser; no frame currently available.");
+        DEBUG(1, "Not connected to analyser; no frame currently available.");
         return asynError;
     }
 
@@ -238,6 +238,8 @@ asynStatus ADMBAnalyser::asynDataStatsWriteRead(int *receivedStatus, int *receiv
             *receivedIndex  = frame.index;
             *receivedStatus = frame.acqState;
             *receivedActScan = frame.activeScan;
+            setIntegerParam(ADMBAnalyserState_, frame.acqState);
+            callParamCallbacks();
             return asynSuccess;
         case StatsFrame::Timeout:
             DEBUG(4, "Data port read timed out (no frame header available yet).");
@@ -261,7 +263,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
     int connected;
     getIntegerParam(ADMBAnalyserDataConnected_, &connected);
     if (connected != 1 || dataTransport_ == nullptr) {
-        DEBUG(0, "Not connected to analyser; no frame currently available.");
+        DEBUG(1, "Not connected to analyser; no frame currently available.");
         return asynError;
     }
 
@@ -282,7 +284,7 @@ asynStatus ADMBAnalyser::asynDataWriteRead(int requestedIndex, int *receivedInde
     if (frame.status != DataFrame::OK) {
         int acquiring = 0;
         getIntegerParam(ADAcquire, &acquiring);
-        if (!acquiring) { DEBUG(0, "Acquisition aborted, no data available."); }
+        if (!acquiring) { DEBUG(1, "Acquisition aborted, no data available."); }
         DEBUG(0, "Data frame read failed (status=" << (int)frame.status << ").");
         return asynError;
     }
@@ -333,7 +335,7 @@ asynStatus ADMBAnalyser::asynLiveDataRead()
     this->unlock();
 
     if (connected != 1 || liveDataTransport_ == nullptr) {
-        DEBUG(0, "Not connected to live-data port; no frame currently available.");
+        DEBUG(1, "Not connected to live-data port; no frame currently available.");
         return asynError;
     }
 
