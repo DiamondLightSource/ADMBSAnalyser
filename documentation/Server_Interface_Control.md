@@ -61,6 +61,8 @@ A full list of allowed commands, a description of each command, and a descriptio
     GET_ACQ_STATS       Get the current acquired image stats: index and a
                         boolean indicating if acquisition is finished
     DET_OFF             Turn the detector off
+    STARTLD             Start LiveData streaming. LiveData is automatically
+                        stopped when a START command is issued.
 
 
 ====================================
