@@ -28,6 +28,12 @@
 #define EA_TRIGGER_INT 0
 #define EA_TRIGGER_EXT 1
 
+#define WRITEREAD_TIMEOUT   1.5
+#define MAX_ENERGY_SCALE    100000
+#define MAX_LENS_SCALE      2000
+#define MAX_NO_OF_STEPS     2000
+#define THREAD_STACK_SIZE   (4*1024*1024)  // 4 MB; increase if deep call stacks are observed
+
 #define ADMBAnalyserConnectString           "ADMBAnalyser_CONNECT"
 #define ADMBAnalyserConnectedString         "ADMBAnalyser_CONNECTED"
 #define ADMBAnalyserDataConnectedString     "ADMBAnalyserData_CONNECTED"
@@ -95,7 +101,7 @@ public:
     asynStatus                      asynDataStatsWriteRead(int *receivedStatus, int *receivedIndex, int *receivedActScan);
     asynStatus                      asynDataWriteRead(int requestedIndex, int *receivedIndex);
     asynStatus                      asynLiveDataRead();
-    asynStatus                      asynWriteRead(const char *command, int bufferSize);
+    asynStatus                      asynWriteRead(const char *command, int bufferSize = EA_MAX_STRING);
     asynStatus                      tryWriteReadCommand(JsonGenerator &jg, char replyArray[EA_MAX_STRING]);
     asynStatus                      doJsonCommand(JsonGenerator &jg);
 
@@ -103,6 +109,7 @@ private:
     EAVariable*                     getEAParam(std::string name);
     EAVariable*                     getEAParam(int index);
     asynStatus                      getAll();
+    // C++ template definitions must be visible in every translation unit that instantiates them
     template <class T1> int         setEAParam(int index, T1 v);
     template <class T1> int         setEAParam(std::string index, T1 v);
 
@@ -134,7 +141,7 @@ private:
     std::string                     makePutRandoms();
     std::string                     makeGetRandoms();
     asynStatus                      dataCallback(char *pData, int width, int height, int index); //byteStream
-    asynStatus                      liveDataCallback(char *pData, int width, int height, int index); //byteStream
+    asynStatus                      liveDataCallback(char *pData, int width, int height, int index=1); //byteStream
     asynStatus                      specCallback(EASpectrum spec);
     asynStatus                      updateParameters();
     asynStatus                      getSpectra();
@@ -146,6 +153,41 @@ private:
     asynStatus                      detectorOff();
     asynStatus                      getImageSize();
     asynStatus                      validateImageSize();
+
+    // Helper methods for ADMBAnalyserTask() state machine
+    void                            handleAcquisitionWaitingState(int &acquire, int &pauseAcquire, 
+                                                                  int &currentIndex, int &receivedIndex,
+                                                                  int &currentPreImage, int &totPreImages,
+                                                                  int &previousScanNumber, int &currentScanNumber,
+                                                                  int &currentScanStepNumber, int &imageCounter,
+                                                                  int &imageAcqCounter, int &numImages,
+                                                                  int &numSteps, int &numScans, int &totSteps,
+                                                                  int &arrayCounter);
+    void                            handleMultiImageSequence(int &acquire, int &imageCounter, int &numImages, int &imageMode,
+                                                             int &numScans, int &previousScanNumber, int &currentScanNumber,
+                                                             int &currentIndex, int &lastIndex, int &receivedIndex,
+                                                             int &currentPreImage, int &imageAcqCounter, std::string &mode);
+    asynStatus                      processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
+                                                              int &currentScanNumber, int &currentPreImage, int &totPreImages,
+                                                              int numSteps, std::string &mode, int &acquisitionState);
+    asynStatus                      readAndProcessImage(int currentIndex, int &receivedIndex, int &imageAcqCounter,
+                                                        int &previousScanNumber, int &currentScanNumber, int &currentScanStepNumber,
+                                                        int numSteps, int numScans, int totSteps, int &numImages, int imageMode,
+                                                        std::string &mode);
+    void                            updateAcquisitionProgressCounters(int imageAcqCounter, int totSteps, int &currentScanNumber,
+                                                                       int numScans, int numSteps, int currentIndex, int nextIndex,
+                                                                       int &currentScanStepNumber, int &previousScanNumber);
+
+    // Additional helper methods for error handling, abort logic, and protocol operations
+    asynStatus                      handleAcquisitionStatsError(int connectionStatus);
+    void                            handleAbortAfterScan(int &abortAfterScan, int &abortScanNumber, int &acquire,
+                                                        std::string &mode, int completedScans, int numScans);
+    asynStatus                      readAcquisitionStats(int &acquisitionState, int &receivedIndex, int &receivedActScan);
+    asynStatus                      handleImageDataReading(int currentIndex, int &receivedIndex, int imageMode,
+                                                          int numSteps, int numScans, int totSteps, std::string &mode,
+                                                          int &currentScanNumber, int &previousScanNumber, int &currentScanStepNumber,
+                                                          int &imageAcqCounter);
+    void                            handleAcquisitionEndSequence(int &acquire);
 
     double                          *energy_scale;
     double                          *lens_scale;

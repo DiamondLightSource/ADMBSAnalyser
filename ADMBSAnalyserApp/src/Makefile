@@ -18,6 +18,21 @@ ADMBSAnalyser_INC      += ADMBAnalyser.h
 
 ADMBSAnalyser_SRCS     += EAVariable.cpp
 ADMBSAnalyser_INC      += EAVariable.h
+
+ADMBSAnalyser_SRCS     += ADMBProtocolHandler.cpp
+ADMBSAnalyser_INC      += ADMBProtocolHandler.h
+
+ADMBSAnalyser_SRCS     += ADMBDataProcessor.cpp
+ADMBSAnalyser_INC      += ADMBDataProcessor.h
+
+ADMBSAnalyser_SRCS     += ADMBParameterManager.cpp
+ADMBSAnalyser_INC      += ADMBParameterManager.h
+
+ADMBSAnalyser_SRCS     += ADMBConnectionManager.cpp
+ADMBSAnalyser_INC      += ADMBConnectionManager.h
+
+ADMBSAnalyser_SRCS     += ADMBAcquisitionController.cpp
+ADMBSAnalyser_INC      += ADMBAcquisitionController.h
 #############
 
 
