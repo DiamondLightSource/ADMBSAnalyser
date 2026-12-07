@@ -37,8 +37,18 @@ EAVariable::EAValueType_t EAVariable::getType() {
     return type;
 }
 
+EAVariable::ErrorLogFn EAVariable::errorLogFn_ = nullptr;
+
+void EAVariable::setErrorLogCallback(ErrorLogFn fn) {
+    errorLogFn_ = fn;
+}
+
 void EAVariable::declareError(std::string msg) {
-    std::cout<<"ERROR: "<<msg<<std::endl; //do something...
+    if (errorLogFn_) {
+        errorLogFn_(msg);
+    } else {
+        std::cout<<"ERROR: "<<msg<<std::endl;
+    }
 }
 
 std::vector<std::string> EAVariable::getAllowedValues() {declareError("sought allowed values for non-enum type");
@@ -95,7 +105,7 @@ int EAEnum::setValue(std::string v) {
             break;
         }
     }
-    if (!isFound) {std::cout << "ERROR: assigned value ["<<v<<"] not found in enum "<<name; return 1;}
+    if (!isFound) {declareError("assigned value [" + v + "] not found in enum " + name); return 1;}
     return 0;
 }
 

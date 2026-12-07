@@ -166,21 +166,22 @@ asynStatus ADMBSAnalyser::updateParameters()
                                                                                                : SlitNo;
                     std::vector<std::string> items = splitCommaList(newParam->getStringValue());
                     const size_t maxEnums = 16;
+                    // Owns each epicsStrDup'd string via a free()-deleter so it is released
+                    // automatically (even if doCallbacksEnum were to throw) instead of relying
+                    // on a manual free() loop running after the call.
+                    std::vector<std::unique_ptr<char, void(*)(void*)>> enumStringsOwner;
                     char *enumStrings[maxEnums] = {};
                     int enumValues[maxEnums] = {};
                     int enumSeverities[maxEnums] = {};
                     size_t nEnums = std::min(items.size(), maxEnums);
                     for (size_t i = 0; i < nEnums; i++)
                     {
-                        enumStrings[i] = epicsStrDup(items[i].c_str());
+                        enumStringsOwner.emplace_back(epicsStrDup(items[i].c_str()), &free);
+                        enumStrings[i] = enumStringsOwner.back().get();
                         enumValues[i] = (int)i;
                         enumSeverities[i] = 0;
                     }
                     doCallbacksEnum(enumStrings, enumValues, enumSeverities, nEnums, enumParam, 0);
-                    for (size_t i = 0; i < nEnums; i++)
-                    {
-                        free(enumStrings[i]);
-                    }
                 }
                 break;
             case EAVariable::EATypeEnum:
@@ -188,12 +189,12 @@ asynStatus ADMBSAnalyser::updateParameters()
                 DEBUG(4, "Enum Parameter '" << newParam->name << "' has been updated to value " << newParam->getIntValue())
                 break;
             default:
-                DEBUG(0, "WARNING: param type not recognised (" << newParam->name << ")");
+                DEBUG(0, "ERROR: param type not recognised (" << newParam->name << ")");
             }
         }
         else
         {
-            DEBUG(0, "WARNING: param " << newParam->name << " not found, cannot import");
+            DEBUG(0, "ERROR: param " << newParam->name << " not found, cannot import");
         }
     }
 
@@ -235,7 +236,7 @@ int ADMBSAnalyser::getParamIndex(std::string paramName)
 {
     DEBUG(5, "ADMBSAnalyser::getParamIndex(std::string) has been called.");
 
-    DEBUG(6, "Getting index associated with parameter '" << paramName << "'");
+    DEBUG(5, "Getting index associated with parameter '" << paramName << "'");
     auto it = paramNameMap.find(paramName);
     if (it != paramNameMap.end())
     {
@@ -252,7 +253,7 @@ void ADMBSAnalyser::createEAParams()
 {
     DEBUG(5, "ADMBSAnalyser::createEAParams() has been called.");
 
-    DEBUG(1, "Creating MBS EA parameters...");
+    DEBUG(2, "Creating MBS EA parameters...");
 
     createEAParam(State, std::unique_ptr<EAVariable>(new EAString("state", "")));
     createEAParam(Connection, std::unique_ptr<EAVariable>(new EAString("Connection", "")));

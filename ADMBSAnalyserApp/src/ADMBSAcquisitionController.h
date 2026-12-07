@@ -26,4 +26,3 @@
 //   handleAbortAfterScan()              - check and action abort-after-scan condition
 //   handleImageDataReading()            - read frame, update timing and progress
 //   handleAcquisitionEndSequence()      - stop acquisition and signal stop event
-//   waitForLabViewActScansReset()       - pre-poll: wait for actScans==0 before entering data loop (all modes)

@@ -62,8 +62,13 @@ struct StatsFrame {
 /// Read and parse the 44-byte stats header from the data channel.
 /// Only the first five int32 fields are extracted; the remaining bytes
 /// (image dimensions, lengths) are consumed but ignored.
+/// If expectedMsgId >= 0, any header whose msgId doesn't match is discarded and
+/// the next one is read instead (up to maxStaleReads times) -- this drains a
+/// backlog of already-superseded responses instead of returning stale data.
 StatsFrame readStatsFrame(ITransport &transport,
-                          double timeout = 0.1);
+                          double timeout = 0.1,
+                          int expectedMsgId = -1,
+                          int maxStaleReads = 200);
 
 // ---------------------------------------------------------------------------
 // Data frame — result of readDataFrame()
@@ -97,11 +102,16 @@ struct DataFrame {
 /// from the data channel.  Transparently handles zero-dim placeholder
 /// frames: if the first header has both body lengths == 0, the function
 /// polls for the real follow-up header (LabVIEW quirk, scan 2+).
+/// If expectedMsgId >= 0, any complete frame whose msgId doesn't match is
+/// discarded and the next one is read instead (up to maxStaleReads times) --
+/// drains a backlog of already-superseded responses instead of returning stale data.
 DataFrame readDataFrame(ITransport &transport,
                         double headerTimeout     = 0.1,
                         double bodyTimeout       = 1.5,
                         double followUpTimeout   = 0.15,
-                        int    maxFollowAttempts = 20);
+                        int    maxFollowAttempts = 20,
+                        int    expectedMsgId     = -1,
+                        int    maxStaleReads     = 200);
 
 // ---------------------------------------------------------------------------
 // Live-data frame — result of readLiveFrame()

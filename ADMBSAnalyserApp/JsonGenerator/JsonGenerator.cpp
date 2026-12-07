@@ -46,9 +46,7 @@
 JsonGenerator::JsonGenerator() {
     document = new rapidjson::Document();
     // imageBuffer = new ImageBuffer;
-    frame_available = false;
     image_index = 0;
-    image_msg_length = 0;
     command_index = 0;
     reply_index = 0;
     // ADParamSet.
@@ -107,14 +105,9 @@ std::string JsonGenerator::get_error_string(){
 }
 
 int JsonGenerator::parseResponse(std::string s) {
-    std::vector<int>().swap(data_array);
-    std::vector<double>().swap(spectrum.spectrum_array);
-    bool isImage = false;
-    bool isSpectrum = false;
     reply_index = 0;
     cmd = UNKNOWN_CMD;
     rpnse = UNKNOWN_RSP;
-    frame_available = false;
 
     returnVariables.clear();
     if (!parse(s)){
@@ -146,21 +139,6 @@ int JsonGenerator::parseResponse(std::string s) {
             }
         }  
 
-        if ((*document).HasMember("msgLength")) {
-            cmd = DATA;
-            const rapidjson::Value& vIndex = (*document)["index"];
-            if (vIndex.IsInt()) {image_index = vIndex.GetInt();}
-            else if (vIndex.IsString()) {image_index = std::atoi(vIndex.GetString());}                
-            std::cout<<"Read image index = "<<image_index<<std::endl;
-            const rapidjson::Value& vMsgLen = (*document)["msgLength"];
-            if (vMsgLen.IsInt()) {image_msg_length = vMsgLen.GetInt();}
-            else if (vMsgLen.IsString()) {image_msg_length = std::atoi(vMsgLen.GetString());}                
-            std::cout<<"Read image message length = "<<image_msg_length<<std::endl;
-            frame_available = true;
-            // ADParamSet.ADMaxSizeX = (*document)["width"].GetInt();
-            // ADParamSet.ADMaxSizeY = (*document)["height"].GetInt();
-        }
-
         // std::cout<<__LINE__<<std::endl;
         if ((*document).HasMember("Value")) {
             cmd = ACTION;
@@ -189,11 +167,6 @@ int JsonGenerator::parseResponse(std::string s) {
                     else if (act_value_string == "GET_ACQ_STATS") {act = GET_ACQ_STATS;return 0;}
                     else if (act_value_string == "GET_IMAGE") {act = GET_IMG;return 0;}
                     else if (act_value_string == "STARTLD") {act = LIVE_DATA;return 0;}
-                    else if (act_value_string == "NYA") {
-                        cmd = DATA;
-                        frame_available=false;
-                        std::cout<<"Frame not yet available"<<std::endl;return 0;
-                    }
                     else {std::cout<<"ERROR: Received unknown command response: "<<act_value_string<<std::endl;return 1;}
                 }
 
@@ -214,14 +187,12 @@ int JsonGenerator::parseResponse(std::string s) {
             for (rapidjson::Value::ConstValueIterator itr = a.Begin(); itr != a.End(); ++itr) {                
                 std::string valueType, valueName;
                 if (itr->IsInt()) {
-                    cmd = DATA;
-                    data_array.push_back(itr->GetInt());
-                    isImage = true;                    
+                    std::cout << "ERROR: unexpected integer array in values, aborting."<<std::endl;
+                    return 1;
                 }
                 else if (itr->IsDouble()) {
-                    cmd = SPECTRUM;
-                    spectrum.spectrum_array.push_back(itr->GetDouble());
-                    isSpectrum = true;
+                    std::cout << "ERROR: unexpected double array in values, aborting."<<std::endl;
+                    return 1;
                 }
                 else if (itr->IsArray()) {
                     std::cout << "ERROR: values returned as array of array [[ ]], aborting."<<std::endl;
@@ -302,19 +273,6 @@ int JsonGenerator::parseResponse(std::string s) {
                         returnVariables.push_back(ea_s);
                     }                 
                 }
-            }
-            if (isImage) {
-                image_index = (*document)["index"].GetInt();
-                ADParamSet.ADMaxSizeX = (*document)["width"].GetInt();
-                ADParamSet.ADMaxSizeY = (*document)["height"].GetInt();
-            }
-            if (isSpectrum) {
-                std::cout<<"It's a spectrum..."<<std::endl;
-                std::string spec_type = (*document)["type"].GetString();
-                if (spec_type == "EDC") {spectrum.type = EDC;}
-                else if (spec_type == "Y_DISTRIBUTION") {spectrum.type = Y_DISTRIBUTION;}
-                else {spectrum.type = UNKNOWN_SPC;}
-                spectrum.index = (*document)["index"].GetInt();
             }
         }
 
@@ -424,22 +382,6 @@ int JsonGenerator::parseCommand(std::string s) {
             else {act = UNKNOWN_ACT;return 1;}
 
         }  
-        else if (det_command == "DATA"){
-            cmd = DATA;
-            data_response = (*document)["index"].GetInt();
-            if (DEBUG) {std::cout << "data_response= "<<data_response<<std::endl;}
-            // action_response = (*document)["value"].GetString();
-        }   
-        else if (det_command == "SPECTRA") {
-            cmd = SPECTRUM;
-            spectrum.index = (*document)["index"].GetInt();
-            std::string spec_type = (*document)["type"].GetString();
-            if (spec_type == "EDC") {spectrum.type = EDC;}
-            else if (spec_type == "Y_DISTRIBUTION") {spectrum.type = Y_DISTRIBUTION;}
-            else {spectrum.type = UNKNOWN_SPC;}
-            
-            //spectrum.spectrum = ...
-        }
         else {
             std::cout<<"Received unknown command ("<<det_command<<")"<<std::endl;
             return 1;
@@ -467,9 +409,6 @@ void JsonGenerator::printCommand() {
     }
     else if (cmd == ACTION) {
         std::cout << "ACTION - " << act << std::endl;
-    }
-    else if (cmd == DATA) {
-        std::cout << "DATA: " <<std::endl;
     }
 }
 
@@ -582,38 +521,6 @@ std::string JsonGenerator::makeGetRequest(std::vector<EAVariable*> values) {
     return s.GetString();
 }
 
-std::string JsonGenerator::getSpectrum(EASpectrum &spec) {
-    command_index++;
-    rapidjson::StringBuffer s;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
-    writer.StartObject();
-    writer.Key("cmd");
-    writer.String("SPECTRA");
-    writer.Key("id");
-    writer.Int(command_index);
-    writer.Key("type");
-    switch (spec.type)
-    {
-    case EDC:
-        writer.String("EDC");
-        break;
-    case Y_DISTRIBUTION:
-        writer.String("Y_DISTRIBUTION");
-        break;
-    default:
-        writer.String("UNKNOWN");        
-        break;
-    }
-    writer.Key("index");
-    writer.Int(spec.index);
-    writer.EndObject();
-    cmd = SPECTRUM;
-
-    // if (DEBUG) {std::cout << "getSpectrum: "<<s.GetString()<<std::endl;}
-    return s.GetString();
-}
-
-
 std::string JsonGenerator::put(std::vector< EAVariable* > values) {
     return makePutRequest(values);
 }
@@ -653,27 +560,6 @@ std::string JsonGenerator::makePutRequest(std::vector<EAVariable*> values) {
     writer.EndArray();
     writer.EndObject();
     cmd = PUT;
-    return s.GetString();
-}
-
-std::string JsonGenerator::data(int index) {
-    return makeDataRequest(index);
-}
-
-std::string JsonGenerator::makeDataRequest(int index) {
-    command_index++;
-    rapidjson::StringBuffer s;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
-    writer.StartObject();
-    writer.Key("cmd");
-    writer.String("DATA");
-    writer.Key("id");
-    writer.Uint(command_index);
-    writer.Key("index");
-    writer.Uint(index);
-    writer.EndObject();
-    cmd = DATA;
-    // image_index++;
     return s.GetString();
 }
 
@@ -774,107 +660,7 @@ std::string JsonGenerator::ok(std::vector<EAVariable*> modifiedVars, int index) 
             writer.EndObject();
         }
     }
-    else if (cmd == DATA) {
-
-    }
     writer.EndArray();
-    writer.EndObject();
-    rpnse = OK;
-    return s.GetString();
-}
-
-std::string JsonGenerator::ok(std::vector<double> dataArray) {
-    rapidjson::StringBuffer s;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
-    writer.StartObject();
-    writer.Key("response");
-    writer.String("OK");
-    writer.Key("id");
-    writer.Int(command_index); 
-    writer.Key("values");
-    writer.StartArray();
-    for (unsigned i = 0; i < dataArray.size(); i++) {
-        writer.Double(dataArray.at(i));
-    }
-    writer.EndArray();
-    writer.EndObject();
-    rpnse = OK;
-    return s.GetString();
-}
-
-std::string JsonGenerator::ok(std::vector<double> dataArray, int index, spectrumType type) {
-    rapidjson::StringBuffer s;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
-    writer.StartObject();
-    writer.Key("response");
-    writer.String("OK");
-    writer.Key("values");
-    writer.StartArray();
-    for (unsigned i = 0; i < dataArray.size(); i++) {
-        writer.Double(dataArray.at(i));
-    }
-    writer.EndArray();
-    writer.Key("index");
-    writer.Int(index);
-    writer.Key("id");
-    writer.Int(command_index);    
-    writer.Key("type");
-    switch (type) {
-        case EDC:
-            writer.String("EDC");
-            break;
-        case Y_DISTRIBUTION:
-            writer.String("Y_DISTRIBUTION");
-            break;
-        default:
-            writer.String("UNKNOWN");
-            break;
-    }
-    writer.EndObject();
-    rpnse = OK;
-    return s.GetString();
-}
-
-std::string JsonGenerator::ok(std::vector<int> dataArray) {
-    rapidjson::StringBuffer s;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
-    writer.StartObject();
-    writer.Key("response");
-    writer.String("OK");
-    writer.Key("values");
-    writer.StartArray();
-    for (unsigned i = 0; i < dataArray.size(); i++) {
-        writer.Int(dataArray.at(i));
-    }
-    writer.EndArray();
-    writer.EndObject();
-    rpnse = OK;
-    std::string returnString;
-    returnString = s.GetString();
-    return returnString;
-}
-
-std::string JsonGenerator::ok(std::vector<int> dataArray, int xBins, int yBins, int index) {
-    rapidjson::StringBuffer s;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(s);
-    writer.StartObject();
-    writer.Key("response");
-    writer.String("OK");
-    writer.Key("index");
-    writer.Int(index);
-    writer.Key("id");
-    writer.Int(index);
-    writer.Key("values");
-    writer.StartArray();
-    if (DEBUG) {std::cout<<"pixels: "<<dataArray.size()<<std::endl;}
-    for (unsigned i = 0; i < dataArray.size(); i++) {
-        writer.Int(dataArray.at(i));
-    }
-    writer.EndArray();
-    writer.Key("width");
-    writer.Int(xBins);
-    writer.Key("height");
-    writer.Int(yBins);
     writer.EndObject();
     rpnse = OK;
     return s.GetString();
@@ -1043,10 +829,6 @@ int JsonGenerator::current_image_index()
     return image_index;
 }
 
-int JsonGenerator::get_image_msg_length()
-{
-    return image_msg_length;
-}
 
 int JsonGenerator::currentCommandIndex()
 {
@@ -1073,8 +855,4 @@ void JsonGenerator::UpdateADParamSet() {
 void JsonGenerator::refresh() {
     delete(document);
     document = new rapidjson::Document();
-}
-
-bool JsonGenerator::isFrameAvailable() {
-    return frame_available;
 }
