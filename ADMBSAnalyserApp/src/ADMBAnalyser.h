@@ -35,6 +35,10 @@
 #define MAX_NO_OF_STEPS     8192    // LabVIEW upper limit for the numSteps parameter
 #define THREAD_STACK_SIZE   (4*1024*1024)  // 4 MB; increase if deep call stacks are observed
 #define LABVIEW_STANDBY_TIMEOUT_MS 5000  // Maximum ms to wait for LabVIEW to reach STANDBY before a parameter SET
+#define ACQ_STATS_POLL_INTERVAL 0.002  // Seconds between GET_ACQ_STATS polls; a real-hardware flood
+                                       // test showed LabVIEW handles this alone at 2700+ req/s with zero 
+                                       // backlog/corruption, so this is now just a small safety margin against
+                                       // untested concurrent EPICS-client load, not a LabVIEW response-rate limit.
 
 #define ADMBAnalyserConnectString           "ADMBAnalyser_CONNECT"
 #define ADMBAnalyserConnectedString         "ADMBAnalyser_CONNECTED"
@@ -204,7 +208,7 @@ private:
                                                               int maxPlausibleIndex);
 
     // Additional helper methods for error handling, abort logic, and protocol operations
-    asynStatus                      handleAcquisitionStatsError(int connectionStatus);
+    asynStatus                      handleAcquisitionStatsError(int connectionStatus, const std::string &mode);
     void                            handleAbortAfterScan(int &abortAfterScan, int &abortScanNumber, int &acquire,
                                                         std::string &mode, int completedScans, int numScans);
     asynStatus                      readAcquisitionStats(int &acquisitionState, int &receivedIndex, int &receivedActScan);
@@ -245,6 +249,7 @@ private:
     };
     ImageDataType                   t_Image;
     bool                            last_scan_;
+    bool                            totStepsSeeded_;    // Indicates whether TotSteps has been initially seeded from LabVIEW
     char*                           substract_images(const char* image1, const char* image2, int length, int dataSize);
 
 protected:

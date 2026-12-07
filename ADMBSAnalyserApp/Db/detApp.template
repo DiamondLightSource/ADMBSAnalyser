@@ -224,7 +224,7 @@ record(ai, "$(P)$(R)StepSize_RBV")
   field(DTYP, "asynFloat64")
   field(INP,  "@asyn($(PORT) 0)StepSize")
   field(SCAN, "I/O Intr")
-  field(PREC, "3")
+  field(PREC, "6")
 }
 
 record(ao, "$(P)$(R)StepSize") 
@@ -232,7 +232,7 @@ record(ao, "$(P)$(R)StepSize")
   field(DESC, "StepSize")
   field(DTYP, "asynFloat64")
   field(OUT,  "@asyn($(PORT) 0)StepSize")
-  field(PREC, "3")
+  field(PREC, "6")
   field(VAL,  "0.0")
 }
 

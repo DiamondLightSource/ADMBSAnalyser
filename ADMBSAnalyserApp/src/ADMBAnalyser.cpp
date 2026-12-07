@@ -33,6 +33,7 @@
 
 #include "ADMBAnalyser.h"
 #include "EAVariable.h"
+#include "FrameProtocol.h"
 
 // unsigned int debug_level;
 int debug_level;
@@ -41,6 +42,7 @@ static const char *driverName = "ADMBSAnalyser";
 
 void set_debug_level(unsigned int level) {
     debug_level = level;
+    setFrameProtocolDebugLevel(level);
 }
 
 // WRITEREAD_TIMEOUT, MAX_ENERGY_SCALE, MAX_LENS_SCALE, MAX_NO_OF_STEPS, THREAD_STACK_SIZE
@@ -80,6 +82,9 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     ADMBAnalyserParamsInstantiated_ = false;
     detectorIsOn_ = true;  // conservative: assume on until we know otherwise
     prevAcquisitionLive_ = false;  // no prior acquisition on data port at IOC start
+    totStepsSeeded_ = false;
+    lastAcqStatsMsgId_ = -1;
+    lastImgMsgId_ = -1;
 
     portUser_  = NULL;
     portDataUser_ = NULL;

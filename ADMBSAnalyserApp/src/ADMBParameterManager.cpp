@@ -115,7 +115,12 @@ asynStatus ADMBAnalyser::updateParameters()
                 else if (newParam->name == "totSteps")
                 {
                     // TotSteps_RBV is bound to the driver's total-progress parameter, not the EA param.
-                    setIntegerParam(ADMBAnalyserTotalProgress_, newParam->getIntValue());
+                    // Only seed it from LabVIEW's raw value before the first acquisition has run;
+                    // afterwards the driver's own computed total (initAcquisitionParameters()) is
+                    // authoritative and must not be clobbered by a later idle-time getAll().
+                    if (!totStepsSeeded_) {
+                        setIntegerParam(ADMBAnalyserTotalProgress_, newParam->getIntValue());
+                    }
                 }
                 break;
             case EAVariable::EATypeString:

@@ -41,15 +41,17 @@ static void appendBE32(std::vector<char> &v, int32_t val)
     v.push_back((char)((u      ) & 0xFF));
 }
 
-// 40-byte stats/data header
+// 44-byte stats/data header (marker, msgId, then the original 10 fields)
 static std::vector<char> makeDataHeader(int marker, int index, int acqState,
                                         int completedScans,
                                         int w1, int h1, int len1,
-                                        int w2, int h2, int len2)
+                                        int w2, int h2, int len2,
+                                        int msgId = 0)
 {
     std::vector<char> v;
-    v.reserve(40);
+    v.reserve(44);
     appendBE32(v, marker);
+    appendBE32(v, msgId);
     appendBE32(v, index);
     appendBE32(v, acqState);
     appendBE32(v, completedScans);
@@ -59,7 +61,7 @@ static std::vector<char> makeDataHeader(int marker, int index, int acqState,
     appendBE32(v, w2);
     appendBE32(v, h2);
     appendBE32(v, len2);
-    return v;  // exactly 40 bytes
+    return v;  // exactly 44 bytes
 }
 
 // Convenience: valid stats header (marker=0xF0F0, only first 4 fields matter)
@@ -68,17 +70,24 @@ static std::vector<char> makeStatsHeader(int index, int acqState, int activeScan
     return makeDataHeader(0xF0F0, index, acqState, activeScan, 0, 0, 0, 0, 0, 0);
 }
 
-// 20-byte live header
-static std::vector<char> makeLiveHeader(int index, int w, int h, int len)
+// 44-byte live header (same template as stats/data; only marker, msgId, index,
+// acqState, width, height and msgLength1 are used -- the rest are always 0)
+static std::vector<char> makeLiveHeader(int index, int w, int h, int len, int msgId = 0, int acqState = 0)
 {
     std::vector<char> v;
-    v.reserve(20);
+    v.reserve(44);
     appendBE32(v, 0xF0F0);
+    appendBE32(v, msgId);
     appendBE32(v, index);
+    appendBE32(v, acqState);
+    appendBE32(v, 0);  // completedScans - unused in live mode
     appendBE32(v, w);
     appendBE32(v, h);
     appendBE32(v, len);
-    return v;  // exactly 20 bytes
+    appendBE32(v, 0);  // width2 - unused
+    appendBE32(v, 0);  // height2 - unused
+    appendBE32(v, 0);  // msgLength2 - unused
+    return v;  // exactly 44 bytes
 }
 
 // Build a vector of `n` bytes all set to `fill`.
@@ -447,7 +456,7 @@ static void test_Live_PartialHeader()
 {
     const char *testName = __func__;
     MockTransport t;
-    // Queue only 8 bytes (less than 20-byte header)
+    // Queue only 8 bytes (less than the 44-byte header)
     std::vector<char> partial = makeLiveHeader(1, 4, 4, 64);
     partial.resize(8);
     t.queueBytes(partial);
@@ -463,10 +472,16 @@ static void test_Live_InvalidMarker()
     MockTransport t;
     std::vector<char> h;
     appendBE32(h, 0x0000);  // wrong marker
-    appendBE32(h, 1);
-    appendBE32(h, 4);
-    appendBE32(h, 4);
-    appendBE32(h, 64);
+    appendBE32(h, 0);       // msgId
+    appendBE32(h, 1);       // index
+    appendBE32(h, 0);       // acqState
+    appendBE32(h, 0);       // completedScans - unused
+    appendBE32(h, 4);       // width
+    appendBE32(h, 4);       // height
+    appendBE32(h, 64);      // msgLength1
+    appendBE32(h, 0);
+    appendBE32(h, 0);
+    appendBE32(h, 0);
     t.queueBytes(h);
 
     LiveFrame f = readLiveFrame(t);
@@ -513,7 +528,7 @@ static void test_Mock_FlushClearsQueue()
     const char *testName = __func__;
     MockTransport t;
     t.queueBytes(makeStatsHeader(1, 1, 0));
-    CHECK(t.queueSize() == 40);
+    CHECK(t.queueSize() == 44);
 
     t.flush();
     CHECK(t.queueSize() == 0);
