@@ -39,6 +39,8 @@ from typing import Any
 
 import pytest
 
+import labview_simulator
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -166,6 +168,19 @@ def stop_acq(sock: socket.socket, msg_id: int = 99) -> None:
     """Send ACTION STOP and assert it succeeds (test teardown helper)."""
     r = send_cmd(sock, {"cmd": "ACTION", "id": msg_id, "values": "STOP"})
     assert r["response"] == "OK"
+
+
+@pytest.mark.parametrize("use_numpy", [False, True])
+def test_image_pixels_match_little_endian_driver(monkeypatch, use_numpy):
+    if use_numpy and not labview_simulator._HAS_NUMPY:
+        pytest.skip("NumPy is not installed")
+    monkeypatch.setattr(labview_simulator, "_HAS_NUMPY", use_numpy)
+    if use_numpy:
+        monkeypatch.setattr(
+            labview_simulator.np.random, "randint",
+            lambda low, high, size, dtype: labview_simulator.np.zeros(size, dtype=dtype),
+        )
+    assert labview_simulator._make_image(1, 2, scan_count=2) == struct.pack("<ii", 8000, 8000)
 
 
 # ---------------------------------------------------------------------------
@@ -476,28 +491,34 @@ class TestGetAcqStats:
         r = send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "GET_ACQ_STATS"})
         assert r["response"] == "OK"
 
-    def test_stats_writes_exactly_40_bytes(self, json_sock, data_sock):
+    def test_stats_writes_exactly_44_bytes(self, json_sock, data_sock):
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "GET_ACQ_STATS"})
-        data = recv_exact(data_sock, 40)
-        assert len(data) == 40
+        data = recv_exact(data_sock, 44)
+        assert len(data) == 44
 
     def test_stats_marker_correct(self, json_sock, data_sock):
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "GET_ACQ_STATS"})
-        data = recv_exact(data_sock, 40)
+        data = recv_exact(data_sock, 44)
         marker = struct.unpack(">I", data[0:4])[0]
         assert marker == MARKER
 
     def test_stats_acq_state_standby_before_start(self, json_sock, data_sock):
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "STOP"})
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_ACQ_STATS"})
-        data = recv_exact(data_sock, 40)
-        acq_state = struct.unpack(">I", data[8:12])[0]
+        data = recv_exact(data_sock, 44)
+        acq_state = struct.unpack(">I", data[12:16])[0]
         assert acq_state == 0   # ACQ_STANDBY
+
+    def test_stats_msgid_echoed(self, json_sock, data_sock):
+        send_cmd(json_sock, {"cmd": "ACTION", "id": 42, "values": "GET_ACQ_STATS"})
+        data = recv_exact(data_sock, 44)
+        msg_id = struct.unpack(">i", data[4:8])[0]
+        assert msg_id == 42
 
     def test_stats_fields_parseable(self, json_sock, data_sock):
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "GET_ACQ_STATS"})
-        data = recv_exact(data_sock, 40)
-        marker, frame_idx, acq_state, active_scan = struct.unpack(">IIII", data[:16])
+        data = recv_exact(data_sock, 44)
+        marker, msg_id, frame_idx, acq_state, active_scan = struct.unpack(">IiiII", data[:20])
         assert marker == MARKER
         assert acq_state in (0, 1, 2)
         assert active_scan >= 0
@@ -523,8 +544,8 @@ class TestAcquisitionFlow:
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "START"})
         time.sleep(0.1)   # let the acquisition loop set state
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_ACQ_STATS"})
-        data = recv_exact(data_sock, 40)
-        acq_state = struct.unpack(">I", data[8:12])[0]
+        data = recv_exact(data_sock, 44)
+        acq_state = struct.unpack(">I", data[12:16])[0]
         assert acq_state == 1   # ACQ_RUNNING
         stop_acq(json_sock, 99)
 
@@ -533,8 +554,8 @@ class TestAcquisitionFlow:
 
         def read_frame_index():
             send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_ACQ_STATS"})
-            d = recv_exact(data_sock, 40)
-            return struct.unpack(">I", d[4:8])[0]
+            d = recv_exact(data_sock, 44)
+            return struct.unpack(">i", d[8:12])[0]
 
         # At 5 Hz the frame counter must advance within 1 second
         time.sleep(1.0)
@@ -548,8 +569,8 @@ class TestAcquisitionFlow:
         r = send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_IMAGE"})
         assert r["response"] == "OK"
         # Drain the data socket so it is clean for the next test
-        hdr = recv_exact(data_sock, 40)
-        _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IIIIIIIIII", hdr)
+        hdr = recv_exact(data_sock, 44)
+        _, _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IiiIIIIIIII", hdr)
         recv_exact(data_sock, b1 + b2)
         stop_acq(json_sock, 99)
 
@@ -557,10 +578,21 @@ class TestAcquisitionFlow:
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "START"})
         time.sleep(0.3)
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_IMAGE"})
-        hdr = recv_exact(data_sock, 40)
+        hdr = recv_exact(data_sock, 44)
         marker = struct.unpack(">I", hdr[0:4])[0]
         assert marker == MARKER
-        _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IIIIIIIIII", hdr)
+        _, _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IiiIIIIIIII", hdr)
+        recv_exact(data_sock, b1 + b2)
+        stop_acq(json_sock, 99)
+
+    def test_get_image_msgid_echoed(self, json_sock, data_sock):
+        send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "START"})
+        time.sleep(0.3)
+        send_cmd(json_sock, {"cmd": "ACTION", "id": 77, "values": "GET_IMAGE"})
+        hdr = recv_exact(data_sock, 44)
+        msg_id = struct.unpack(">i", hdr[4:8])[0]
+        assert msg_id == 77
+        _, _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IiiIIIIIIII", hdr)
         recv_exact(data_sock, b1 + b2)
         stop_acq(json_sock, 99)
 
@@ -569,8 +601,8 @@ class TestAcquisitionFlow:
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "START"})
         time.sleep(0.3)
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_IMAGE"})
-        hdr = recv_exact(data_sock, 40)
-        _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IIIIIIIIII", hdr)
+        hdr = recv_exact(data_sock, 44)
+        _, _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IiiIIIIIIII", hdr)
         assert w1 == 992   # endX(1209) - startX(218) + 1
         assert h1 == 750   # endY(927)  - startY(178) + 1
         recv_exact(data_sock, b1 + b2)
@@ -581,8 +613,8 @@ class TestAcquisitionFlow:
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "START"})
         time.sleep(0.3)
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_IMAGE"})
-        hdr = recv_exact(data_sock, 40)
-        _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IIIIIIIIII", hdr)
+        hdr = recv_exact(data_sock, 44)
+        _, _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IiiIIIIIIII", hdr)
         assert b1 == w1 * h1 * 4
         assert b2 == w2 * h2 * 4
         recv_exact(data_sock, b1 + b2)
@@ -593,10 +625,14 @@ class TestAcquisitionFlow:
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "START"})
         time.sleep(0.3)
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_IMAGE"})
-        hdr = recv_exact(data_sock, 40)
-        _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IIIIIIIIII", hdr)
+        hdr = recv_exact(data_sock, 44)
+        _, _, _, _, completed, w1, h1, b1, w2, h2, b2 = struct.unpack(">IiiIIIIIIII", hdr)
         images = recv_exact(data_sock, b1 + b2)
         assert len(images) == b1 + b2
+        center1 = struct.unpack_from("<i", images, (w1 // 2) * 4)[0]
+        center2 = struct.unpack_from("<i", images, b1 + (w2 // 2) * 4)[0]
+        assert 4000 <= center1 <= 4050
+        assert 4000 * max(1, completed) <= center2 <= 4000 * max(1, completed) + 50
         stop_acq(json_sock, 99)
 
     def test_get_image_two_images_returned(self, json_sock, data_sock):
@@ -604,8 +640,8 @@ class TestAcquisitionFlow:
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "START"})
         time.sleep(0.3)
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "GET_IMAGE"})
-        hdr = recv_exact(data_sock, 40)
-        _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IIIIIIIIII", hdr)
+        hdr = recv_exact(data_sock, 44)
+        _, _, _, _, _, w1, h1, b1, w2, h2, b2 = struct.unpack(">IiiIIIIIIII", hdr)
         assert b1 > 0
         assert b2 > 0
         recv_exact(data_sock, b1 + b2)
@@ -617,8 +653,8 @@ class TestAcquisitionFlow:
         stop_acq(json_sock, 2)
         time.sleep(0.1)
         send_cmd(json_sock, {"cmd": "ACTION", "id": 3, "values": "GET_ACQ_STATS"})
-        data = recv_exact(data_sock, 40)
-        acq_state = struct.unpack(">I", data[8:12])[0]
+        data = recv_exact(data_sock, 44)
+        acq_state = struct.unpack(">I", data[12:16])[0]
         assert acq_state == 0   # ACQ_STANDBY
 
     def test_start_stop_start_cycle(self, json_sock):
@@ -636,8 +672,8 @@ class TestAcquisitionFlow:
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "START"})
         time.sleep(2.0)   # 2 scans × 0.2 s each = 0.4 s; plenty of margin
         send_cmd(json_sock, {"cmd": "ACTION", "id": 3, "values": "GET_ACQ_STATS"})
-        data = recv_exact(data_sock, 40)
-        acq_state = struct.unpack(">I", data[8:12])[0]
+        data = recv_exact(data_sock, 44)
+        acq_state = struct.unpack(">I", data[12:16])[0]
         assert acq_state == 0, f"Acquisition should have completed, acq_state={acq_state}"
         # Reset numScans to 0 (run-until-stop mode)
         send_cmd(json_sock, {"cmd": "SET", "id": 4, "values": {"numScans": "0"}})
@@ -653,17 +689,18 @@ class TestLiveData:
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "STARTLD"})
         # At 5 Hz a frame should arrive within 1 s
         live_sock.settimeout(1.5)
-        hdr = recv_exact(live_sock, 20)
+        hdr = recv_exact(live_sock, 44)
         marker = struct.unpack(">I", hdr[0:4])[0]
         assert marker == MARKER
-        byte_len = struct.unpack(">I", hdr[16:20])[0]
+        byte_len = struct.unpack(">I", hdr[28:32])[0]
         recv_exact(live_sock, byte_len)
 
     def test_live_frame_header_fields(self, json_sock, live_sock):
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "STARTLD"})
         live_sock.settimeout(1.5)
-        hdr = recv_exact(live_sock, 20)
-        marker, frame_idx, width, height, byte_len = struct.unpack(">IiIII", hdr)
+        hdr = recv_exact(live_sock, 44)
+        marker, msg_id, frame_idx, acq_state, completed_scans, width, height, byte_len, w2, h2, b2 = \
+            struct.unpack(">IiiIIIIIIII", hdr)
         assert marker    == MARKER
         assert frame_idx == -1     # live frames always use index -1
         assert width     > 0
@@ -674,18 +711,20 @@ class TestLiveData:
     def test_live_frame_data_complete(self, json_sock, live_sock):
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "STARTLD"})
         live_sock.settimeout(1.5)
-        hdr = recv_exact(live_sock, 20)
-        byte_len = struct.unpack(">I", hdr[16:20])[0]
+        hdr = recv_exact(live_sock, 44)
+        width = struct.unpack(">I", hdr[20:24])[0]
+        byte_len = struct.unpack(">I", hdr[28:32])[0]
         data = recv_exact(live_sock, byte_len)
         assert len(data) == byte_len
+        assert 4000 <= struct.unpack_from("<i", data, (width // 2) * 4)[0] <= 4050
 
     def test_live_stream_stops_when_start_issued(self, json_sock, live_sock):
         """START must stop the live-data stream (per protocol spec)."""
         send_cmd(json_sock, {"cmd": "ACTION", "id": 1, "values": "STARTLD"})
         # Consume one frame first
         live_sock.settimeout(1.5)
-        hdr = recv_exact(live_sock, 20)
-        byte_len = struct.unpack(">I", hdr[16:20])[0]
+        hdr = recv_exact(live_sock, 44)
+        byte_len = struct.unpack(">I", hdr[28:32])[0]
         recv_exact(live_sock, byte_len)
         # Now send START — live streaming should stop
         send_cmd(json_sock, {"cmd": "ACTION", "id": 2, "values": "START"})

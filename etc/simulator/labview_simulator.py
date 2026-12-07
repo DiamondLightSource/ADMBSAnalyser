@@ -17,7 +17,7 @@ Three independent TCP server sockets (all ports configurable):
   Data          (default 1235)  binary image data written on demand
   Live-data     (default 1236)  continuous ~3 Hz live preview stream
 
-Protocol reference: ADMBSAnalyserApp/documentation/LabVIEW_Interface_Requirements.md
+Protocol reference: documentation/LabVIEW_Interface_Requirements.md
 
 Usage:
   python3 labview_simulator.py [--json-port N] [--data-port N] [--live-port N]
@@ -136,7 +136,7 @@ _PARAM_DEFS = [
 
 def _make_image(width, height, scan_count=1):
     """
-    Return bytes representing a width×height Int32 big-endian image.
+    Return little-endian Int32 pixels for the driver's linux-x86_64 target.
     Content: Gaussian band centred in the energy (X) axis, scaled by scan_count.
     Falls back to a pure-Python implementation if numpy is unavailable.
     """
@@ -150,14 +150,14 @@ def _make_image(width, height, scan_count=1):
         img = np.tile(row, (height, 1))
         # Add Poisson-like noise
         noise = np.random.randint(0, 51, (height, width), dtype=np.int32)
-        return (img + noise).astype(">i4").tobytes()
+        return (img + noise).astype("<i4").tobytes()
     else:
         # Pure-Python: compute one row, tile it (no per-pixel noise for speed)
         row_vals = [
             int(peak * math.exp(-0.5 * ((x - cx) / sx) ** 2))
             for x in range(width)
         ]
-        row_bytes = struct.pack(">" + "i" * width, *row_vals)
+        row_bytes = struct.pack("<" + "i" * width, *row_vals)
         return row_bytes * height
 
 
@@ -352,17 +352,17 @@ class LabViewSimulator:
             biny = max(1, int(self._pval("softBinY", 1)))
         return max(1, (ex - sx + 1) // binx), max(1, (ey - sy + 1) // biny)
 
-    def _build_acq_stats(self):
-        """40-byte acquisition status header (GET_ACQ_STATS response)."""
+    def _build_acq_stats(self, msg_id):
+        """44-byte acquisition status header (GET_ACQ_STATS response)."""
         with self._lock:
             frame_idx   = self._frame_index
             acq_state   = self._acq_state
             active_scan = self._active_scan
-        # Byte layout: marker(4) frame_index(4, signed) acq_state(4) active_scan(4) padding(24)
-        return struct.pack(">IiII", MARKER, frame_idx, acq_state, active_scan) + b"\x00" * 24
+        # Byte layout: marker(4) msgId(4) frame_index(4, signed) acq_state(4) active_scan(4) padding(24)
+        return struct.pack(">IiiII", MARKER, msg_id, frame_idx, acq_state, active_scan) + b"\x00" * 24
 
-    def _build_image_payload(self):
-        """40-byte image header + Image1 + Image2 (GET_IMAGE response)."""
+    def _build_image_payload(self, msg_id):
+        """44-byte image header + Image1 + Image2 (GET_IMAGE response)."""
         with self._lock:
             frame_idx  = self._frame_index
             acq_state  = self._acq_state
@@ -371,19 +371,25 @@ class LabViewSimulator:
         img_bytes = w * h * 4
         img1 = _make_image(w, h, scan_count=1)
         img2 = _make_image(w, h, scan_count=max(1, comp_scans))
-        header = struct.pack(">IiIIIIIIII",
-                             MARKER, frame_idx, acq_state, comp_scans,
+        header = struct.pack(">IiiIIIIIIII",
+                             MARKER, msg_id, frame_idx, acq_state, comp_scans,
                              w, h, img_bytes,
                              w, h, img_bytes)
         return header + img1 + img2
 
     def _build_live_frame(self):
-        """20-byte live-data header + image (streamed at live_rate Hz)."""
+        """44-byte live-data header (shares the Stats/Data template) + image."""
+        with self._lock:
+            acq_state = self._acq_state
         w, h = self._image_dims()
         img_bytes = w * h * 4
         img = _make_image(w, h, scan_count=1)
-        # Byte layout: marker(4) frame_index=-1(4) width(4) height(4) byte_length(4)
-        header = struct.pack(">IiIII", MARKER, -1, w, h, img_bytes)
+        # Byte layout: marker msgId(unused=-1) index=-1 acqState completedScans=0
+        #              width1 height1 len1 width2=0 height2=0 len2=0
+        header = struct.pack(">IiiIIIIIIII",
+                             MARKER, -1, -1, acq_state, 0,
+                             w, h, img_bytes,
+                             0, 0, 0)
         return header + img
 
     # -----------------------------------------------------------------------
@@ -499,13 +505,13 @@ class LabViewSimulator:
 
             case "GET_ACQ_STATS":
                 # Build data before sending ACK (driver reads data socket after ACK)
-                stats = self._build_acq_stats()
+                stats = self._build_acq_stats(msg_id)
                 resp  = json.dumps({"response": "OK", "id": msg_id, "acqState": running}) + "\r\n"
                 return resp, stats
 
             case "GET_IMAGE":
                 # Image generation may take time; driver waits for ACK then has 1.5 s to read data
-                payload = self._build_image_payload()
+                payload = self._build_image_payload(msg_id)
                 resp    = json.dumps({"response": "OK", "id": msg_id, "acqState": running}) + "\r\n"
                 return resp, payload
 

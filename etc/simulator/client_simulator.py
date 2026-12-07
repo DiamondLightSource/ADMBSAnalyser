@@ -1,4 +1,7 @@
 #! python3
+
+### Based on TestClientV7.8.py available from MBS
+
 import socket, random, sys, json, time, select
 #import multiprocessing as mp
 #import asyncio
@@ -15,21 +18,23 @@ import queue
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
-import msvcrt
 import threading
 
 import struct
-import ctypes
-from ctypes import wintypes
 
 """ ====================================================================================================
 GLOBALS
 ==================================================================================================== """
-# HOST = '192.168.1.130' # Change the ip address here to the server computer.
+# Target host — two use-cases, same client:
+#   Against the Python simulator (Linux or Windows):  HOST = 'localhost'
+#   Against real LabVIEW hardware (any platform):     HOST = '<analyser-pc-ip>'
+# HOST = 'x.x.x.x'
 HOST = 'localhost'
 json_port = 1234
 data_port = 1235
 live_port = 1236
+# Simulator pixels are little-endian; verify and change this for a real server.
+PIXEL_DTYPE = '<i4'
 
 NUM_FRAMES = 0
 RUNNING = True
@@ -87,10 +92,10 @@ def GET_ALL():
     return '{{"cmd":"GET","id":{},"values":"*"}}'.format(random.randrange(100))
 def START(): 
     return '{{"cmd":"ACTION","id":{},"values":"START"}}'.format(random.randrange(100))
+def STARTLD():
+    return '{{"cmd":"ACTION","id":{},"values":"STARTLD"}}'.format(random.randrange(100))
 def STOP(): 
     return '{{"cmd":"ACTION","id":{},"values":"STOP"}}'.format(random.randrange(100))
-def DATA(index=0):
-    return '{{"cmd":"DATA","id":{},"index":{}}}'.format(random.randrange(100), index)
 def SET(par, val):
     return '{{"cmd":"SET","id":{},"values":{{"{}":"{}"}}}}'.format(random.randrange(100),par,val)
 def GET(par):
@@ -100,9 +105,9 @@ def DET_OFF():
 def REPLACE_ADD(on=True):
     return f'{{"cmd":"SET","id":{random.randrange(100)},"values":{{"replaceAdd":"{on}"}}}}'
 def GET_IMAGE():
-    return '{{"cmd":"ACTION","id:{},"values":"GET_IMAGE"}}'.format(random.randrange(100))
+    return '{{"cmd":"ACTION","id":{},"values":"GET_IMAGE"}}'.format(random.randrange(100))
 def GET_ACQ_STATS():
-    return '{{"cmd":"ACTION","id:{},"values":"GET_ACQ_STATS"}}'.format(random.randrange(100))
+    return '{{"cmd":"ACTION","id":{},"values":"GET_ACQ_STATS"}}'.format(random.randrange(100))
 
 
 class ServerDisconnected(Exception):
@@ -218,7 +223,7 @@ def start_connection_workers(json_socket, data_socket, live_socket):
         connected=True,
         connecting=False,
         acq_active=False,
-        listen_enabled=True,
+        listen_enabled=False,
         json_socket=json_socket,
         data_socket=data_socket,
         live_socket=live_socket,
@@ -229,9 +234,8 @@ def start_connection_workers(json_socket, data_socket, live_socket):
         data_recv_thr=data_recv_thr,
         live_data_thr=live_data_thr,
     )
-
-    live_thr_q.put("ACQ_ACTIVE")
-    print("LISTEN auto-started")
+    
+    print("Live data ready. Press STARTLD to start live data.")
 
 def connection_manager():
     while not APP_EXIT:
@@ -508,8 +512,8 @@ def get_live_img(sock):
     if not readable:
         return False
 
-    header = recv_exact(sock, 20)
-    #print([hex(x) for x in header[0:20]])
+    header = recv_exact(sock, 44)
+    #print([hex(x) for x in header[0:44]])
 
     marker = int.from_bytes(header[0:4], byteorder='big', signed=False)
 
@@ -517,9 +521,9 @@ def get_live_img(sock):
         print(f"Live header did not start with marker: {hex(marker)}")
         return False
 
-    width = int.from_bytes(header[8:12], byteorder='big', signed=False)
-    height = int.from_bytes(header[12:16], byteorder='big', signed=False)
-    length = int.from_bytes(header[16:20], byteorder='big', signed=False)
+    width = int.from_bytes(header[20:24], byteorder='big', signed=False)
+    height = int.from_bytes(header[24:28], byteorder='big', signed=False)
+    length = int.from_bytes(header[28:32], byteorder='big', signed=False)
 
     # heartbeat: marker present, but no data
     if length == 0:
@@ -532,7 +536,7 @@ def get_live_img(sock):
 
     data = recv_exact(sock, length)
 
-    arr_one = numpy.frombuffer(data, dtype='<u4')
+    arr_one = numpy.frombuffer(data, dtype=PIXEL_DTYPE)
     sum_one = arr_one.sum()
     
     num_pic += 1
@@ -551,24 +555,26 @@ def get_live_img(sock):
         
 def get_image(data_socket):
     try:
-        header = data_socket.recv(40)
+        header = data_socket.recv(44)
         #print(">>> Data header:")
-        #print([hex(x) for x in header[0:40]])
+        #print([hex(x) for x in header[0:44]])
         
         marker = int.from_bytes(header[0:4], byteorder='big', signed=False)
         
         if hex(marker) == '0xf0f0':
             #print("marker found")
             
-            index = int.from_bytes(header[4:8], byteorder='big', signed=True)
-            state = int.from_bytes(header[8:12], byteorder='big', signed=False)
-            acq_scans = int.from_bytes(header[12:16], byteorder='big', signed=False)
-            width = int.from_bytes(header[16:20], byteorder='big', signed=False)
-            height = int.from_bytes(header[20:24], byteorder='big', signed=False)
-            length = int.from_bytes(header[24:28], byteorder='big', signed=False)
-            cur_width = int.from_bytes(header[28:32], byteorder='big', signed=False)
-            cur_height = int.from_bytes(header[32:36], byteorder='big', signed=False)
-            cur_length = int.from_bytes(header[36:40], byteorder='big', signed=False)
+            msg_id = int.from_bytes(header[4:8], byteorder='big', signed=True)
+            index = int.from_bytes(header[8:12], byteorder='big', signed=True)
+            state = int.from_bytes(header[12:16], byteorder='big', signed=False)
+            acq_scans = int.from_bytes(header[16:20], byteorder='big', signed=False)
+            width = int.from_bytes(header[20:24], byteorder='big', signed=False)
+            height = int.from_bytes(header[24:28], byteorder='big', signed=False)
+            length = int.from_bytes(header[28:32], byteorder='big', signed=False)
+            cur_width = int.from_bytes(header[32:36], byteorder='big', signed=False)
+            cur_height = int.from_bytes(header[36:40], byteorder='big', signed=False)
+            cur_length = int.from_bytes(header[40:44], byteorder='big', signed=False)
+            print(f"    msg_id: {msg_id}")
             print(f"    index:  {index}")
             print(f"    state:  {state}")
             print(f"    length: {length} num pixels: {height*width}")
@@ -578,7 +584,7 @@ def get_image(data_socket):
                     while len(data_one) < length:
                         data_one += data_socket.recv(length - len(data_one))
                     
-                    arr_one = numpy.frombuffer(data_one, dtype='<u4')
+                    arr_one = numpy.frombuffer(data_one, dtype=PIXEL_DTYPE)
                     sum_one = arr_one.sum()
                     print(f"sum of first data channel: {sum_one}")
                     
@@ -590,7 +596,7 @@ def get_image(data_socket):
                     while len(data_two) < cur_length:
                         data_two += data_socket.recv(cur_length - len(data_two))
                         
-                    arr_two = numpy.frombuffer(data_two, dtype='<u4')   # little endian, unsigned 32 bit
+                    arr_two = numpy.frombuffer(data_two, dtype=PIXEL_DTYPE)
                     sum_two = arr_two.sum()
                     print(f"sum of 2nd data channel: {sum_two}")
                     
@@ -613,26 +619,10 @@ def get_image(data_socket):
 TASKS
 ==================================================================================================== """
 
-# read_console is obsolete, was used in input_task.
-    
+# read_console is obsolete, was used in input_task (Windows only).
+
 def read_console(buffer):
-    while msvcrt.kbhit():
-        ch = msvcrt.getwche()
-
-        if ch == '\r':
-            print()
-            line = ''.join(buffer)
-            buffer.clear()
-            return line
-
-        elif ch == '\x08':  # backspace
-            if buffer:
-                buffer.pop()
-                sys.stdout.write(' \b')
-                sys.stdout.flush()
-        else:
-            buffer.append(ch)
-
+    # Originally used msvcrt (Windows-only); not called by the active UI path.
     return None
     
 # input_task is obsolete, run_command is the new equivalent function. Kept for reference.
@@ -750,12 +740,6 @@ def input_task(json_socket, data_socket, live_socket, data_queue, live_queue, st
         elif s == 'DET_OFF':
             send_msg(DET_OFF(), json_socket, lock)
 
-        elif s == 'MON_ON':
-            send_msg(MON_ON(), json_socket, lock)
-
-        elif s == 'MON_OFF':
-            send_msg(MON_OFF(), json_socket, lock)
-
         elif s == 'REPLACE_ADD':
             send_msg(REPLACE_ADD(), json_socket, lock)
 
@@ -808,21 +792,20 @@ def run_command(cmd):
             send_msg(STOP(), json_socket, lock)
             print("STOP sent")
 
-        elif cmd == 'LISTEN':
+        elif cmd in ('STARTLD', 'LISTEN'):
             num_pic = 0
             sum_of_all = 0
-
-            if state["listen_enabled"]:
-                set_connection_state(listen_enabled=False, acq_active=False)
+        
+            send_msg(STARTLD(), json_socket, lock)
+            print("STARTLD sent")
+        
+            if not state["listen_enabled"]:
+                set_connection_state(listen_enabled=True)
                 live_queue.put("ACQ_ACTIVE")
-                print("LISTEN stopped")
-                time.sleep(0.1)
+                print("Local live listener started")
             else:
-                set_connection_state(listen_enabled=True, acq_active=True)
-                live_queue.put("ACQ_ACTIVE")
-                print("LISTEN started")
-                time.sleep(0.1)
-
+                print("Local live listener already running")
+        
         elif cmd == 'GET_IMAGE':
             send_msg(GET_IMAGE(), json_socket, lock)
             get_image(data_socket)
@@ -856,27 +839,20 @@ def run_command(cmd):
             send_msg(DET_OFF(), json_socket, lock)
             print("DET_OFF sent")
 
-        elif cmd == 'MON_ON':
-            send_msg(MON_ON(), json_socket, lock)
-            print("MON_ON sent")
-
-        elif cmd == 'MON_OFF':
-            send_msg(MON_OFF(), json_socket, lock)
-            print("MON_OFF sent")
-
         elif cmd == 'REPLACE_ADD':
             send_msg(REPLACE_ADD(), json_socket, lock)
             print("REPLACE_ADD sent")
 
-        elif cmd == 'ACQ_STATS':
+        elif cmd == 'GET_ACQ_STATS':
             send_msg(GET_ACQ_STATS(), json_socket, lock)
             print(f"Frame index: {get_image(data_socket)}")
 
         elif cmd == 'GET':
             par = simpledialog.askstring("GET", "Parameter name:", parent=UI_ROOT)
             if par:
-                send_msg(GET(par), json_socket, lock)
+                reply = send_msg(GET(par), json_socket, lock)
                 print(f"GET sent for '{par}'")
+                print(f'REPLY: {reply}')
                 
         elif cmd == 'GET_DEFLX':
             par = 'deflX'
@@ -904,7 +880,7 @@ def run_command(cmd):
 
         elif cmd == 'HELP':
             print("Test client for MBSEA project. Sends commands over socket to MBSEA server. "
-                  "Available commands: GET_ALL, SET, GET, START, STOP, DET_OFF, MON_ON, MON_OFF, "
+                  "Available commands: GET_ALL, SET, GET, START, STOP, DET_OFF, "
                   "REPLACE_ADD, GET_IMAGE, ACQ_STATS, LISTEN, EXIT")
 
         else:
@@ -1091,6 +1067,7 @@ def run_tk_ui():
     left_buttons = [
         ("START", "START"),
         ("STOP", "STOP"),
+        ("STARTLD", "STARTLD"),
         ("GET_IMAGE", "GET_IMAGE"),
         ("LISTEN", "LISTEN_VAR"),
         ("GET_ALL", "GET_ALL"),
@@ -1104,10 +1081,8 @@ def run_tk_ui():
         ("SET_DET_ZERO", "SET_DET_ZERO"),
         ("SET_DET_MAX", "SET_DET_MAX"),
         ("DET_OFF", "DET_OFF"),
-        ("MON_ON", "MON_ON"),
-        ("MON_OFF", "MON_OFF"),
         ("REPLACE_ADD", "REPLACE_ADD"),
-        ("ACQ_STATS", "ACQ_STATS"),
+        ("GET_ACQ_STATS", "GET_ACQ_STATS"),
         ("HELP", "HELP"),
         ("SET_deflX", "SET_deflX")
     ]
