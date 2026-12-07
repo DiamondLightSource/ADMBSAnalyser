@@ -203,6 +203,62 @@ static void test_Stats_ExtraBytesNotConsumed()
     CHECK(t.queueSize() == 5);
 }
 
+static void test_Stats_MsgIdMatchAcceptedImmediately()
+{
+    const char *testName = __func__;
+    MockTransport t;
+    t.queueBytes(makeDataHeader(0xF0F0, 5, 1, 0, 0, 0, 0, 0, 0, 0, /*msgId=*/42));
+
+    StatsFrame f = readStatsFrame(t, 0.1, /*expectedMsgId=*/42);
+
+    CHECK(f.status == StatsFrame::OK);
+    CHECK(f.msgId  == 42);
+    CHECK(f.index  == 5);
+    CHECK(t.queueSize() == 0);
+}
+
+static void test_Stats_StaleMsgIdDiscardedUntilMatch()
+{
+    const char *testName = __func__;
+    MockTransport t;
+    // Two stale headers (older msgIds) followed by the one we actually want.
+    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 0, 0, 0, 0, 0, 0, 0, /*msgId=*/40));
+    t.queueBytes(makeDataHeader(0xF0F0, 2, 1, 0, 0, 0, 0, 0, 0, 0, /*msgId=*/41));
+    t.queueBytes(makeDataHeader(0xF0F0, 3, 1, 0, 0, 0, 0, 0, 0, 0, /*msgId=*/42));
+
+    StatsFrame f = readStatsFrame(t, 0.1, /*expectedMsgId=*/42);
+
+    CHECK(f.status == StatsFrame::OK);
+    CHECK(f.msgId  == 42);
+    CHECK(f.index  == 3);
+    CHECK(t.queueSize() == 0);
+}
+
+static void test_Stats_StaleMsgIdExhaustsRetriesGivesTimeout()
+{
+    const char *testName = __func__;
+    MockTransport t;
+    // Only a stale frame is ever available; the matching one never arrives.
+    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 0, 0, 0, 0, 0, 0, 0, /*msgId=*/40));
+
+    StatsFrame f = readStatsFrame(t, 0.1, /*expectedMsgId=*/42, /*maxStaleReads=*/2);
+
+    CHECK(f.status == StatsFrame::Timeout);
+}
+
+static void test_Stats_NegativeExpectedMsgIdDisablesCorrelation()
+{
+    // expectedMsgId < 0 preserves the pre-msgId behaviour: accept whatever comes back.
+    const char *testName = __func__;
+    MockTransport t;
+    t.queueBytes(makeDataHeader(0xF0F0, 9, 1, 0, 0, 0, 0, 0, 0, 0, /*msgId=*/123));
+
+    StatsFrame f = readStatsFrame(t, 0.1, /*expectedMsgId=*/-1);
+
+    CHECK(f.status == StatsFrame::OK);
+    CHECK(f.index  == 9);
+}
+
 // ============================================================================
 // readDataFrame tests
 // ============================================================================
@@ -403,6 +459,53 @@ static void test_Data_ZeroBodyBothFrames()
     t.queueBytes(makeDataHeader(0xF0F0, 7, 1, 0, 0, 0, 0, 0, 0, 0));
 
     DataFrame f = readDataFrame(t, 0.0, 0.0, 0.0, /*maxAttempts=*/1);
+
+    CHECK(f.status == DataFrame::Timeout);
+}
+
+static void test_Data_MsgIdMatchAcceptedImmediately()
+{
+    const char *testName = __func__;
+    MockTransport t;
+    auto hdr = makeDataHeader(0xF0F0, 3, 1, 0, 2, 2, 16, 0, 0, 0, /*msgId=*/7);
+    t.queueBytes(hdr);
+    t.queueBytes(makeBody(16, '\x11'));
+
+    DataFrame f = readDataFrame(t, 0.1, 0.1, 0.1, 20, /*expectedMsgId=*/7);
+
+    CHECK(f.status == DataFrame::OK);
+    CHECK(f.msgId  == 7);
+    CHECK(f.index  == 3);
+    CHECK(t.queueSize() == 0);
+}
+
+static void test_Data_StaleMsgIdDiscardedUntilMatch()
+{
+    const char *testName = __func__;
+    MockTransport t;
+    // A stale, fully-formed frame (with its own body) followed by the real one.
+    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 0, 2, 2, 16, 0, 0, 0, /*msgId=*/10));
+    t.queueBytes(makeBody(16, '\xAA'));
+    t.queueBytes(makeDataHeader(0xF0F0, 2, 1, 0, 2, 2, 16, 0, 0, 0, /*msgId=*/11));
+    t.queueBytes(makeBody(16, '\xBB'));
+
+    DataFrame f = readDataFrame(t, 0.1, 0.1, 0.1, 20, /*expectedMsgId=*/11);
+
+    CHECK(f.status == DataFrame::OK);
+    CHECK(f.msgId  == 11);
+    CHECK(f.index  == 2);
+    CHECK(f.pixels1.size() >= 1 && f.pixels1[0] == '\xBB');
+    CHECK(t.queueSize() == 0);
+}
+
+static void test_Data_StaleMsgIdExhaustsRetriesGivesTimeout()
+{
+    const char *testName = __func__;
+    MockTransport t;
+    t.queueBytes(makeDataHeader(0xF0F0, 1, 1, 0, 2, 2, 16, 0, 0, 0, /*msgId=*/10));
+    t.queueBytes(makeBody(16, '\xAA'));
+
+    DataFrame f = readDataFrame(t, 0.1, 0.1, 0.1, 20, /*expectedMsgId=*/11, /*maxStaleReads=*/2);
 
     CHECK(f.status == DataFrame::Timeout);
 }
@@ -769,6 +872,10 @@ int main()
     test_Stats_EmptyTransport();
     test_Stats_PartialRead();
     test_Stats_ExtraBytesNotConsumed();
+    test_Stats_MsgIdMatchAcceptedImmediately();
+    test_Stats_StaleMsgIdDiscardedUntilMatch();
+    test_Stats_StaleMsgIdExhaustsRetriesGivesTimeout();
+    test_Stats_NegativeExpectedMsgIdDisablesCorrelation();
 
     // readDataFrame
     test_Data_OKNormalFrame();
@@ -784,6 +891,9 @@ int main()
     test_Data_BodyReadError_Body2();
     test_Data_AcqState2();
     test_Data_ZeroBodyBothFrames();
+    test_Data_MsgIdMatchAcceptedImmediately();
+    test_Data_StaleMsgIdDiscardedUntilMatch();
+    test_Data_StaleMsgIdExhaustsRetriesGivesTimeout();
 
     // readLiveFrame
     test_Live_OKWithBody();

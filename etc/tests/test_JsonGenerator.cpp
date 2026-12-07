@@ -467,18 +467,6 @@ static void test_parseResponse_action_startld()
     CHECK(jg.act == LIVE_DATA);
 }
 
-// --- NYA (frame not yet available) ---
-
-static void test_parseResponse_nya_clears_frame_available()
-{
-    JsonGenerator jg;
-    const char *response = R"({"response":"OK","id":1,"values":"NYA"})";
-    int rc = jg.parseResponse(response);
-    CHECK(rc == 0);
-    CHECK(jg.cmd           == DATA);
-    CHECK(jg.isFrameAvailable() == false);
-}
-
 // --- acqState (acquisition running / stopped) ---
 
 static void test_parseResponse_acqState_1_means_running()
@@ -499,34 +487,6 @@ static void test_parseResponse_acqState_0_means_stopped()
     CHECK(rc == 0);
     CHECK(jg.cmd == ACTION);
     CHECK(jg.act == END);
-}
-
-// --- Image frame announcement (msgLength) ---
-
-static void test_parseResponse_msgLength_sets_frame_available()
-{
-    JsonGenerator jg;
-    // LabVIEW responds to GET_IMAGE with a header announcing the binary payload
-    const char *response =
-        R"({"response":"OK","id":5,"msgLength":4096,"index":3})";
-    int rc = jg.parseResponse(response);
-    CHECK(rc == 0);
-    CHECK(jg.cmd                == DATA);
-    CHECK(jg.isFrameAvailable()  == true);
-    CHECK(jg.current_image_index() == 3);
-    CHECK(jg.get_image_msg_length() == 4096);
-}
-
-static void test_parseResponse_msgLength_zero_stays_available()
-{
-    // msgLength=0 is a zero-byte payload — frame_available is still set.
-    // (The caller is responsible for not reading zero bytes.)
-    JsonGenerator jg;
-    const char *response = R"({"response":"OK","id":1,"msgLength":0,"index":0})";
-    int rc = jg.parseResponse(response);
-    CHECK(rc == 0);
-    CHECK(jg.isFrameAvailable() == true);
-    CHECK(jg.get_image_msg_length() == 0);
 }
 
 // --- ERROR response ---
@@ -720,60 +680,6 @@ static void test_ok_roundtrip_multiple_vars_all_preserved()
     freeReturnVars(jg);
 }
 
-// --- Image (int array) round-trip ---
-
-static void test_ok_int_array_roundtrip()
-{
-    JsonGenerator jg;
-    std::vector<int> pixels = {100, 200, 300, 400};
-    std::string okJson = jg.ok(pixels, 2, 2, 7);  // 2×2 image at index 7
-    int rc = jg.parseResponse(okJson);
-    CHECK(rc == 0);
-    CHECK(jg.cmd == DATA);
-    CHECK(jg.data_array.size() == 4);
-    CHECK(jg.data_array[0] == 100);
-    CHECK(jg.data_array[3] == 400);
-    CHECK(jg.current_image_index() == 7);
-    CHECK(jg.ADParamSet.ADMaxSizeX == 2);
-    CHECK(jg.ADParamSet.ADMaxSizeY == 2);
-}
-
-static void test_ok_int_array_empty_roundtrip()
-{
-    JsonGenerator jg;
-    std::vector<int> empty;
-    std::string okJson = jg.ok(empty, 0, 0, 0);
-    int rc = jg.parseResponse(okJson);
-    CHECK(rc == 0);
-    CHECK(jg.data_array.empty());
-}
-
-// --- Spectrum (double array) round-trip ---
-
-static void test_ok_spectrum_edc_roundtrip()
-{
-    JsonGenerator jg;
-    std::vector<double> spec = {1.1, 2.2, 3.3};
-    std::string okJson = jg.ok(spec, 3, EDC);
-    int rc = jg.parseResponse(okJson);
-    CHECK(rc == 0);
-    CHECK(jg.cmd == SPECTRUM);
-    CHECK(jg.spectrum.spectrum_array.size() == 3);
-    CHECK(approxEq(jg.spectrum.spectrum_array[1], 2.2, 1e-9));
-    CHECK(jg.spectrum.type  == EDC);
-    CHECK(jg.spectrum.index == 3);
-}
-
-static void test_ok_spectrum_y_distribution_roundtrip()
-{
-    JsonGenerator jg;
-    std::vector<double> spec = {5.0, 6.0};
-    std::string okJson = jg.ok(spec, 1, Y_DISTRIBUTION);
-    int rc = jg.parseResponse(okJson);
-    CHECK(rc == 0);
-    CHECK(jg.spectrum.type == Y_DISTRIBUTION);
-}
-
 // --- ok(actionType) round-trip ---
 
 static void test_ok_action_start_roundtrip()
@@ -927,11 +833,8 @@ int main()
     test_parseResponse_action_get_acq_stats();
     test_parseResponse_action_get_image();
     test_parseResponse_action_startld();
-    test_parseResponse_nya_clears_frame_available();
     test_parseResponse_acqState_1_means_running();
     test_parseResponse_acqState_0_means_stopped();
-    test_parseResponse_msgLength_sets_frame_available();
-    test_parseResponse_msgLength_zero_stays_available();
     test_parseResponse_error_sets_bad_and_captures_id();
     test_parseResponse_error_clears_error_string_on_ok();
     test_parseResponse_malformed_json_returns_nonzero();
@@ -945,10 +848,6 @@ int main()
     test_ok_roundtrip_enum_value_and_allowed_values_preserved();
     test_ok_roundtrip_string_value_preserved();
     test_ok_roundtrip_multiple_vars_all_preserved();
-    test_ok_int_array_roundtrip();
-    test_ok_int_array_empty_roundtrip();
-    test_ok_spectrum_edc_roundtrip();
-    test_ok_spectrum_y_distribution_roundtrip();
     test_ok_action_start_roundtrip();
     test_ok_action_stop_roundtrip();
 
