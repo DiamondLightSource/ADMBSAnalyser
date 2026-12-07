@@ -155,10 +155,9 @@ asynStatus ADMBAnalyser::doJsonCommand(JsonGenerator &jg)
             case START: DEBUG(2, "ACTION: START");break;
             case END: DEBUG(2, "ACTION: END");break;
             case GET_IMG: DEBUG(2, "ACTION: GET_IMG");break;
-            case MONITOR_ON: DEBUG(2, "ACTION: MONITOR_ON");break;
-            case MONITOR_OFF: DEBUG(2, "ACTION: MONITOR_OFF");break;
             case DETECTOR_OFF: DEBUG(2, "ACTION: DETECTOR_OFF");break;
             case LIVE_DATA: DEBUG(2, "ACTION: LIVE_DATA");break;
+            case LOAD_RP_DEFAULT: DEBUG(2, "ACTION: LOAD_RP_DEFAULT");break;
             default: DEBUG(2, "ACTION: UNKNOWN");break;
         }
     }

@@ -85,23 +85,13 @@ and then send `SET endKe = <computed_value>`. This indirect mapping is non-obvio
 
 ## 2. C++ Driver-Side Changes (Independent of LabVIEW)
 
-### 2.1 Use the existing MONITOR_ON / MONITOR_OFF actions (medium impact)
-
-**Current behaviour:** The `MONITOR_ON` and `MONITOR_OFF` actions are fully defined in the `JsonGenerator` and recognised by the JSON parser, but the C++ driver never sends them. The live-data socket streams at ~3 Hz at all times, regardless of whether an acquisition is in progress.
-
-**Problem:** During an acquisition, the live-data thread and the acquisition thread share the LabVIEW server and potentially the same network path. The live stream is unnecessary during a measurement and consumes LabVIEW CPU and encoding time that could otherwise be used for the actual acquisition.
-
-**Suggestion:** Send `ACTION MONITOR_OFF` on the JSON socket immediately before sending `ACTION START`, and `ACTION MONITOR_ON` after acquisition completes. The live-data socket thread on the C++ side can continue to run but will simply read zero bytes (or time out) during the acquisition period.
-
----
-
-### 2.2 Move hardcoded defaults to the IOC startup script (low impact) ✓ *implemented*
+### 2.1 Move hardcoded defaults to the IOC startup script (low impact) ✓ *implemented*
 
 `hardcodeDefaults()` has been removed. `dithSteps` and `centreKe` are no longer compiled into the driver. Commissioning defaults can be set with autosave/restore for persistent values across IOC restarts.
 
 ---
 
-### 2.3 Consolidate the duplicate frame-request code paths (low impact)
+### 2.2 Consolidate the duplicate frame-request code paths (low impact)
 
 **Current behaviour:** Two mechanisms exist for requesting image data from LabVIEW: the `ACTION GET_IMAGE` path (used by the production driver) and the `DATA` command type (present in the `JsonGenerator` enum and methods but never sent by the driver).
 
@@ -111,7 +101,7 @@ and then send `SET endKe = <computed_value>`. This indirect mapping is non-obvio
 
 ---
 
-### 2.4 Use sequential IDs in the test client (low impact)
+### 2.3 Use sequential IDs in the test client (low impact)
 
 **Current behaviour:** `testClient.py` generates message IDs using `random.randrange(100)`.
 

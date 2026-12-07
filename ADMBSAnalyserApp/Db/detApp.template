@@ -49,6 +49,14 @@ record(ao, "$(P)$(R)AcquirePeriod")
   field(DISA, "1")
 }
 
+# Suppress the ADBase PINI on NumExposures to prevent it writing VAL=1
+# to the driver at IOC startup and overwriting the value held in LabVIEW.
+# The correct value is recovered via getAll() once the connection is made.
+record(longout, "$(P)$(R)NumExposures")
+{
+  field(PINI, "NO")
+}
+
 record(ao, "$(P)$(R)AcquireTime")
 {
   field(DRVL, "0.01")
@@ -145,7 +153,6 @@ record(bo, "$(P)$(R)LiveDataEnable")
   field(DESC, "Enable live data thread")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_LIVEDATA_ENABLE")
-  field(PINI, "YES")
   field(VAL,  "1")
   field(ZNAM, "Disabled")
   field(ONAM, "Enabled")
@@ -311,6 +318,24 @@ record(mbbi, "$(P)$(R)PassEnergy_RBV")
   field(DESC, "PassEnergy Readback")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)PassEnergy")
+  field(SCAN, "I/O Intr")
+}
+
+# Select slit number
+record(mbbo, "$(P)$(R)SlitNo") 
+{
+  field(DESC, "SlitNo")
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)SlitNo")
+  field(VAL,  "0")  
+}
+
+# Report back current slit number
+record(mbbi, "$(P)$(R)SlitNo_RBV") 
+{
+  field(DESC, "SlitNo Readback")
+  field(DTYP, "asynInt32")
+  field(INP,  "@asyn($(PORT) 0)SlitNo")
   field(SCAN, "I/O Intr")
 }
 
@@ -784,9 +809,7 @@ record(stringin, "$(P)$(R)OverRange_RBV")
 record(stringin, "$(P)$(R)SlitNumber_RBV")
 {
   field(DESC, "Slit Number")
-  field(DTYP, "asynOctetRead")
-  field(INP,  "@asyn($(PORT) 0)SlitNo")
-  field(SCAN, "I/O Intr")
+  field(DISA, "1")
 }
 
 record(stringin, "$(P)$(R)State_RBV")
@@ -831,6 +854,14 @@ record(bo, "$(P)$(R)DetectorOff")
 {
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_DETECTOR_OFF")
+  field(VAL,  "0")
+}
+
+# Load region parameter defaults from file
+record(bo, "$(P)$(R)LoadRpDefault")
+{
+  field(DTYP, "asynInt32")
+  field(OUT,  "@asyn($(PORT) 0)ADMBAnalyser_LOAD_RP_DEFAULT")
   field(VAL,  "0")
 }
 
@@ -910,4 +941,3 @@ record(ai, "$(P)$(R)AcqStartDelay_RBV")
   field(PREC, "2")
   field(EGU,  "s")
 }
-

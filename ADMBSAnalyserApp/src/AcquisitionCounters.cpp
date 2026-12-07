@@ -14,7 +14,18 @@ bool advanceAcquisitionCounters(AcquisitionCounterState &state,
     state.imageAcqCounter++;
 
     // A scan boundary is crossed on every Fixed/Dither frame, or in Swept mode
-    // when imageAcqCounter reaches a multiple of numSteps.
+    // every numSteps received frames.
+    //
+    // Both scanCompleted and currentScanNumber++ are driven by the same
+    // imageAcqCounter-based condition.  Using the frame-count rather than
+    // currentIndex means that LabVIEW index skips (where currentIndex is
+    // advanced by skip-recovery to an arbitrary value) cannot trigger a
+    // spurious scan boundary.  In particular the "last frame of scan" skip
+    // path in processReceivedImageIndex sets currentIndex to the last index
+    // of the scan, making (currentIndex+1)%numSteps==0 true regardless of
+    // how many frames have actually been received — with the old index-based
+    // guard this caused currentScanNumber to reach numScans prematurely and
+    // triggered a false acquisition-complete signal in handleMultiImageSequence.
     bool isSwept = (mode == "Swept");
     bool scanCompleted = (!isSwept) || (state.imageAcqCounter % numSteps == 0);
 
@@ -25,8 +36,9 @@ bool advanceAcquisitionCounters(AcquisitionCounterState &state,
     // Advance scan and step counters while more scans remain.
     if (state.currentScanNumber < numScans) {
         if (isSwept) {
-            if (((currentIndex + 1) % numSteps) == 0) {
-                // Last step of this scan: mark step as -1 and begin the next scan.
+            if (state.imageAcqCounter % numSteps == 0) {
+                // Enough frames received to complete this scan: mark step as -1
+                // and begin the next scan.
                 state.currentScanStepNumber = -1;
                 state.currentScanNumber++;
             } else {

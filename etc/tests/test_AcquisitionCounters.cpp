@@ -462,6 +462,99 @@ static void test_swept_consecutive_acquisitions()
 }
 
 // ---------------------------------------------------------------------------
+// Test: Swept mode – frame skip that lands on a scan boundary must NOT trigger
+// premature acquisition completion.
+//
+// Root cause of the bug: when LabVIEW skips frames and the skip-recovery path
+// in processReceivedImageIndex() advances currentIndex, the index-based
+// boundary condition ((currentIndex+1)%numSteps==0) fires even though fewer
+// than numSteps frames have actually been received.  Once currentScanNumber
+// reaches numScans prematurely, the very next scan-boundary event (however
+// triggered) sets previousScanNumber==currentScanNumber → false completion.
+//
+// Fix: drive both scanCompleted and currentScanNumber++ from
+// imageAcqCounter%numSteps instead of currentIndex, so that skip recovery
+// cannot trigger spurious scan-boundary events.
+//
+// Scenario: 5 scans × 3 steps.  Frames 0-2 arrive normally (scan 1).
+// LabVIEW then skips frame 3 and sends frame 5.  With the index-based guard
+// (currentIndex=5, (5+1)%3==0) this would immediately increment
+// currentScanNumber to 3 and set previousScanNumber=2 — but imageAcqCounter
+// is only 4 (not a multiple of 3), so the imageAcqCounter-based condition
+// correctly does NOT fire.  currentScanNumber stays at 2 and the scan
+// boundary fires properly when the 6th received frame arrives.
+// ---------------------------------------------------------------------------
+static void test_swept_skip_lands_on_scan_boundary()
+{
+    const int numScans = 5;
+    const int numSteps = 3;
+    AcquisitionCounterState s = sweptInitialState();
+
+    // --- Scan 1: frames 0, 1, 2 arrive normally ---
+    advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 1, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
+    // Scan 1 complete: imageAcqCounter=3, 3%3==0 → boundary
+    CHECK(s.currentScanNumber  == 2);
+    CHECK(s.previousScanNumber == 1);
+    CHECK(s.imageAcqCounter    == 3);
+
+    // --- LabVIEW skips frame 3 and delivers frame 5 (a scan-boundary index) ---
+    // processReceivedImageIndex() sets currentIndex=5 via skip recovery;
+    // handleImageDataReading() calls advanceAcquisitionCounters with currentIndex=5.
+    // imageAcqCounter becomes 4 after the increment; 4%3 != 0 → NO boundary.
+    // currentScanNumber must stay at 2 (not jump to 3 as the old index-based
+    // code would do).
+    advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");
+    CHECK(s.imageAcqCounter    == 4);
+    CHECK(s.currentScanNumber  == 2);   // NOT incremented — imageAcqCounter%3 != 0
+    CHECK(s.previousScanNumber == 1);   // unchanged
+
+    // Key assertion: counters must NOT be equal here (would mean false completion)
+    CHECK(s.previousScanNumber != s.currentScanNumber);
+
+    // --- One more frame (index 6); imageAcqCounter=5, 5%3!=0 ---
+    advanceAcquisitionCounters(s, numScans, numSteps, 6, "Swept");
+    CHECK(s.imageAcqCounter    == 5);
+    CHECK(s.currentScanNumber  == 2);
+    CHECK(s.previousScanNumber == 1);
+
+    // --- imageAcqCounter=6: 6%3==0 → real scan boundary ---
+    advanceAcquisitionCounters(s, numScans, numSteps, 7, "Swept");
+    CHECK(s.imageAcqCounter    == 6);
+    CHECK(s.currentScanNumber  == 3);
+    CHECK(s.previousScanNumber == 2);
+    CHECK(s.previousScanNumber != s.currentScanNumber);  // no false completion
+
+    // --- Continue: 3 more frames → imageAcqCounter=9, boundary at 9 ---
+    advanceAcquisitionCounters(s, numScans, numSteps, 8, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 9, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 10, "Swept");  // imageAcqCounter=9
+    CHECK(s.imageAcqCounter    == 9);
+    CHECK(s.currentScanNumber  == 4);
+    CHECK(s.previousScanNumber == 3);
+    CHECK(s.previousScanNumber != s.currentScanNumber);  // scan 3 done, not 4
+
+    // --- frames 11,12,13: counters 10,11,12 — boundary at counter=12 ---
+    // With 2 frames skipped, total received = 13 (not 15),
+    // so prev==cur never fires here.  Completion comes via STANDBY detection
+    // in handleUnchangedIndexConditions in the real driver.
+    advanceAcquisitionCounters(s, numScans, numSteps, 11, "Swept");  // counter=10, no boundary
+    advanceAcquisitionCounters(s, numScans, numSteps, 12, "Swept");  // counter=11, no boundary
+    advanceAcquisitionCounters(s, numScans, numSteps, 13, "Swept");  // counter=12, boundary
+    CHECK(s.imageAcqCounter    == 12);
+    CHECK(s.currentScanNumber  == 5);
+    CHECK(s.previousScanNumber == 4);   // prev != cur — no false completion
+    CHECK(s.previousScanNumber != s.currentScanNumber);
+
+    advanceAcquisitionCounters(s, numScans, numSteps, 14, "Swept");  // counter=13, last frame
+    CHECK(s.imageAcqCounter    == 13);
+    CHECK(s.currentScanNumber  == 5);
+    CHECK(s.previousScanNumber == 4);   // still no false completion
+    CHECK(s.previousScanNumber != s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
 // Test: Unknown mode string is treated the same as Fixed
 // ---------------------------------------------------------------------------
 static void test_unknown_mode_treated_as_fixed()
@@ -489,6 +582,7 @@ int main()
     test_swept_numsteps_one();
     test_swept_three_scans();
     test_swept_consecutive_acquisitions();
+    test_swept_skip_lands_on_scan_boundary();
     test_unknown_mode_treated_as_fixed();
 
     if (g_passed == g_tests) {

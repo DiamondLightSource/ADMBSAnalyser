@@ -109,9 +109,9 @@ asynStatus ADMBAnalyser::updateParameters()
                 }
                 break;
             case EAVariable::EATypeString:
-                // AcqMode, LensMode, PassEnergy are asynParamInt32 (mbbo/mbbi), so do NOT
+                // AcqMode, LensMode, PassEnergy and SlitNo are asynParamInt32 (mbbo/mbbi), so do NOT
                 // call setStringParam on them — their integer index is synced after the loop.
-                if (varIndex != AcqMode && varIndex != LensMode && varIndex != PassEnergy)
+                if (varIndex != AcqMode && varIndex != LensMode && varIndex != PassEnergy && varIndex != SlitNo)
                 {
                     asynStatus strStatus = setStringParam(varIndex, newParam->getStringValue());
                     if (strStatus != asynSuccess)
@@ -124,11 +124,15 @@ asynStatus ADMBAnalyser::updateParameters()
                     }
                 }
                 // When a list parameter changes, refresh enum choices for the corresponding mbbo/mbbi parameter
-                if (varIndex == AcqModeList || varIndex == LMList || varIndex == PEList)
+                if (varIndex == AcqModeList || varIndex == LMList || varIndex == PEList || varIndex == SlitNoList)
                 {
                     int enumParam = (varIndex == AcqModeList) ? AcqMode : (varIndex == LMList) ? LensMode
-                                                                                               : PassEnergy;
+                                                                         : (varIndex == PEList) ? PassEnergy
+                                                                                               : SlitNo;
                     std::vector<std::string> items;
+                    // SlitNo: prepend "0" (open/no-slit) so it is always a valid enum choice
+                    if (varIndex == SlitNoList)
+                        items.push_back("0");
                     std::string listStr = newParam->getStringValue();
                     std::stringstream ss(listStr);
                     std::string item;
@@ -174,7 +178,7 @@ asynStatus ADMBAnalyser::updateParameters()
         getImageSize();
     }
 
-    // Sync integer indices for string-backed enum parameters (AcqMode, LensMode, PassEnergy).
+    // Sync integer indices for string-backed enum parameters (AcqMode, LensMode, PassEnergy, SlitNo).
     // These are stored as EAString in paramMap but exposed as asynParamInt32 to EPICS mbbo/mbbi.
     // We do this after the main loop so that both value and list params are fully updated.
     auto syncEnumIndex = [&](int enumParam, int listParam)
@@ -204,6 +208,27 @@ asynStatus ADMBAnalyser::updateParameters()
     syncEnumIndex(AcqMode, AcqModeList);
     syncEnumIndex(LensMode, LMList);
     syncEnumIndex(PassEnergy, PEList);
+    // SlitNo: prepend "0" (open/no-slit) to the list before matching, mirroring the doCallbacksEnum treatment
+    {
+        std::string slitListStr;
+        getStringParam(SlitNoList, slitListStr);
+        if (!slitListStr.empty())
+        {
+            std::string currentSlitStr = paramMap.count(SlitNo) ? paramMap.at(SlitNo)->getStringValue() : "";
+            std::stringstream ss("0," + slitListStr);
+            std::string item;
+            int idx = 0, i = 0;
+            while (std::getline(ss, item, ','))
+            {
+                if (!item.empty())
+                {
+                    if (item == currentSlitStr) { idx = i; break; }
+                    i++;
+                }
+            }
+            setIntegerParam(SlitNo, idx);
+        }
+    }
 
     callParamCallbacks();
 
@@ -247,7 +272,7 @@ void ADMBAnalyser::createEAParams()
     createEAParam(LMList, std::unique_ptr<EAVariable>(new EAString("LMList", "")));
     createEAParam(PassEnergy, std::unique_ptr<EAVariable>(new EAString("passEnergy", "")), asynParamInt32);
     createEAParam(PEList, std::unique_ptr<EAVariable>(new EAString("PEList", "")));
-    createEAParam(SlitNo, std::unique_ptr<EAVariable>(new EAString("SlitNo", "")));
+    createEAParam(SlitNo, std::unique_ptr<EAVariable>(new EAString("SlitNo", "")), asynParamInt32);
     createEAParam(SlitNoList, std::unique_ptr<EAVariable>(new EAString("SlitNoList", "")));
 
     createEAParam(StartX, std::unique_ptr<EAVariable>(new EAInt("startX", 0, 0, 5000)));

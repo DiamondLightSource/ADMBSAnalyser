@@ -97,10 +97,6 @@ def GET(par):
     return '{{"cmd":"GET","id":{},"values":"{}"}}'.format(random.randrange(100), par)
 def DET_OFF():
     return '{{"cmd":"ACTION","id":{},"values":"DET_OFF"}}'.format(random.randrange(100))
-def MON_ON():
-    return '{{"cmd":"ACTION","id":{},"values":"MONITOR_ON"}}'.format(random.randrange(100))
-def MON_OFF():
-    return '{{"cmd":"ACTION","id":{},"values":"MONITOR_OFF"}}'.format(random.randrange(100))
 def REPLACE_ADD(on=True):
     return f'{{"cmd":"SET","id":{random.randrange(100)},"values":{{"replaceAdd":"{on}"}}}}'
 def GET_IMAGE():

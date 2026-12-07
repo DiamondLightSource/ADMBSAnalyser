@@ -30,9 +30,9 @@
 #define EA_TRIGGER_EXT 1
 
 #define WRITEREAD_TIMEOUT   1.5
-#define MAX_ENERGY_SCALE    100000
-#define MAX_LENS_SCALE      2000
-#define MAX_NO_OF_STEPS     2000
+#define MAX_ENERGY_SCALE    100000  // Max elements in energy_scale[]: kinetic-energy axis, computed as EScaleMin + i*EScaleMult (eV), one entry per energy step
+#define MAX_LENS_SCALE      2000    // Max elements in lens_scale[]: angular/spatial axis, computed as XScaleMin + i*XScaleMult, one entry per detector slice (numSlice)
+#define MAX_NO_OF_STEPS     8192    // LabVIEW upper limit for the numSteps parameter
 #define THREAD_STACK_SIZE   (4*1024*1024)  // 4 MB; increase if deep call stacks are observed
 
 #define ADMBAnalyserConnectString           "ADMBAnalyser_CONNECT"
@@ -60,6 +60,7 @@
 
 #define ADMBAnalyserDetectorOffString       "ADMBAnalyser_DETECTOR_OFF"
 #define ADMBAnalyserDetOffOverrideString    "ADMBAnalyser_DET_OFF_OVERRIDE"
+#define ADMBAnalyserLoadRpDefaultString     "ADMBAnalyser_LOAD_RP_DEFAULT"
 #define ADMBAnalyserAcqStartDelayString     "ADMBAnalyser_ACQ_START_DELAY"
 
 extern int debug_level;
@@ -183,6 +184,7 @@ private:
     asynStatus                      getAcquisitionImage();
     asynStatus                      detectorAutoOff();
     asynStatus                      detectorOff();
+    asynStatus                      loadRpDefault();
     asynStatus                      startLiveData();
     asynStatus                      getImageSize();
     asynStatus                      validateImageSize();
@@ -192,7 +194,7 @@ private:
                                                              int &numScans, int &previousScanNumber, int &currentScanNumber,
                                                              int &currentIndex, int &lastIndex, int &receivedIndex,
                                                              int &currentPreImage, int &imageAcqCounter, std::string &mode,
-                                                             bool &waitingForZeroIndex);
+                                                             bool &labviewReady);
     asynStatus                      processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
                                                               int &currentScanNumber, int &currentPreImage, int &totPreImages,
                                                               int numSteps, std::string &mode, int &acquisitionState);
@@ -218,8 +220,9 @@ private:
                                                                    int acquisitionState, int receivedActScan,
                                                                    int numScans, std::string &mode,
                                                                    int &previousScanNumber, int currentScanNumber,
-                                                                   int &stuckSentinelCount, int &acquire);
-    bool                            processNewIndex(bool &waitingForZeroIndex, int &lastIndex, int &currentIndex,
+                                                                   int &stuckSentinelCount, int &acquire,
+                                                                   bool labviewReady);
+    bool                            processNewIndex(bool &labviewReady, int &lastIndex, int &currentIndex,
                                                    int &nextIndex, int receivedIndex, int totSteps,
                                                    int acquisitionState, int receivedActScan, int numScans,
                                                    std::string &mode, int numSteps, int imageMode, int numImages,
@@ -255,6 +258,7 @@ protected:
 
     int ADMBAnalyserDetectorOff_;
     int ADMBAnalyserDetOffOverride_;
+    int ADMBAnalyserLoadRpDefault_;
 
     int ADMBAnalyserEScale_;
     int ADMBAnalyserLScale_;

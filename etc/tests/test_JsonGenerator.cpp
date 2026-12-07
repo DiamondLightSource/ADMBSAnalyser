@@ -458,33 +458,6 @@ static void test_parseResponse_action_get_image()
     CHECK(jg.act == GET_IMG);
 }
 
-static void test_parseResponse_action_monitor_on_via_capital_V_key()
-{
-    // parseResponse handles MONITOR_ON only via the "Value" (capital V) key,
-    // which is the format used by direct LabVIEW hardware responses.
-    // (The lowercase "values" string path does NOT include MONITOR_ON, so
-    //  sending {"values":"MONITOR_ON"} returns an error — that gap is
-    //  documented in the next test.)
-    JsonGenerator jg;
-    const char *response = R"({"response":"OK","id":5,"Value":"MONITOR_ON"})";
-    int rc = jg.parseResponse(response);
-    CHECK(rc == 0);
-    CHECK(jg.cmd == ACTION);
-    CHECK(jg.act == MONITOR_ON);
-}
-
-static void test_parseResponse_action_monitor_on_lowercase_values_not_handled()
-{
-    // KNOWN GAP: "MONITOR_ON" is absent from the lowercase-"values" string
-    // dispatch list in parseResponse.  If LabVIEW ever sends this form, the
-    // driver gets an error.  This test will fail if the gap is fixed,
-    // prompting the developer to update it to CHECK(rc == 0).
-    JsonGenerator jg;
-    const char *response = R"({"response":"OK","id":5,"values":"MONITOR_ON"})";
-    int rc = jg.parseResponse(response);
-    CHECK(rc != 0);
-}
-
 static void test_parseResponse_action_startld()
 {
     JsonGenerator jg;
@@ -870,25 +843,6 @@ static void test_bad_action_delegates_to_error_100()
 // 6. Action command builders not previously tested
 // ---------------------------------------------------------------------------
 
-static void test_monitorOn_action_builder()
-{
-    JsonGenerator jg;
-    int idx_before = jg.currentCommandIndex();
-    std::string s = jg.monitorOn(5);
-    CHECK(has(s, "MONITOR_ON"));
-    CHECK(has(s, "\"id\":5"));
-    CHECK(has(s, "ACTION"));
-    CHECK(jg.currentCommandIndex() == idx_before + 1);
-}
-
-static void test_monitorOff_action_builder()
-{
-    JsonGenerator jg;
-    std::string s = jg.monitorOff(6);
-    CHECK(has(s, "MONITOR_OFF"));
-    CHECK(has(s, "\"id\":6"));
-}
-
 static void test_detectorOff_action_builder()
 {
     JsonGenerator jg;
@@ -972,8 +926,6 @@ int main()
     test_parseResponse_action_stop();
     test_parseResponse_action_get_acq_stats();
     test_parseResponse_action_get_image();
-    test_parseResponse_action_monitor_on_via_capital_V_key();
-    test_parseResponse_action_monitor_on_lowercase_values_not_handled();
     test_parseResponse_action_startld();
     test_parseResponse_nya_clears_frame_available();
     test_parseResponse_acqState_1_means_running();
@@ -1007,8 +959,6 @@ int main()
     test_bad_action_delegates_to_error_100();
 
     // 6. Action command builders
-    test_monitorOn_action_builder();
-    test_monitorOff_action_builder();
     test_detectorOff_action_builder();
     test_startLiveData_action_builder();
 

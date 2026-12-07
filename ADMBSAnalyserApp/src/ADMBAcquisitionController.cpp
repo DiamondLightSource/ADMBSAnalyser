@@ -64,8 +64,9 @@ asynStatus ADMBAnalyser::startAcquisition()
     DEBUG(3, "Start Acquisition Command: " << cmd);
     status = asynWriteRead(cmd, EA_MAX_STRING);
 
-    // Stop of the LiveData automatically occur in Labview as soon as the START command is given.
-    setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
+    // LabVIEW continues streaming on the live data port during an acquisition,
+    // so enable the flag to reflect that live data is active.
+    setIntegerParam(ADMBAnalyserLiveDataEnabled_, 1);
     callParamCallbacks();
 
     return status;
@@ -154,6 +155,24 @@ asynStatus ADMBAnalyser::detectorOff()
 }
 
 
+asynStatus ADMBAnalyser::loadRpDefault()
+{
+    DEBUG(5, "ADMBAnalyser::loadRpDefault() has been called.");
+
+    DEBUG(2, "Loading region parameter defaults...");
+
+    asynStatus status = asynSuccess;
+
+    char cmd[EA_MAX_STRING];
+    std::string jsonOut(jg->loadRpDefault(jg->currentCommandIndex()+1));
+    sprintf(cmd, jsonOut.c_str());
+    DEBUG(3, "Load RP Default Command: " << cmd);
+    status = asynWriteRead(cmd, EA_MAX_STRING);
+
+    return status;
+}
+
+
 asynStatus ADMBAnalyser::detectorAutoOff()
 {
     DEBUG(5, "ADMBAnalyser::detectorAutoOff() has been called.");
@@ -204,11 +223,15 @@ asynStatus ADMBAnalyser::startLiveData()
         DEBUG(0, "Starting live data...");
         char cmd[EA_MAX_STRING];
         std::string jsonOut(jg->startLiveData(jg->currentCommandIndex() + 1));
-        sprintf(cmd, jsonOut.c_str() );
+        sprintf(cmd, jsonOut.c_str());
         DEBUG(3, "Start Live Data Command: " << cmd);
         status = asynWriteRead(cmd, EA_MAX_STRING);
-        setIntegerParam(ADMBAnalyserLiveDataEnabled_, 1);
-        callParamCallbacks();
+        if (!status) {
+            setIntegerParam(ADMBAnalyserLiveDataEnabled_, 1);
+            callParamCallbacks();
+        } else {
+            DEBUG(0, "startLiveData: STARTLD command failed, live data NOT enabled.");
+        }
     }
 
     return status;
@@ -300,7 +323,7 @@ bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int
                                             int &numScans, int &previousScanNumber, int &currentScanNumber,
                                             int &currentIndex, int &lastIndex, int &receivedIndex,
                                             int &currentPreImage, int &imageAcqCounter, std::string &mode,
-                                            bool &waitingForZeroIndex)
+                                            bool &labviewReady)
 {
     DEBUG(5, "ADMBAnalyser::handleMultiImageSequence() has been called.");
 
@@ -316,6 +339,8 @@ bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int
             DEBUG(0, "Acquisition completed with " << numImages << " image(s) made of " << previousScanNumber << " scan(s) each.");
             setIntegerParam(ADAcquire, 0);
             setIntegerParam(ADStatus, ADStatusIdle);
+            setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
+            callParamCallbacks();
             acquire = 0;
             detectorAutoOff();
         } else {
@@ -332,12 +357,13 @@ bool ADMBAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, int
             if (startAcquisition()) {
                 setIntegerParam(ADAcquire, 0);
                 setIntegerParam(ADStatus, ADStatusError);
+                setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
                 setStringParam(ADStatusMessage, "ERROR: Could not start acquisition again");
                 callParamCallbacks();
                 DEBUG(0, "Acquisition failed to start for image " << imageCounter + 1 << ".");
                 return true;  // caller should skip remaining processing for this iteration
             }
-            waitingForZeroIndex = true;
+            labviewReady = false;
         }
     }
     return false;
@@ -483,6 +509,8 @@ void ADMBAnalyser::handleAcquisitionEndSequence(int &acquire)
     if (!acquire) {
         DEBUG(0, "Acquisition loop - stopAcquisition() called");
         stopAcquisition();
+        setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
+        callParamCallbacks();
         detectorAutoOff();
         epicsEventSignal(this->stopEventId_);
     }
@@ -570,10 +598,20 @@ void ADMBAnalyser::handleUnchangedIndexConditions(
         int receivedIndex, int totSteps, int acquisitionState, int receivedActScan,
         int numScans, std::string &mode,
         int &previousScanNumber, int currentScanNumber,
-        int &stuckSentinelCount, int &acquire)
+        int &stuckSentinelCount, int &acquire,
+        bool labviewReady)
 {
     DEBUG(5, "ADMBAnalyser::handleUnchangedIndexConditions() has been called.");
     DEBUG(4, "Received image index is unchanged, Labview data frame hasn't updated yet.");
+
+    // Suppress terminal and watchdog checks until LabVIEW has confirmed it is running
+    // the new acquisition (actScans reset to 0).  Before that point any matching index
+    // or state values are stale leftovers from the previous acquisition; acting on them
+    // would prematurely end the acquisition before it has begun.
+    if (!labviewReady) {
+        DEBUG(2, "Suppressing terminal/watchdog check: LabVIEW not yet confirmed ready (actScans not 0).");
+        return;
+    }
 
     // Terminal condition for swept mode: LabVIEW returns to STANDBY
     // (State=0) at the last valid frame index (totSteps-1) with all
@@ -633,14 +671,14 @@ void ADMBAnalyser::handleUnchangedIndexConditions(
 // Returns false — processing completed normally (or ended in error with acquire set to 0).
 //
 // Responsibilities:
-//   - Gate on waitingForZeroIndex: discard stale frames until LabVIEW signals
-//     readiness with index 0 (Fixed/Dither/FixedTrigd modes).
+//   - Gate on labviewReady: discard stale frames until LabVIEW resets actScans to 0,
+//     confirming the new acquisition is live (Fixed/Dither/FixedTrigd modes).
 //   - Guard against processing the final frame before LabVIEW's completion flag is ready.
 //   - Delegate index validation and pre-image handling to processReceivedImageIndex().
 //   - Trigger the data read via getAcquisitionImage() + handleImageDataReading().
 //   - Update lastIndex and emit summary diagnostics.
 bool ADMBAnalyser::processNewIndex(
-        bool &waitingForZeroIndex, int &lastIndex, int &currentIndex, int &nextIndex,
+        bool &labviewReady, int &lastIndex, int &currentIndex, int &nextIndex,
         int receivedIndex, int totSteps, int acquisitionState, int receivedActScan,
         int numScans, std::string &mode, int numSteps, int imageMode, int numImages,
         int &currentScanNumber, int &previousScanNumber,
@@ -652,32 +690,37 @@ bool ADMBAnalyser::processNewIndex(
     DEBUG(2, "\treceivedIndex=" << receivedIndex << ", currentIndex=" << currentIndex << ", lastIndex=" << lastIndex);
     DEBUG(2, "Acquisition loop: activeScan=" << receivedActScan << ", imageIndex=" << receivedIndex << ", statusFlag=" << acquisitionState);
 
-    // Ignore stale frames from a previous acquisition until LabVIEW
-    // signals readiness by returning index 0.
-    if (waitingForZeroIndex && mode != "Swept") {
-        if (receivedIndex == 0) {
-            DEBUG(0, "LabVIEW ready: index 0 received, starting acquisition processing.");
-            waitingForZeroIndex = false;
-            // In Fixed/Dither mode index 0 is a readiness signal only, not a data frame.
-            lastIndex = 0;
-            return true;  // consume the readiness signal; re-poll for first real frame
-        }
-        // Check if the acquisition completed before we could observe any
-        // intermediate frames — this is a deterministic LabVIEW-side startup
-        // delay (~1.15 s on first IOC start) that causes all scans to finish
-        // before the driver's first successful poll.  LabVIEW's header slot
-        // is single-entry so only the final frame is still available; we
-        // fall through to recover at least that frame's image data.
-        if (acquisitionState == 0 && receivedActScan >= numScans && receivedIndex == totSteps) {
+    // Gate on LabVIEW readiness for Fixed/Dither/FixedTrigd modes.
+    // LabVIEW always resets actScans to 0 at the start of a new acquisition before
+    // incrementing it, making it a reliable, exposure-time-independent readiness signal.
+    // This replaces the former index-0 gate, which could be missed when the data socket
+    // was slow to initialise on IOC startup (causing the index-0 frame to arrive before
+    // the first successful poll).
+    if (!labviewReady && mode != "Swept") {
+        if (receivedActScan == 0) {
+            DEBUG(0, "LabVIEW ready: actScans reset to 0, new acquisition is live.");
+            labviewReady = true;
+            if (receivedIndex == 0) {
+                // Index 0 is a readiness signal in Fixed/Dither mode, not a data frame.
+                // Consume it and re-poll for the first real frame (index 1).
+                lastIndex = 0;
+                return true;
+            }
+            // Index is already a valid data frame (e.g. fast acquisition where actScans=0
+            // and index>=1 arrive in the same poll): fall through to process it.
+        } else if (acquisitionState == 0 && receivedActScan >= numScans && receivedIndex == totSteps) {
+            // Fast-completed acquisition: LabVIEW finished all scans before the driver
+            // observed actScans=0.  Only the final frame is still in the header slot.
             DEBUG(0, "Fast-completed acquisition detected: LabVIEW finished all "
-                  << numScans << " scan(s) before first poll (actScans=" << receivedActScan
+                  << numScans << " scan(s) before actScans=0 was observed (actScans=" << receivedActScan
                   << "). Recovering data for final frame " << receivedIndex
                   << "; preceding frame(s) are unavailable.");
-            waitingForZeroIndex = false;
+            labviewReady = true;
             // Do NOT return — fall through to process this frame's image data.
         } else {
-            // Genuinely stale frame from a previous acquisition: discard it.
-            DEBUG(0, "Ignoring stale frame with index " << receivedIndex << " from previous acquisition (waiting for index 0).");
+            // Stale header from the previous acquisition: discard it.
+            DEBUG(0, "Ignoring stale frame with index " << receivedIndex
+                  << " from previous acquisition (LabVIEW not yet ready, actScans=" << receivedActScan << ").");
             lastIndex = receivedIndex;
             return true;
         }
@@ -699,6 +742,19 @@ bool ADMBAnalyser::processNewIndex(
         return true;
     }
 
+    // LabVIEW actScan timing bug: the last frame of each Swept scan may report a
+    // stale (lower-than-expected) positive index because the actScan counter hasn't
+    // updated yet (e.g. index 19 instead of 39 in a 5-scan × 20-step run).
+    // Leave lastIndex unchanged and re-poll: updating it to the stale value would
+    // make the guard (receivedIndex == lastIndex + numSteps) fire spuriously on the
+    // correct index next poll, silently dropping that frame's image data.
+    if (mode == "Swept" && receivedIndex >= 0 && receivedIndex < currentIndex) {
+        DEBUG(0, "LabVIEW actScan timing shift: received index " << receivedIndex
+              << ", expected " << currentIndex
+              << " — stale frame index, re-polling for correct index.");
+        return true;
+    }
+
     // Process received image index (validation, pre-image handling, error recovery)
     if (processReceivedImageIndex(receivedIndex, currentIndex, nextIndex, lastIndex,
                                   currentScanNumber, currentPreImage, totPreImages,
@@ -708,7 +764,23 @@ bool ADMBAnalyser::processNewIndex(
             if (handleImageDataReading(currentIndex, receivedIndex, imageMode, numSteps, numScans,
                                        totSteps, mode, currentScanNumber, previousScanNumber,
                                        currentScanStepNumber, imageAcqCounter) == asynSuccess) {
-                currentIndex = nextIndex;
+                // Advance currentIndex based on what the data socket actually provided.
+                // When stats report a pre-image but the data socket still holds the last
+                // real frame of the previous scan, processReceivedImageIndex sets
+                // nextIndex = currentIndex (the pre-image sentinel).  Using nextIndex here
+                // would leave currentIndex stale, making scan N+1's first real frame appear
+                // higher-than-expected and triggering the scan-boundary error-recovery path
+                // (which then fires the A1Soft-completion guard and drops the frame).
+                // Using receivedIndex+1 (the data-socket value after asynDataWriteRead)
+                // ensures currentIndex advances correctly whenever a real frame was read.
+                // In all other cases (normal, skip, scan-boundary recovery) nextIndex equals
+                // receivedIndex+1 anyway so this change is transparent.
+                if (nextIndex == currentIndex && receivedIndex >= 0) {
+                    // Pre-image stats path, but data socket delivered a real frame.
+                    currentIndex = receivedIndex + 1;
+                } else {
+                    currentIndex = nextIndex;
+                }
                 callParamCallbacks();
                 jg->refresh();
             } else {
@@ -769,7 +841,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
     int abortScanNumber = 0;
     int stuckSentinelCount = 0;        // watchdog: consecutive polls seeing -1033 with State=0
     std::string mode = "";
-    bool waitingForZeroIndex = false;  // true after start: ignore frames until index 0 signals LabVIEW readiness
+    bool labviewReady = false;  // true once LabVIEW resets actScans to 0, signalling a new acquisition is live
 
     while (firstConnect_) {
         status = epicsEventWaitWithTimeout(stopEventId_, 1);
@@ -857,7 +929,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
             if (!startAcquisition()) {
                 setIntegerParam(ADAcquire, 1);
                 setIntegerParam(ADStatus, ADStatusAcquire);
-                waitingForZeroIndex = true;
+                labviewReady = false;
             } else {
                 setIntegerParam(ADAcquire, 0);
                 setIntegerParam(ADStatus, ADStatusError);
@@ -896,7 +968,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
                                              numScans, previousScanNumber, currentScanNumber,
                                              currentIndex, lastIndex, receivedIndex,
                                              currentPreImage, imageAcqCounter, mode,
-                                             waitingForZeroIndex))
+                                             labviewReady))
                     continue;
 
                 callParamCallbacks();
@@ -911,7 +983,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
                         if (!status) {
                             if (receivedIndex != lastIndex) {
                                 // A new frame index is available — validate and process it.
-                                if (processNewIndex(waitingForZeroIndex, lastIndex, currentIndex, nextIndex,
+                                if (processNewIndex(labviewReady, lastIndex, currentIndex, nextIndex,
                                                     receivedIndex, totSteps, acquisitionState, receivedActScan,
                                                     numScans, mode, numSteps, imageMode, numImages,
                                                     currentScanNumber, previousScanNumber,
@@ -923,7 +995,8 @@ void ADMBAnalyser::ADMBAnalyserTask()
                                 handleUnchangedIndexConditions(receivedIndex, totSteps, acquisitionState,
                                                                receivedActScan, numScans, mode,
                                                                previousScanNumber, currentScanNumber,
-                                                               stuckSentinelCount, acquire);
+                                                               stuckSentinelCount, acquire,
+                                                               labviewReady);
                             }
 
                             // Check for abort after scan condition
@@ -942,6 +1015,7 @@ void ADMBAnalyser::ADMBAnalyserTask()
                         setIntegerParam(ADAcquire, 0);
                         setIntegerParam(ADStatus, ADStatusError);
                         setStringParam(ADStatusMessage, "ERROR: failed stats command");
+                        setIntegerParam(ADMBAnalyserLiveDataEnabled_, 0);
                     }
 
                     callParamCallbacks();
@@ -950,8 +1024,6 @@ void ADMBAnalyser::ADMBAnalyserTask()
         }
     }
 }
-
-
 
 
 void ADMBAnalyser::ADMBAnalyserLiveDataTask()
@@ -963,16 +1035,9 @@ void ADMBAnalyser::ADMBAnalyserLiveDataTask()
     while(1) {
         getIntegerParam(ADMBAnalyserConnected_, &connected);
         if (connected) {
-            int liveDataEnabled;
-            getIntegerParam(ADMBAnalyserLiveDataEnabled_, &liveDataEnabled);
-            if (liveDataEnabled) {
-                status = asynLiveDataRead();
-                if (!status){
-                    DEBUG(3, "Live image data read was successful.");
-                } else {
-                    DEBUG(3, "Live image data read failed.");
-                    epicsThreadSleep(0.1);
-                }
+            status = asynLiveDataRead();
+            if (!status) {
+                DEBUG(3, "Live image data read was successful.");
             } else {
                 epicsThreadSleep(0.1);
             }

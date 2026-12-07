@@ -111,6 +111,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     createParam(ADMBAnalyserProgressPctString,       asynParamInt32,         &ADMBAnalyserProgressPct_);
     createParam(ADMBAnalyserDetectorOffString,       asynParamInt32,         &ADMBAnalyserDetectorOff_);
     createParam(ADMBAnalyserDetOffOverrideString,    asynParamInt32,         &ADMBAnalyserDetOffOverride_);
+    createParam(ADMBAnalyserLoadRpDefaultString,     asynParamInt32,         &ADMBAnalyserLoadRpDefault_);
     createParam(ADMBAnalyserEnergyScaleString,       asynParamFloat64Array,  &ADMBAnalyserEScale_);
     createParam(ADMBAnalyserLensScaleString,         asynParamFloat64Array,  &ADMBAnalyserLScale_);
     createParam(ADMBAnalyserStepNumberString,        asynParamInt32,         &ADMBAnalyserStepNumber_);
@@ -151,6 +152,7 @@ ADMBAnalyser::ADMBAnalyser(const char *portName, const char *driverPort, const c
     status |= setIntegerParam(NDArrayCallbacks,                1);
     status |= setIntegerParam(ADMBAnalyserDetectorOff_,        0);
     status |= setIntegerParam(ADMBAnalyserDetOffOverride_,     0);
+    status |= setIntegerParam(ADMBAnalyserLoadRpDefault_,      0);
     status |= setIntegerParam(ADMBAnalyserStepNumber_,         0);
     status |= setIntegerParam(ADMBAnalyserScanNumber_,         0);
     status |= setDoubleParam(ADMBAnalyserScanTime_,            0.0);
@@ -365,14 +367,18 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     // setting the corresponding EAVariable and sending the new value to LabVIEW.
     DEBUG(1, "writeInt32 called for parameter: " << varIndex << " value: " << value);
     
-    if (varIndex == AcqMode || varIndex == LensMode || varIndex == PassEnergy) {
+    if (varIndex == AcqMode || varIndex == LensMode || varIndex == PassEnergy || varIndex == SlitNo) {
         // Convert integer index from mbbo to the corresponding string value using the list param,
         // then store the string in the EAVariable and send it to LabVIEW.
         int listParamIdx = (varIndex == AcqMode) ? AcqModeList :
-                           (varIndex == LensMode) ? LMList : PEList;
+                           (varIndex == LensMode) ? LMList :
+                           (varIndex == SlitNo)   ? SlitNoList : PEList;
         std::string listStr;
         getStringParam(listParamIdx, listStr);
         std::vector<std::string> listItems;
+        // SlitNo: prepend "0" (open/no-slit) to mirror the enum choices shown in the mbbo/mbbi
+        if (varIndex == SlitNo)
+            listItems.push_back("0");
         std::stringstream ssList(listStr);
         std::string listItem;
         while (std::getline(ssList, listItem, ',')) {
@@ -461,23 +467,18 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     }
 
     else if (varIndex == NumSteps){
-        // Requires recalculating the end KE based on the current start KE and step size
-        double start_ke = 0.0;
-        double step_size = 0.0;
-        getDoubleParam(StartKE, &start_ke);
-        getDoubleParam(StepSize, &step_size);
-
-        // We need to set the end KE to result in the correct number of steps
-        double end_ke = start_ke + (step_size * (double)value);
-        setEAParam(EndKE, end_ke);
+        // numSteps is a settable parameter in LabVIEW; send it directly and let
+        // LabVIEW recompute the interdependent swept parameters (startKe, endKe).
+        setEAParam(NumSteps, value);
+        setIntegerParam(NumSteps, value);
         std::vector<EAVariable*> v;
-        v.clear();
-        v.push_back(getEAParam(EndKE));
-        std::string jsonOut3(jg->put(v));
-
-        sprintf(cmd, jsonOut3.c_str() );
+        v.push_back(getEAParam(NumSteps));
+        std::string jsonOut(jg->put(v));
+        sprintf(cmd, jsonOut.c_str());
         status = asynWriteRead(cmd, EA_MAX_STRING);
-
+        if (!status) {
+            getAll();
+        }
     }
 
     else if (varIndex == ADBinX) {
@@ -553,6 +554,11 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     }
 
     else if (varIndex == ADReadStatus) {
+        // ADReadStatus (param ~94, "READ_STATUS") is written with value=1 by a
+        // periodic 1-second EPICS scan record to trigger the heartbeat getAll()
+        // poll.  The resulting "writeInt32 called for parameter: 94 value: 1" and
+        // "Calling getAll from readStatus" debug messages are therefore normal and
+        // expected — they do not indicate an error.
         DEBUG(4, "Querying ADReadStatus...");
         status = readStatus();
     }
@@ -566,7 +572,18 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     }
 
     else if (varIndex == ADMBAnalyserLiveDataEnabled_) {
-        setIntegerParam(varIndex, value);
+        if (value) {
+            status = startLiveData();   // sends STARTLD to LabVIEW and sets the flag
+            if (status) {
+                // Command failed — force the parameter back to 0 so the RBV shows Disabled
+                setIntegerParam(varIndex, 0);
+                callParamCallbacks();
+            }
+        } else {
+            DEBUG(0, "Live data disabled.");
+            setIntegerParam(varIndex, 0);
+            callParamCallbacks();
+        }
     }
 
     else if (varIndex == ADMBAnalyserConnect_) {
@@ -576,6 +593,10 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 
     else if (varIndex == ADMBAnalyserDetectorOff_) {
         status = detectorOff();
+    }
+
+    else if (varIndex == ADMBAnalyserLoadRpDefault_) {
+        status = loadRpDefault();
     }
     
     // For parameters which are mapped to EAVariables but don't require any special handling,
@@ -626,6 +647,11 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 
     // For parameters which are not mapped to EAVariables and don't require any special handling,
     // just set the new value in the driver.
+    // Note: ADBase / asynNDArrayDriver params below FIRST_MBS_DETECTOR_PARAM that have no
+    // special handler (e.g. NDPoolPollStats, param ~62, "POOL_POLL_STATS") land here.
+    // NDPoolPollStats is written with value=0 by a periodic 1-second EPICS scan record that
+    // polls NDArray pool statistics; it produces "writeInt32 called for parameter: 62 value: 0"
+    // and "Param, index 62 not in parameter map." debug messages.  Both are benign.
     else {
         if (varIndex < FIRST_MBS_DETECTOR_PARAM) {
             DEBUG(4, "Writing ADDriver Int32 variable.")
@@ -638,7 +664,7 @@ asynStatus ADMBAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         setIntegerParam(ADNumExposures, value);
     }
 
-    if ((varIndex != ADAcquire) && (varIndex != ADReadStatus) && (varIndex != ADMBAnalyserDetectorOff_)) {
+    if ((varIndex != ADAcquire) && (varIndex != ADReadStatus) && (varIndex != ADMBAnalyserDetectorOff_) && (varIndex != ADMBAnalyserLoadRpDefault_)) {
         detectorAutoOff();
     }
 
@@ -726,82 +752,21 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
     }
 
     if (varIndex == CentreKE){
-
-        std::vector<EAVariable*> v;
-
-        if (mode == "Swept"){
-            // This variable results in changes to start KE and end KE
-            // which does not seem very intuitive, so record the values
-            // of start and end and reapply them instead of sending CentreKE
-            double start_ke = 0.0;
-            double end_ke = 0.0;
-            double centre_ke = 0.0;
-            getDoubleParam(StartKE, &start_ke);
-            getDoubleParam(EndKE, &end_ke);
-            getDoubleParam(CentreKE, &centre_ke);
-
-            DEBUG(0, "Setting CentreKE to: "<<value);
-            DEBUG(0, "StartKE: "<<start_ke);
-            DEBUG(0, "EndKE: "<<end_ke);
-            DEBUG(0, "Original CentreKE: "<<centre_ke);
-
-            // Calculate the delta
-            double delta = value - centre_ke;
-            DEBUG(0, "Calculated delta: "<<delta);
-            // Now apply the delta to start and end
-            start_ke += delta;
-            end_ke += delta;
-            DEBUG(0, "New StartKE: "<<start_ke);
-            DEBUG(0, "New EndKE: "<<end_ke);
-
-            setEAParam(StartKE, start_ke);
-            v.clear();
-            v.push_back(getEAParam(StartKE));
-            std::string jsonOut2(jg->put(v));
-
-            sprintf(cmd, jsonOut2.c_str() );
-            status = asynWriteRead(cmd, EA_MAX_STRING);
-            epicsThreadSleep(0.1);
-
-            setEAParam(EndKE, end_ke);
-            v.clear();
-            v.push_back(getEAParam(EndKE));
-            std::string jsonOut3(jg->put(v));
-
-            sprintf(cmd, jsonOut3.c_str() );
-            status = asynWriteRead(cmd, EA_MAX_STRING);
-        }
-
-        // Update CentreKE itself and send to hardware
+        // LabVIEW correctly recomputes startKe/endKe when centreKe is set (in swept mode
+        // it shifts the window keeping the width constant; in other modes it updates
+        // start/end accordingly).  Simply send the new value and let getAll() sync
+        // all interdependent swept parameters back from LabVIEW.
         setEAParam(CentreKE, value);
         setDoubleParam(CentreKE, value);
-        v.clear();
+        std::vector<EAVariable*> v;
         v.push_back(getEAParam(CentreKE));
         std::string jsonOut(jg->put(v));
         sprintf(cmd, jsonOut.c_str());
         status = asynWriteRead(cmd, EA_MAX_STRING);
-
-        // Read all parameters from hardware to verify updated StartKE/EndKE
-        getAll();
-
-        // Log the updated values for debugging
-        double verified_start_ke = getEAParam(StartKE)->getDoubleValue();
-        double verified_end_ke = getEAParam(EndKE)->getDoubleValue();
-        double verified_centre_ke = getEAParam(CentreKE)->getDoubleValue();
-        DEBUG(0, "CentreKE update verified in '" << mode << "' mode");
-        DEBUG(0, "Hardware values: StartKE=" << verified_start_ke
-                << ", EndKE=" << verified_end_ke
-                << ", CentreKE=" << verified_centre_ke);
-        
-        // If the mode is not swept, we need to update the start and end KE to match the new centre KE 
-        if (mode != "Swept") {
-            setDoubleParam(StartKE, verified_start_ke);
-            setDoubleParam(EndKE, verified_end_ke);
-            DEBUG(0, "StartKE and EndKE updated in '" << mode << "' mode to match new CentreKE value.");
+        if (!status) {
+            getAll();
+            setEnergyScales();
         }
-
-        // Update the axes scales
-        setEnergyScales();
     }
 
     else if (varIndex == StartKE){
@@ -814,19 +779,11 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 
         if (no_of_steps > MAX_NO_OF_STEPS){
             step_size = (end_ke - start_ke) / MAX_NO_OF_STEPS;
-
-            // First adjust the number of steps
             this->setMBSValue(StepSize, step_size);
             epicsThreadSleep(0.1);
-
-            // Next re-apply the end KE
-            this->setMBSValue(EndKE, end_ke);
-            epicsThreadSleep(0.1);
         }
-        // Finally set the start KE
         status = this->setMBSValue(StartKE, start_ke);
-        // Re-read all parameters to sync linked swept params (endKe, width, centreKe)
-        // that LabVIEW may have recomputed after the startKe change.
+        // Sync all interdependent swept params from LabVIEW
         getAll();
     }
 
@@ -837,36 +794,25 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         getDoubleParam(StartKE, &start_ke);
         getDoubleParam(StepSize, &step_size);
         double no_of_steps = (end_ke - start_ke) / step_size;
+
         if (no_of_steps > MAX_NO_OF_STEPS){
             step_size = (end_ke - start_ke) / MAX_NO_OF_STEPS;
-
-            // First adjust the number of steps
             this->setMBSValue(StepSize, step_size);
             epicsThreadSleep(0.1);
-
-            // Next re-apply the start KE
-            this->setMBSValue(StartKE, start_ke);
-            epicsThreadSleep(0.1);
         }
-        // Finally set the end KE
         status = this->setMBSValue(EndKE, end_ke);
-        // Re-read all parameters to sync linked swept params (startKe, width, centreKe)
-        // that LabVIEW may have recomputed after the endKe change.
+        // Sync all interdependent swept params from LabVIEW
         getAll();
     }
 
     else if (varIndex == StepSize){
-        // This variable results in changes to start and end KE
-        // which does not seem very intuitive, so record the values
-        // of start and end and reapply them after setting this
         double start_ke = 0.0;
         double end_ke = 0.0;
         getDoubleParam(StartKE, &start_ke);
         getDoubleParam(EndKE, &end_ke);
 
         double step_size = value;
-        // We need to ensure there will be no more than 2000 steps
-        // Check if we need to alter the requested step size
+        // Clamp step size to ensure no more than MAX_NO_OF_STEPS steps
         double no_of_steps = (end_ke - start_ke) / step_size;
         if (no_of_steps > MAX_NO_OF_STEPS){
             step_size = (end_ke - start_ke) / MAX_NO_OF_STEPS;
@@ -877,34 +823,12 @@ asynStatus ADMBAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
         std::vector<EAVariable*> v;
         v.push_back(getEAParam(varIndex));
         std::string jsonOut(jg->put(v));
-
-        sprintf(cmd, jsonOut.c_str() );
+        sprintf(cmd, jsonOut.c_str());
         status = asynWriteRead(cmd, EA_MAX_STRING);
-        epicsThreadSleep(0.1);
-
-        setEAParam(StartKE, start_ke);
-        v.clear();
-        v.push_back(getEAParam(StartKE));
-        std::string jsonOut2(jg->put(v));
-
-        sprintf(cmd, jsonOut2.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
-        epicsThreadSleep(0.1);
-
-        setEAParam(EndKE, end_ke);
-        v.clear();
-        v.push_back(getEAParam(EndKE));
-        std::string jsonOut3(jg->put(v));
-
-        sprintf(cmd, jsonOut3.c_str() );
-        status = asynWriteRead(cmd, EA_MAX_STRING);
-
-        // Re-read all parameters from LabVIEW to sync StepSize_RBV (and any other
-        // interdependent swept params) to the values LabVIEW has after the full sequence.
-        // Without this, the subsequent startKe/endKe writes may cause LabVIEW to
-        // recompute stepSize = (endKe-startKe)/numSteps using stale numSteps, reverting
-        // StepSize_RBV to the old value.
-        getAll();
+        if (!status) {
+            // Let LabVIEW recompute all interdependent swept params, then sync back
+            getAll();
+        }
     }
 
     // For parameters which are mapped to EAVariables but don't require any special handling,
@@ -1030,9 +954,13 @@ asynStatus ADMBAnalyser::readEnum(asynUser *pasynUser, char *strings[], int valu
     if      (varIndex == AcqMode)    listParamIndex = AcqModeList;
     else if (varIndex == LensMode)   listParamIndex = LMList;
     else if (varIndex == PassEnergy) listParamIndex = PEList;
+    else if (varIndex == SlitNo)     listParamIndex = SlitNoList;
 
     std::vector<std::string> allowed_values;
     if (listParamIndex != -1) {
+        // SlitNo: prepend "0" (open/no-slit) to mirror doCallbacksEnum and syncEnumIndex behaviour
+        if (varIndex == SlitNo)
+            allowed_values.push_back("0");
         std::string listStr;
         getStringParam(listParamIndex, listStr);
         std::stringstream ss(listStr);
