@@ -340,19 +340,30 @@ void ADMBSAnalyser::createEAParam(int &index, std::unique_ptr<EAVariable> v)
     DEBUG(2, "Create EAParam: " << v->name << ", EAValuetype=" << v->getType());
     std::string name = v->name;
     std::transform(name.begin(), name.end(), name.begin(), ::toupper);
+    // Seed the asyn parameter with the EAVariable's own default value immediately, rather
+    // than leaving it at asyn's generic 0/0.0/"" until the first getAll() response arrives.
+    // Without this, a parameter whose real LabVIEW default coincides with that generic
+    // default (e.g. adcOffset=0, YScaleMult/Max/Min=0.0) never triggers updateParameters()'s
+    // change-detection on import, so its _RBV record never processes and stays UDF/invalid
+    // (white) indefinitely instead of just showing a stale-but-valid default.
     switch (v->getType())
     {
     case EAVariable::EATypeDouble:
         createParam(name.c_str(), asynParamFloat64, &index);
+        setDoubleParam(index, v->getDoubleValue());
         break;
     case EAVariable::EATypeInteger:
         createParam(name.c_str(), asynParamInt32, &index);
+        defaultIntLimits_[index] = std::make_pair(v->getIntMin(), v->getIntMax());
+        setIntegerParam(index, v->getIntValue());
         break;
     case EAVariable::EATypeString:
         createParam(name.c_str(), asynParamOctet, &index);
+        setStringParam(index, v->getStringValue());
         break;
     case EAVariable::EATypeEnum:
         createParam(name.c_str(), asynParamInt32, &index);
+        setIntegerParam(index, v->getIntValue());
         break;
     default:
         DEBUG(0, "ERROR: param type not recognised.");

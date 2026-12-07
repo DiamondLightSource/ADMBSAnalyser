@@ -129,27 +129,6 @@ record(bo,"$(P)$(R)ReadStatus") {
     field(SCAN,"1 second")
 }
 
-# Pause an acquisition
-record(bo, "$(P)$(R)PAUSE") 
-{
-  field(DESC, "Pause an acquisition")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_PAUSE_ACQ")
-  field(VAL,  "0")
-  field(ZNAM, "RUN")
-  field(ONAM, "PAUSE")
-}
-
-record(bi, "$(P)$(R)PAUSE_RBV") 
-{
-  field(DESC, "Current paused status")
-  field(DTYP, "asynInt32")
-  field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_PAUSE_ACQ")
-  field(SCAN, "I/O Intr")
-  field(ZNAM, "RUN")
-  field(ONAM, "PAUSED")
-}
-
 # Enable or disable the live data thread
 record(bo, "$(P)$(R)LiveDataEnable") 
 {
@@ -224,7 +203,7 @@ record(ai, "$(P)$(R)ControlTimeout_RBV")
 
 record(longout, "$(P)$(R)StandbyTimeout")
 {
-  field(DESC, "Max wait for LabVIEW STANDBY before a SET")
+  field(DESC, "Max wait for LabVIEW STANDBY")
   field(DTYP, "asynInt32")
   field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_STANDBY_TIMEOUT_MS")
   field(EGU,  "ms")
@@ -233,7 +212,7 @@ record(longout, "$(P)$(R)StandbyTimeout")
 
 record(longin, "$(P)$(R)StandbyTimeout_RBV")
 {
-  field(DESC, "Max wait for LabVIEW STANDBY before a SET")
+  field(DESC, "Max wait for LabVIEW STANDBY")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_STANDBY_TIMEOUT_MS")
   field(SCAN, "I/O Intr")
@@ -261,7 +240,7 @@ record(longin, "$(P)$(R)ReconnectCount_RBV")
 
 record(longin, "$(P)$(R)StuckCount_RBV")
 {
-  field(DESC, "Count of stuck-sentinel watchdog triggers")
+  field(DESC, "Stuck-sentinel watchdog count")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_STUCK_COUNT")
   field(SCAN, "I/O Intr")
@@ -429,13 +408,6 @@ record(longin, "$(P)$(R)ActScans_RBV")
   field(SCAN, "I/O Intr")
 }
 
-record(longout, "$(P)$(R)ActScans") 
-{
-  field(DESC, "ActScans")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ActScans")
-}
-
 record(longin, "$(P)$(R)NumScans_RBV") 
 {
   field(DESC, "NumScans")
@@ -457,13 +429,6 @@ record(longin, "$(P)$(R)TotSteps_RBV")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_TOT_PROG")
   field(SCAN, "I/O Intr")
-}
-
-record(longout, "$(P)$(R)TotSteps") 
-{
-  field(DESC, "TotSteps")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)ADMBSAnalyser_TOT_PROG")
 }
 
 record(ai, "$(P)$(R)DeflX_RBV") 
@@ -526,15 +491,7 @@ record(ai, "$(P)$(R)FirstEnergy_RBV")
   field(DTYP, "asynFloat64")
   field(INP,  "@asyn($(PORT) 0)FirstEnergy")
   field(SCAN, "I/O Intr")
-}
-
-record(ao, "$(P)$(R)FirstEnergy") 
-{
-  field(DESC, "FirstEnergy")
-  field(DTYP, "asynFloat64")
-  field(OUT,  "@asyn($(PORT) 0)FirstEnergy")
   field(PREC, "3")
-  field(VAL,  "0.0")
 }
 
 record(ai, "$(P)$(R)StartKE_RBV") 
@@ -651,12 +608,6 @@ record(longin, "$(P)$(R)Discr_RBV")
   field(INP,  "@asyn($(PORT) 0)Discr")
   field(SCAN, "I/O Intr")
 }
-record(longout, "$(P)$(R)Discr") 
-{
-  field(DESC, "Discr")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)Discr")
-}
 
 record(longin, "$(P)$(R)AdcMask_RBV") 
 {
@@ -664,12 +615,6 @@ record(longin, "$(P)$(R)AdcMask_RBV")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)AdcMask")
   field(SCAN, "I/O Intr")
-}
-record(longout, "$(P)$(R)AdcMask") 
-{
-  field(DESC, "AdcMask")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)AdcMask")
 }
 
 record(longin, "$(P)$(R)AdcOffset_RBV") 
@@ -679,12 +624,6 @@ record(longin, "$(P)$(R)AdcOffset_RBV")
   field(INP,  "@asyn($(PORT) 0)AdcOffset")
   field(SCAN, "I/O Intr")
 }
-record(longout, "$(P)$(R)AdcOffset") 
-{
-  field(DESC, "AdcOffset")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)AdcOffset")
-}
 
 record(longin, "$(P)$(R)PCntType_RBV") 
 {
@@ -692,12 +631,6 @@ record(longin, "$(P)$(R)PCntType_RBV")
   field(DTYP, "asynInt32")
   field(INP,  "@asyn($(PORT) 0)PCntType")
   field(SCAN, "I/O Intr")
-}
-record(longout, "$(P)$(R)PCntType") 
-{
-  field(DESC, "PCntType")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)PCntType")
 }
 
 record(longin, "$(P)$(R)PcMask_RBV") 
@@ -707,12 +640,7 @@ record(longin, "$(P)$(R)PcMask_RBV")
   field(INP,  "@asyn($(PORT) 0)PcMask")
   field(SCAN, "I/O Intr")
 }
-record(longout, "$(P)$(R)PcMask") 
-{
-  field(DESC, "PcMask")
-  field(DTYP, "asynInt32")
-  field(OUT,  "@asyn($(PORT) 0)PcMask")
-}
+
 record(longin, "$(P)$(R)SoftBinX_RBV") 
 {
   field(DESC, "SoftBinX")
@@ -898,12 +826,6 @@ record(stringin, "$(P)$(R)OverRange_RBV")
   field(SCAN, "I/O Intr")
 }
 
-record(stringin, "$(P)$(R)SlitNumber_RBV")
-{
-  field(DESC, "Slit Number")
-  field(DISA, "1")
-}
-
 # Analyser state when not acquiring (LabVIEW JSON response only, idle only)
 record(stringin, "$(P)$(R)State_RBV")
 {
@@ -986,6 +908,7 @@ record(ai, "$(P)$(R)ScanTime_RBV")
   field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_ScanTime")
   field(SCAN, "I/O Intr")
   field(PREC, "1")
+  field(EGU,  "s")
 }
 
 record(ai, "$(P)$(R)LastScanTime_RBV")
@@ -995,6 +918,7 @@ record(ai, "$(P)$(R)LastScanTime_RBV")
   field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_LastScanTime")
   field(SCAN, "I/O Intr")
   field(PREC, "1")
+  field(EGU,  "s")
 }
 
 record(ai, "$(P)$(R)TotalTime_RBV")
@@ -1004,6 +928,7 @@ record(ai, "$(P)$(R)TotalTime_RBV")
   field(INP,  "@asyn($(PORT) 0)ADMBSAnalyser_TotalTime")
   field(SCAN, "I/O Intr")
   field(PREC, "1")
+  field(EGU,  "s")
 }
 
 # Abort after the current scan

@@ -34,19 +34,30 @@ bool advanceAcquisitionCounters(AcquisitionCounterState &state,
     }
 
     // Advance scan and step counters while more scans remain.
-    if (state.currentScanNumber < numScans) {
-        if (isSwept) {
-            if (state.imageAcqCounter % numSteps == 0) {
-                // Enough frames received to complete this scan: mark step as -1
-                // and begin the next scan.
-                state.currentScanStepNumber = -1;
+    //
+    // The step number must be computed every frame regardless of whether
+    // currentScanNumber is still below numScans: currentScanNumber already
+    // reaches numScans at the START of the final scan (incremented at the
+    // previous scan's boundary), so gating the step update on the same
+    // condition as the scan-number increment left currentScanStepNumber
+    // frozen at -1 for the entire last scan in Swept mode (CurrentStepNumber_RBV
+    // never counted up past the first scan). Only the currentScanNumber++
+    // itself needs that guard, to avoid exceeding numScans.
+    if (isSwept) {
+        if (state.imageAcqCounter % numSteps == 0) {
+            // Enough frames received to complete this scan: mark step as -1
+            // and begin the next scan.
+            state.currentScanStepNumber = -1;
+            if (state.currentScanNumber < numScans) {
                 state.currentScanNumber++;
-            } else {
-                state.currentScanStepNumber = (currentIndex % numSteps) + 1;
             }
         } else {
-            // Fixed / Dither: one step per scan.
-            state.currentScanStepNumber = 1;
+            state.currentScanStepNumber = (currentIndex % numSteps) + 1;
+        }
+    } else {
+        // Fixed / Dither: one step per scan.
+        state.currentScanStepNumber = 1;
+        if (state.currentScanNumber < numScans) {
             state.currentScanNumber++;
         }
     }

@@ -86,7 +86,7 @@ for the complete list and the architecture guide for mode-specific behaviour.
 | `CONNECTED_RBV`, `CONNECT` | Control connection status; write `CONNECT` to attempt reconnection |
 | `AcqMode`, `NumScans`, `NumSteps`, `DithSteps` | Mode and scan configuration |
 | `AcquireTime`, `Frames` | Exposure in seconds and LabVIEW `frames` in milliseconds |
-| `Acquire`, `PAUSE`, `AbortAfterScan` | Start/abort, suspend driver polling, or request stop after a scan |
+| `Acquire`, `AbortAfterScan` | Start/abort, or request stop after a scan |
 | `LiveDataEnable`, `LastBuffer`, `DetectorOff` | Request live streaming, fetch retained image, or turn detector off |
 | `ImageIndex_RBV`, `CompletedScans_RBV`, `ProgressCounter_RBV`, `ProgressPct_RBV` | Frame, scan and progress diagnostics |
 | `ControlTimeout`, `StandbyTimeout`, `AcqStartDelay` | Control I/O timeout (s), standby wait (ms), post-START delay (s) |
@@ -94,8 +94,7 @@ for the complete list and the architecture guide for mode-specific behaviour.
 | `EScale_RBV`, `LensScale_RBV` | Derived energy and lens-axis waveforms |
 
 `AbortAfterScan` is a nonzero request to stop after the current scan, not a
-target scan number; it is reset at acquisition start. `PAUSE` pauses the
-driver's polling, not the LabVIEW measurement itself. Verify the instrument's
+target scan number; it is reset at acquisition start. Verify the instrument's
 state and the resulting images after an abort, reconnect or IOC restart.
 
 ## Licensing and publication

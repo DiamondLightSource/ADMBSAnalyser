@@ -17,6 +17,7 @@
 ## Image
 # % gui, $(PORT), groupHeading, Image
 # % gui, $(PORT), enum, Data Type , $(P)$(R)DataType
+# % gui, $(PORT), readback, Data Type , $(P)$(R)DataType_RBV
 # % gui, $(PORT), readback, Max Size X , $(P)$(R)MaxSizeX_RBV
 # % gui, $(PORT), readback, Max Size Y , $(P)$(R)MaxSizeY_RBV
 # % gui, $(PORT), demand, Bin X , $(P)$(R)BinX
@@ -44,6 +45,7 @@
 # % gui, $(PORT), demand, Num Images , $(P)$(R)NumImages
 # % gui, $(PORT), readback, Num Images , $(P)$(R)NumImages_RBV
 # % gui, $(PORT), enum, Image Mode , $(P)$(R)ImageMode
+# % gui, $(PORT), readback, Image Mode , $(P)$(R)ImageMode_RBV
 # % gui, $(PORT), enum, Acquire , $(P)$(R)Acquire
 # % gui, $(PORT), readback, Acquire , $(P)$(R)Acquire
 # % gui, $(PORT), command, Abort After Scan , $(P)$(R)AbortAfterScan , Abort
@@ -55,9 +57,7 @@
 # % gui, $(PORT), readback, Array Rate , $(P)$(R)ArrayRate_RBV
 # % gui, $(PORT), readback, Num Exposures Counter , $(P)$(R)NumExposuresCounter_RBV
 # % gui, $(PORT), readback, Num Images Counter , $(P)$(R)NumImagesCounter_RBV
-# % gui, $(PORT), readback, Last Frame Latency (ms) , $(P)$(R)LastFrameLatency_RBV
-# % gui, $(PORT), readback, Reconnect Count , $(P)$(R)ReconnectCount_RBV
-# % gui, $(PORT), readback, Stuck Watchdog Count , $(P)$(R)StuckCount_RBV
+# % gui, $(PORT), readback, Over Range , $(P)$(R)OverRange_RBV
 # % gui, $(PORT), groupExit, StatusExit
 ## Detector
 # % gui, $(PORT), groupHeading, Detector
@@ -89,7 +89,9 @@
 # % gui, $(PORT), readback, End KE , $(P)$(R)EndKE_RBV
 # % gui, $(PORT), demand, Centre KE , $(P)$(R)CentreKE
 # % gui, $(PORT), readback, Centre KE , $(P)$(R)CentreKE_RBV
+# % gui, $(PORT), demand, Width , $(P)$(R)Width
 # % gui, $(PORT), readback, Width , $(P)$(R)Width_RBV
+# % gui, $(PORT), readback, First Energy , $(P)$(R)FirstEnergy_RBV
 # % gui, $(PORT), groupExit, Energy (eV) Exit
 ## Modes 
 # % gui, $(PORT), groupHeading, Modes 
@@ -121,6 +123,10 @@
 ## Progress 
 # % gui, $(PORT), groupHeading, Progress 
 # % gui, $(PORT), readback, Completed Scans , $(P)$(R)CompletedScans_RBV
+# % gui, $(PORT), readback, Current Scan Nb , $(P)$(R)CurrentScanNumber_RBV
+# % gui, $(PORT), readback, Current Scan Step , $(P)$(R)CurrentStepNumber_RBV
+# % gui, $(PORT), readback, Progress Pct , $(P)$(R)ProgressPct_RBV
+# % gui, $(PORT), readback, Pre Progress , $(P)$(R)PreProgress_RBV
 # % gui, $(PORT), readback, Scan Time , $(P)$(R)ScanTime_RBV
 # % gui, $(PORT), readback, Total Time , $(P)$(R)TotalTime_RBV
 # % gui, $(PORT), readback, Last Scan Time , $(P)$(R)LastScanTime_RBV
@@ -137,4 +143,30 @@
 # % gui, $(PORT), readback, X Scale Min , $(P)$(R)XScaleMin_RBV
 # % gui, $(PORT), readback, X Scale Max , $(P)$(R)XScaleMax_RBV
 # % gui, $(PORT), readback, X Scale Name , $(P)$(R)XScaleName_RBV
+# % gui, $(PORT), readback, Y Scale Mult , $(P)$(R)YScaleMult_RBV
+# % gui, $(PORT), readback, Y Scale Min , $(P)$(R)YScaleMin_RBV
+# % gui, $(PORT), readback, Y Scale Max , $(P)$(R)YScaleMax_RBV
+# % gui, $(PORT), readback, Y Scale Name , $(P)$(R)YScaleName_RBV
+# % gui, $(PORT), demand, Standby Timeout , $(P)$(R)StandbyTimeout
+# % gui, $(PORT), readback, Standby Timeout , $(P)$(R)StandbyTimeout_RBV
+# % gui, $(PORT), demand, Control Timeout , $(P)$(R)ControlTimeout
+# % gui, $(PORT), readback, Control Timeout , $(P)$(R)ControlTimeout_RBV
+# % gui, $(PORT), demand, Acq Start Delay , $(P)$(R)AcqStartDelay
+# % gui, $(PORT), readback, Acq Start Delay , $(P)$(R)AcqStartDelay_RBV
+# % gui, $(PORT), readback, Discr , $(P)$(R)Discr_RBV
+# % gui, $(PORT), readback, ADC Mask , $(P)$(R)AdcMask_RBV
+# % gui, $(PORT), readback, ADC Offset , $(P)$(R)AdcOffset_RBV
+# % gui, $(PORT), readback, PCnt Type , $(P)$(R)PCntType_RBV
+# % gui, $(PORT), readback, Pc Mask , $(P)$(R)PcMask_RBV
+# % gui, $(PORT), readback, Start X , $(P)$(R)StartX_RBV
+# % gui, $(PORT), readback, End X , $(P)$(R)EndX_RBV
+# % gui, $(PORT), readback, Start Y , $(P)$(R)StartY_RBV
+# % gui, $(PORT), readback, End Y , $(P)$(R)EndY_RBV
+# % gui, $(PORT), demand, Frames , $(P)$(R)Frames
+# % gui, $(PORT), readback, Frames , $(P)$(R)Frames_RBV
+# % gui, $(PORT), readback, Act Scans , $(P)$(R)ActScans_RBV
+# % gui, $(PORT), readback, State (Idle) , $(P)$(R)State_RBV
+# % gui, $(PORT), readback, Last Frame Latency (ms) , $(P)$(R)LastFrameLatency_RBV
+# % gui, $(PORT), readback, Reconnect Count , $(P)$(R)ReconnectCount_RBV
+# % gui, $(PORT), readback, Stuck Watchdog Count , $(P)$(R)StuckCount_RBV
 # % gui, $(PORT), groupExit, Additional Parameters Exit

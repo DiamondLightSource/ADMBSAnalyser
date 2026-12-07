@@ -200,22 +200,22 @@ static void test_swept_two_scans_three_steps()
     CHECK(s.currentScanStepNumber == -1);  // swept scan-boundary marker
 
     // index 3 – step 1 of scan 2 (not a scan boundary)
-    // Note: currentScanNumber (2) is already == numScans (2), so the step counter
-    // update block is not entered; currentScanStepNumber stays at -1.
+    // currentScanNumber (2) is already == numScans (2), so it is not incremented
+    // further, but currentScanStepNumber still advances for the final scan.
     bool sc3 = advanceAcquisitionCounters(s, numScans, numSteps, 3, "Swept");
     CHECK(!sc3);
     CHECK(s.imageAcqCounter       == 4);
     CHECK(s.currentScanNumber     == 2);
     CHECK(s.previousScanNumber    == 1);
-    CHECK(s.currentScanStepNumber == -1);  // not updated once at final scan
+    CHECK(s.currentScanStepNumber == 1);   // updated during the final scan too
 
-    // index 4 – step 2 of scan 2 (same reason: step counter not updated)
+    // index 4 – step 2 of scan 2
     bool sc4 = advanceAcquisitionCounters(s, numScans, numSteps, 4, "Swept");
     CHECK(!sc4);
     CHECK(s.imageAcqCounter       == 5);
     CHECK(s.currentScanNumber     == 2);
     CHECK(s.previousScanNumber    == 1);
-    CHECK(s.currentScanStepNumber == -1);
+    CHECK(s.currentScanStepNumber == 2);
 
     // index 5 – last step of scan 2 → scan boundary, already at numScans
     bool sc5 = advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");
@@ -404,11 +404,13 @@ static void test_swept_three_scans()
     CHECK(s.previousScanNumber    == 2);
     CHECK(s.currentScanStepNumber == -1);
 
-    // Scan 3 step 1: index 4 → not a boundary; already at numScans so no update
+    // Scan 3 step 1: index 4 → not a boundary; currentScanNumber already at
+    // numScans so it doesn't advance further, but the step counter still does
     bool sc4 = advanceAcquisitionCounters(s, numScans, numSteps, 4, "Swept");
     CHECK(!sc4);
     CHECK(s.currentScanNumber     == 3);
     CHECK(s.previousScanNumber    == 2);   // not yet updated
+    CHECK(s.currentScanStepNumber == 1);   // updated during the final scan too
 
     // Scan 3 last step: index 5 → boundary, already at numScans
     bool sc5 = advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");

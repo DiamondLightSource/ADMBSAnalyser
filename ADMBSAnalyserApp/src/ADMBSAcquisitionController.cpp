@@ -856,7 +856,7 @@ void ADMBSAnalyser::ADMBSAnalyserTask()
     epicsTimeStamp timeStamp;
     epicsTimeGetCurrent(&timeStamp);
     int status = asynSuccess;
-    int acquire, pauseAcquire, currentIndex, nextIndex, receivedIndex, acquisitionState, receivedActScan;
+    int acquire, currentIndex, nextIndex, receivedIndex, acquisitionState, receivedActScan;
     int lastIndex = SWEPT_INIT_SENTINEL;
     int arrayCounter = 0;
     int imageAcqCounter = 0;
@@ -894,14 +894,11 @@ void ADMBSAnalyser::ADMBSAnalyserTask()
 
     while (!shutdownRequested_) {
         getIntegerParam(ADAcquire, &acquire);
-        getIntegerParam(ADMBSAnalyserPauseAcq_, &pauseAcquire);
 
         // -------------------------------------------------------------------
         // Idle branch: reset all state and block until a start command arrives.
         // -------------------------------------------------------------------
         if (!acquire) {
-            // Reset the paused state in case the previous acquisition had been paused
-            status |= setIntegerParam(ADMBSAnalyserPauseAcq_, 0);
             jg->reset_image_index();
             setEAParam("actScans", 0);
             receivedActScan = 0;
@@ -1022,7 +1019,7 @@ void ADMBSAnalyser::ADMBSAnalyserTask()
         // Acquiring branch: poll LabVIEW for new frames and update counters.
         // -------------------------------------------------------------------
         else {
-            if (!pauseAcquire && ADMBSAnalyserParamsInstantiated_) {
+            if (ADMBSAnalyserParamsInstantiated_) {
                 // Refresh numScans from the EAVariable in case it was changed mid-acquisition.
                 // totSteps must be kept consistent so that all terminal conditions
                 // (handleUnchangedIndexConditions, processNewIndex) and the scan counter
@@ -1082,6 +1079,13 @@ void ADMBSAnalyser::ADMBSAnalyserTask()
                             // skip/staleness validation) so users can monitor swept-mode
                             // pre-frame progress and detect LabVIEW getting stuck.
                             setIntegerParam(ADMBSAnalyserImageIndex_, receivedIndex);
+
+                            // Same wire value as CompletedScans_RBV (see FrameProtocol.cpp),
+                            // just sourced from GET_ACQ_STATS instead of GET_IMAGE; this call
+                            // adds no extra round trip since receivedActScan is already read
+                            // by readAcquisitionStats() above. Raw, unvalidated, like ImageIndex_RBV.
+                            setEAParam("actScans", receivedActScan);
+                            setIntegerParam(ActScans, receivedActScan);
 
                             if (receivedIndex != lastIndex) {
                                 // A new frame index is available — validate and process it.

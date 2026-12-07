@@ -116,7 +116,7 @@ sequenceDiagram
     Task->>Ctrl: ACTION START
     Ctrl-->>Task: acknowledgement
     Note over Task: optional AcqStartDelay; drain data again
-    loop while acquiring and not paused
+    loop while acquiring
         Task->>Ctrl: ACTION GET_ACQ_STATS
         Ctrl-->>Task: acknowledgement
         Data-->>Task: 44-byte correlated stats header
@@ -216,13 +216,11 @@ completion clears Acquire in `handleMultiImageSequence()` and returns to idle;
 it does not itself send STOP. The worker's explicit end sequence sends STOP
 when it observes Acquire cleared after polling.
 
-`PAUSE` prevents both GET_ACQ_STATS and GET_IMAGE polling while set; it does
-not command LabVIEW to pause. Clearing it resumes polling and may miss
-intermediate frames. A nonzero `AbortAfterScan` requests a stop at the current
+A nonzero `AbortAfterScan` requests a stop at the current
 scan boundary (in Swept, the target is captured from completed scans); set it
-**after** starting because start resets it. `Acquire=0` requests detector off,
-clears pause and waits up to five seconds for the worker's stop event. Neither
-path should be assumed to provide lossless acquisition.
+**after** starting because start resets it. `Acquire=0` requests detector off
+and waits up to five seconds for the worker's stop event; this should not be
+assumed to provide lossless acquisition.
 
 ## Image and axis handling
 

@@ -141,7 +141,6 @@ ADMBSAnalyser::ADMBSAnalyser(const char *portName, const char *driverPort, const
     createParam(ADMBSAnalyserDataConnectedString,     asynParamInt32,         &ADMBSAnalyserDataConnected_);
     createParam(ADMBSAnalyserLiveDataConnectedString, asynParamInt32,         &ADMBSAnalyserLiveDataConnected_);
     createParam(ADMBSAnalyserLiveDataEnabledString,   asynParamInt32,         &ADMBSAnalyserLiveDataEnabled_);
-    createParam(ADMBSAnalyserPauseAcqString,          asynParamInt32,         &ADMBSAnalyserPauseAcq_);
     createParam(ADMBSAnalyserTotalProgressString,     asynParamInt32,         &ADMBSAnalyserTotalProgress_);
     createParam(ADMBSAnalyserPreProgressString,       asynParamInt32,         &ADMBSAnalyserPreProgress_);
     createParam(ADMBSAnalyserProgressCounterString,   asynParamInt32,         &ADMBSAnalyserProgressCounter_);
@@ -188,7 +187,7 @@ ADMBSAnalyser::ADMBSAnalyser(const char *portName, const char *driverPort, const
     static const int zeroIntParams[] = {
         ADMBSAnalyserConnected_,         ADMBSAnalyserDataConnected_,
         ADMBSAnalyserLiveDataConnected_, ADMBSAnalyserLiveDataEnabled_,
-        ADMBSAnalyserPauseAcq_,          ADMBSAnalyserTotalProgress_,
+        ADMBSAnalyserTotalProgress_,
         ADMBSAnalyserPreProgress_,       ADMBSAnalyserProgressCounter_,
         ADMBSAnalyserProgressPct_,       ADMBSAnalyserImageIndex_,
         ADMBSAnalyserDetectorOff_,       ADMBSAnalyserState_,
@@ -349,6 +348,15 @@ bool ADMBSAnalyser::checkIntRange(int varIndex, int value, std::string &errorMes
     EAVariable *p = getEAParam(varIndex);
     int lo = p->getIntMin();
     int hi = p->getIntMax();
+    // A degenerate range means LabVIEW supplied no limits for this parameter; use the
+    // driver-side bounds instead of rejecting every value.
+    if (hi <= lo) {
+        auto it = defaultIntLimits_.find(varIndex);
+        if (it != defaultIntLimits_.end()) {
+            lo = it->second.first;
+            hi = it->second.second;
+        }
+    }
     if (value < lo || value > hi) {
         std::ostringstream oss;
         oss << "ERROR: " << p->name << " value " << value << " is outside the valid range ["
@@ -411,14 +419,13 @@ asynStatus ADMBSAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     // ADDriver base-class params (index < FIRST_MBS_DETECTOR_PARAM) are always allowed
     // through so they can be handled by ADDriver::writeInt32 without triggering
     // a spurious "read-only" error (e.g. POOL_POLL_STATS, NDArrayCallbacks).
-    // Control params (ADAcquire, ADReadStatus, AbortAfterScan, PauseAcq, DetectorOff,
+    // Control params (ADAcquire, ADReadStatus, AbortAfterScan, DetectorOff,
     // LiveDataEnabled) are always writable regardless of acquisition state.
     getIntegerParam(ADAcquire, &isAquiring);
     if (isAquiring
         && (varIndex != ADAcquire)
         && (varIndex != ADReadStatus)
         && (varIndex != ADMBSAnalyserAbortAfterScan_)
-        && (varIndex != ADMBSAnalyserPauseAcq_)
         && (varIndex != ADMBSAnalyserDetectorOff_)
         && (varIndex != ADMBSAnalyserLiveDataEnabled_)
         && (varIndex >= FIRST_MBS_DETECTOR_PARAM)) {
@@ -541,8 +548,6 @@ asynStatus ADMBSAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
             // Send an immediate detector off
             DEBUG(1, "Aborting - detectorOff called");
             status = detectorOff();
-            // Reset the paused state
-            setIntegerParam(ADMBSAnalyserPauseAcq_, 0);
             DEBUG(1, "Aborting - set acquire off");
             setIntegerParam(ADAcquire, 0);
             setIntegerParam(ADStatus, ADStatusAborted);
@@ -669,10 +674,6 @@ asynStatus ADMBSAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
         // expected — they do not indicate an error.
         DEBUG(4, "Querying ADReadStatus...");
         status = readStatus();
-    }
-
-    else if (varIndex == ADMBSAnalyserPauseAcq_) {
-        setIntegerParam(varIndex, value);
     }
 
     else if (varIndex == ADMBSAnalyserAbortAfterScan_) {

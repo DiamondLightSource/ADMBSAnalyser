@@ -94,7 +94,7 @@ metadata and the driver's mode and acquisition restrictions still apply.
 | LabVIEW name | Driver type | EPICS record(s) / use |
 |---|---|---|
 | `acqMode` / `AcqModeList` | String / string list | `AcqMode`: enum index backed by the returned list |
-| `lensMode` / `LMList`, `passEnergy` / `PEList`, `SlitNo` / `SlitNoList` | String / string list | `LensMode`, `PassEnergy`, `SlitNo`: enum indices; `SlitNumber_RBV` is disabled in the template |
+| `lensMode` / `LMList`, `passEnergy` / `PEList`, `SlitNo` / `SlitNoList` | String / string list | `LensMode`, `PassEnergy`, `SlitNo`: enum indices |
 | `frames` | Integer | `Frames`; `AcquireTime` is its seconds alias, converted to integer milliseconds |
 | `numScans` | Integer | `NumScans`; `NumExposures` aliases the scan count |
 | `numSteps`, `dithSteps` | Integer | `NumSteps`, `DithSteps` |

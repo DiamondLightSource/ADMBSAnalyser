@@ -926,7 +926,7 @@ std::string JsonGenerator::bad(int err, int index) {
     return s.GetString();
 }
 
-std::string JsonGenerator::bad(actionType action, int index) {
+std::string JsonGenerator::bad(actionType /*action*/, int index) {
     return bad(100, index);
 }
 

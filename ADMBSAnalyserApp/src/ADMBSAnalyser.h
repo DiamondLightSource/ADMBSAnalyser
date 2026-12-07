@@ -49,7 +49,6 @@
 #define ADMBSAnalyserDataConnectedString     "ADMBSAnalyserData_CONNECTED"
 #define ADMBSAnalyserLiveDataConnectedString "ADMBSAnalyserLiveData_CONNECTED"
 #define ADMBSAnalyserLiveDataEnabledString    "ADMBSAnalyser_LIVEDATA_ENABLE"
-#define ADMBSAnalyserPauseAcqString          "ADMBSAnalyser_PAUSE_ACQ"
 #define ADMBSAnalyserTotalProgressString     "ADMBSAnalyser_TOT_PROG"
 #define ADMBSAnalyserPreProgressString       "ADMBSAnalyser_PRE_PROG"
 #define ADMBSAnalyserProgressCounterString   "ADMBSAnalyser_PROG_CNTR"
@@ -371,6 +370,10 @@ private:
 
     std::map<int, std::unique_ptr<EAVariable>>  paramMap;
     std::map<std::string, int>      paramNameMap;
+    // Driver-side [min, max] for each EAInt as created in createEAParams(). updateParameters()
+    // replaces the EAInt with one built from LabVIEW's GET reply, which carries no usable
+    // limits on real hardware ([0, 0]); checkIntRange() falls back to these in that case.
+    std::map<int, std::pair<int, int>> defaultIntLimits_;
     int                             getParamIndex(std::string paramName);
     void                            printParams();
     void                            createEAParams();
@@ -446,7 +449,6 @@ private:
     std::vector<char>               substract_images(const char* image1, const char* image2, int length, int dataSize);
 
 protected:
-    int ADMBSAnalyserPauseAcq_;
     int ADMBSAnalyserConnect_;
     int ADMBSAnalyserConnected_;
     int ADMBSAnalyserDataConnected_;
