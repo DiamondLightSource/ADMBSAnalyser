@@ -1,0 +1,34 @@
+name: CI
+
+# Both suites are EPICS-free, fast, and headless, so they run on a plain Ubuntu runner with
+# no Diamond-specific EPICS/ADCore/asyn environment -- that's a prerequisite for the full
+# driver build (make -C ADMBSAnalyserApp) and is deliberately out of scope here.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  cpp-unit-tests:
+    name: etc/tests (C++ unit tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run
+        working-directory: etc/tests
+        run: |
+          make clean
+          make run
+
+  simulator-regression-tests:
+    name: etc/simulator (protocol regression tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r etc/simulator/requirements-simulator.txt
+      - name: Run tests
+        run: pytest etc/simulator/test_labview_simulator.py -v

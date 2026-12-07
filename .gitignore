@@ -16,3 +16,16 @@ iocs
 __pycache__/
 *.pyc
 *.pyo
+
+# etc/tests build artifacts (compiled test binaries, coverage data) -- never
+# commit build output, matching areaDetector/ADCore convention.
+etc/tests/test_AcquisitionCounters
+etc/tests/test_EAVariable
+etc/tests/test_FrameProtocol
+etc/tests/test_ImageArithmetic
+etc/tests/test_JsonGenerator
+etc/tests/test_ModeRestriction
+etc/tests/test_ConcurrentTransportPattern
+etc/tests/*.gcno
+etc/tests/*.gcda
+etc/tests/*.gcov

@@ -21,7 +21,7 @@ class ADMBSAnalyser(AsynPort):
     UniqueName = "PORT"
     _SpecificTemplate = ADMBSAnalyserTemplate
     def __init__(self, PORT, IPDRIVER, IPDATADRIVER, IPLIVEDATADRIVER,
-                 BUFFERS=50, MEMORY=0, PRIORITY=0, STACKSIZE=100000, DEBUG=0, **args):
+                 BUFFERS=50, MEMORY=0, PRIORITY=0, STACKSIZE=100000, DEBUG=2, **args):
         # Init the superclass (AsynPort)
         self.__super.__init__(PORT)
         # Update the attributes of self from the commandline args
