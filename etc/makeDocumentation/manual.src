@@ -1,14 +1,10 @@
 /**
 \mainpage ADMBSAnalyser EPICS Support Module
 \section intro_sec Introduction
-I'm going to describe the module here, possibly with a <a href="http://www.google.co.uk">web link to the manufacturers webpage</a>. \n
-You can also link to \ref thing.vdb "internally generated documentation" with alternate text, or by just by mentioning its name, e.g. thing.vdb
-
-\section bugs_sec Known Bugs
-- I'm going to describe any known bugs here
-
-\section user_sec User Manual
-This section contains instructions for the end user
+ADMBSAnalyser is an EPICS areaDetector driver for an MB Scientific analyser
+controlled by an A1Soft LabVIEW server. See the repository README and
+documentation directory for setup, acquisition logic, protocol expectations,
+simulator instructions and known limitations.
 
 \section build_sec Build Instructions 
 - \subpage build_instructions_example

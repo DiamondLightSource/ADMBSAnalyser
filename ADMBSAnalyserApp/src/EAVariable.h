@@ -7,9 +7,6 @@
 #include "rapidjson.h"
 #include "document.h"
 
-// #include "JsonGenerator.h"
-#include "EAVariable.h"
-
 
 class EAVariable {
 public:
@@ -22,7 +19,7 @@ public:
       EATypeEnum
     };
     EAVariable();
-    ~EAVariable();
+    virtual ~EAVariable();
     virtual int setValue(std::string v);
     virtual int setValue(int i);
     virtual int setValue(double d);
@@ -39,10 +36,17 @@ public:
     const std::string name;
     EAValueType_t getType();
     bool sendAsString;
+
+    // Optional hook so declareError() routes through the driver's timestamped DEBUG log
+    // instead of raw std::cout; set once at driver startup. Falls back to std::cout if never set,
+    // so this file stays free of any EPICS/asyn dependency (etc/tests links it standalone).
+    typedef void (*ErrorLogFn)(const std::string &msg);
+    static void setErrorLogCallback(ErrorLogFn fn);
 protected:
     EAVariable(std::string n, EAValueType_t type);
     EAValueType_t type;
     void declareError(std::string msg);
+    static ErrorLogFn errorLogFn_;
 };
 
 

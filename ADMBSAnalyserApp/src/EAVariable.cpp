@@ -37,16 +37,26 @@ EAVariable::EAValueType_t EAVariable::getType() {
     return type;
 }
 
+EAVariable::ErrorLogFn EAVariable::errorLogFn_ = nullptr;
+
+void EAVariable::setErrorLogCallback(ErrorLogFn fn) {
+    errorLogFn_ = fn;
+}
+
 void EAVariable::declareError(std::string msg) {
-    std::cout<<"ERROR: "<<msg<<std::endl; //do something...
+    if (errorLogFn_) {
+        errorLogFn_(msg);
+    } else {
+        std::cout<<"ERROR: "<<msg<<std::endl;
+    }
 }
 
 std::vector<std::string> EAVariable::getAllowedValues() {declareError("sought allowed values for non-enum type");
     std::vector<std::string> v;
     return v;}
-int     EAVariable::setValue(std::string v) {declareError("Failed to set value of base EAVariable class");return 1;}
-int     EAVariable::setValue(int i) {declareError("Failed to set value of base EAVariable class");return 1;}
-int     EAVariable::setValue(double d) {declareError("Failed to set value of base EAVariable class");return 1;}
+int     EAVariable::setValue(std::string) {declareError("Failed to set value of base EAVariable class");return 1;}
+int     EAVariable::setValue(int) {declareError("Failed to set value of base EAVariable class");return 1;}
+int     EAVariable::setValue(double) {declareError("Failed to set value of base EAVariable class");return 1;}
 double  EAVariable::getDoubleMax() {declareError("sought double value (max) for non-double type");return 0.0;}
 double  EAVariable::getDoubleMin() {declareError("sought double value (min) for non-double type");return 0.0;}
 int     EAVariable::getIntMax()    {declareError("sought double value (max) for non-integer type");return 0;}
@@ -61,7 +71,7 @@ EAEnum::EAEnum(std::string n, int v, std::vector<std::string> a_v) : EAVariable(
         allowed_values.push_back(a_v.at(i));
     }
     if (a_v.size() == 0) {
-        //std::cout<<"WARNING: enum """<<n<<""" has no values"<<std::endl;
+        declareError("enum \"" + n + "\" has no allowed values");
         allowed_values.push_back("");
     }
 }
@@ -69,7 +79,13 @@ EAEnum::EAEnum(std::string n, int v, std::vector<std::string> a_v) : EAVariable(
 EAEnum::~EAEnum() {}
 
 std::string EAEnum::getStringValue() {
-    return allowed_values.at(value);}
+    if (value < 0 || static_cast<size_t>(value) >= allowed_values.size()) {
+        declareError("enum " + name + " value index " + toString(value) + " out of range (0.."
+                     + toString(allowed_values.size()) + ")");
+        return allowed_values.empty() ? std::string() : allowed_values.front();
+    }
+    return allowed_values.at(value);
+}
 
 int EAEnum::getIntValue() {return value;}
 
@@ -89,13 +105,21 @@ int EAEnum::setValue(std::string v) {
             break;
         }
     }
-    if (!isFound) {std::cout << "ERROR: assigned value ["<<v<<"] not found in enum "<<name; return 1;}
+    if (!isFound) {declareError("assigned value [" + v + "] not found in enum " + name); return 1;}
     return 0;
 }
 
 int EAEnum::setValue(int v) {
-    // std::cout<<"setting enum, index="<<v<<" allowed values= 0-"<<allowed_values.size()<<std::endl;
-    unsigned int u_v = v;if(u_v < allowed_values.size()){value = v;return 0;}else{return 1;}}
+    // Check for negative values which would pass unsigned comparison
+    if (v < 0) return 1;
+    unsigned int u_v = v;
+    if(u_v < allowed_values.size()){
+        value = v;
+        return 0;
+    } else {
+        return 1;
+    }
+}
 
 std::vector<std::string> EAEnum::getAllowedValues() {return allowed_values;}
 
@@ -111,9 +135,14 @@ std::string EAInt::getStringValue() {return toString(value);}
 
 int EAInt::getIntValue() {return value;}
 
-std::string EAInt::getRandomValidValue() {return toString(min + (rand() % (max - min)));}
+std::string EAInt::getRandomValidValue() {
+    if (max <= min) return toString(min);
+    return toString(min + (rand() % (max - min)));
+}
 
-void EAInt::setRandomValue() {value = (min + (rand() % (max - min)));}
+void EAInt::setRandomValue() {
+    value = (max <= min) ? min : (min + (rand() % (max - min)));
+}
 
 int EAInt::setValue(std::string v) {std::stringstream(v.c_str()) >> value;return 0;}
 int EAInt::setValue(int v) {value = v;return 0;}
@@ -123,9 +152,9 @@ int EAInt::getIntMax() {return max;}
 
 /////////////////////////////////////
 
-EADouble::EADouble(std::string n, double v, double m_x, double m_n) : EAVariable(n, EAVariable::EATypeDouble), value(v), min(m_n), max(m_x) {}
+EADouble::EADouble(std::string n, double v, double m_min, double m_max) : EAVariable(n, EAVariable::EATypeDouble), value(v), min(m_min), max(m_max) {}
 
-EADouble::EADouble(std::string n, double v) : EAVariable(n, EAVariable::EATypeDouble), value(v) {}
+EADouble::EADouble(std::string n, double v) : EAVariable(n, EAVariable::EATypeDouble), value(v), min(0.0), max(0.0) {}
 
 EADouble::~EADouble() {}
 
@@ -133,9 +162,14 @@ std::string EADouble::getStringValue() {return toString(value);}
 
 double EADouble::getDoubleValue() {return value;}
 
-std::string EADouble::getRandomValidValue() {return toString(min + (rand() % ((int)max - (int)min - 1) + (double)rand() / RAND_MAX ) );}
+std::string EADouble::getRandomValidValue() {
+    if (max <= min) return toString(min);
+    return toString(min + (max - min) * ((double)rand() / RAND_MAX));
+}
 
-void EADouble::setRandomValue() {value = ( (min + (rand() % ((int)max - (int)min - 1) + (double)rand() / RAND_MAX ) ) );}
+void EADouble::setRandomValue() {
+    value = (max <= min) ? min : (min + (max - min) * ((double)rand() / RAND_MAX));
+}
 
 int EADouble::setValue(std::string v) {std::stringstream(v.c_str()) >> value;return 0;}
 int EADouble::setValue(double v) {value = v;return 0;}

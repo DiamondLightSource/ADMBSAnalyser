@@ -17,16 +17,9 @@
 
 #include <map>
 
-enum command {UNKNOWN_CMD, ACTION, GET, PUT, DATA, SPECTRUM};
+enum command {UNKNOWN_CMD, ACTION, GET, PUT};
 enum response {UNKNOWN_RSP, OK, BAD};
-enum spectrumType {UNKNOWN_SPC, EDC, Y_DISTRIBUTION};
-enum actionType {UNKNOWN_ACT, START, END, GET_ACQ_STATS, GET_IMG, DETECTOR_OFF, MONITOR_ON, MONITOR_OFF};
-
-struct EASpectrum {
-    std::vector<double> spectrum_array;
-    spectrumType type;
-    int index;
-};
+enum actionType {UNKNOWN_ACT, START, END, GET_ACQ_STATS, GET_IMG, DETECTOR_OFF, LIVE_DATA};
 
 struct ADParams {
     int ADBinX;
@@ -59,10 +52,6 @@ public:
     std::vector< EAVariable* > getReturnVariables();
     std::string ok(std::vector<EAVariable*> modifiedVars);
     std::string ok(std::vector<EAVariable*> modifiedVars, int index);
-    std::string ok(std::vector<double> dataArray);
-    std::string ok(std::vector<double> dataArray, int index, spectrumType type);
-    std::string ok(std::vector<int> dataArray);
-    std::string ok(std::vector<int> dataArray, int xBins, int yBins, int index);
     std::string ok(actionType action, int index);
     std::string bad(int err);
     std::string bad(int err, int index);
@@ -71,31 +60,23 @@ public:
     std::string get(std::vector<std::string> values);
     std::string get(std::string valueName);
     std::string get(std::vector< EAVariable* > values);
-    std::string getSpectrum(EASpectrum &spec);
     // std::string get_all();
-    std::string data(int index);
     // std::string put(std::vector< std::pair< std::string, std::string > > values);
     std::string put(std::vector< EAVariable* > values);
     std::string startAcq(int index);
     std::string stopAcq(int index);
     std::string getAcqStats(int index);
     std::string getImg(int index);
-    std::string monitorOn(int index);
-    std::string monitorOff(int index);
     std::string detectorOff(int index);
+    std::string startLiveData(int index);
     std::string action_response;
     std::vector<std::string> get_response;
     // std::vector< EAVariable* > get_response_ea;
-    std::vector<int> data_array;
-    int data_response;
     int current_image_index();
-    int get_image_msg_length();
     int currentCommandIndex();
     int currentReplyIndex();
     void reset_image_index();
     void UpdateADParamSet();
-
-    bool isFrameAvailable();
 
     void refresh();
 
@@ -109,7 +90,6 @@ public:
     response rpnse;
     actionType act;
     ADParams ADParamSet;
-    EASpectrum spectrum;
 
 
     // int getValues(std::vector<std::pair<std::string, std::string> >); //values from GET request: <name, value>
@@ -124,10 +104,8 @@ private:
     // rapidjson::SchemaDocument* validateSchema();
     int parse(std::string inputJson);
     int image_index;
-    int image_msg_length;
     int command_index;
     int reply_index;
-    bool frame_available;
     // std::string getValueAsString(rapidjson::Value v);
 
     std::string error_string;
@@ -135,7 +113,6 @@ private:
     std::string makeActionRequest(std::string value);
     std::string makeGetRequest(std::vector<std::string> values);
     std::string makeGetRequest(std::vector<EAVariable*> values);
-    std::string makeDataRequest(int index);
     // std::string makePutRequest(std::vector< std::pair< std::string, std::string > > values);
     std::string makePutRequest(std::vector<EAVariable*> values);
     // std::string makeActionRequest(std::vector<std::string> values);
