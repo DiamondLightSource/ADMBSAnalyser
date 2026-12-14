@@ -81,8 +81,12 @@ only where those ports and log paths are not in use.
   real hardware range validation are not modelled.
 - The simulator does not emit the Swept moving state or reproduce all real
   server timing, zero-length placeholders, stale IDs or final-image quirks.
-- Its Swept index resets for each scan and its completion logic differs from
-  the driver's cumulative-index expectations. FixedTrigd enters the simulator's
+- Its Swept index resets for each scan (with no pre-images between scans) and
+  its completion logic differs from the server's cumulative index, from which
+  the driver derives scan, step and completion. A multi-scan Swept run against
+  the simulator will therefore not progress past the first scan as on
+  hardware. It also does not reproduce stale start-up indices, transient
+  indices or frames missed at short exposures. FixedTrigd enters the simulator's
   non-Fixed/Dither branch, not the driver's fixed-like path. Do not treat either
   multi-scan Swept or FixedTrigd simulation as a validated hardware model.
 - The simulator stops live streaming on START; current driver comments expect

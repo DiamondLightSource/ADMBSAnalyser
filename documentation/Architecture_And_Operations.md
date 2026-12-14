@@ -39,7 +39,7 @@ the class and shared state are declared in
 | [ADMBSDataProcessor.cpp](../ADMBSAnalyserApp/src/ADMBSDataProcessor.cpp) | Image conversion/callbacks, ROI sizing and axis waveforms |
 | [EAVariable.cpp](../ADMBSAnalyserApp/src/EAVariable.cpp), [JsonGenerator.cpp](../ADMBSAnalyserApp/JsonGenerator/JsonGenerator.cpp) | Typed EA values and JSON serialisation/parsing using vendored RapidJSON |
 | [FrameProtocol.cpp](../ADMBSAnalyserApp/src/FrameProtocol.cpp), [ITransport.h](../ADMBSAnalyserApp/src/ITransport.h), [AsynTransport.cpp](../ADMBSAnalyserApp/src/AsynTransport.cpp) | Binary parsing and transport abstraction; `MockTransport` supports standalone tests |
-| [AcquisitionCounters.cpp](../ADMBSAnalyserApp/src/AcquisitionCounters.cpp), [ModeRestriction.h](../ADMBSAnalyserApp/src/ModeRestriction.h), [ImageArithmetic.h](../ADMBSAnalyserApp/src/ImageArithmetic.h) | Testable counter, mode-restriction and pixel arithmetic helpers |
+| [AcquisitionCounters.cpp](../ADMBSAnalyserApp/src/AcquisitionCounters.cpp), [ModeRestriction.h](../ADMBSAnalyserApp/src/ModeRestriction.h) | Testable counter, start-up stale-frame and mode-restriction helpers |
 | [Db](../ADMBSAnalyserApp/Db), [op](../ADMBSAnalyserApp/op), [etc](../etc) | Records, displays, example IOC definition, builder, simulator and tests |
 
 `paramMap` owns typed EA values by asyn parameter index; `paramNameMap` maps
@@ -145,11 +145,29 @@ published.
 
 | Property | Fixed / FixedTrigd / Dither | Swept |
 |---|---|---|
-| Expected first real index | 1; index 0 is consumed as readiness, not an image | 0; negative indices represent pre-images |
+| Expected first real index | 1; index 0, if observed, is consumed as readiness, not an image (the driver does not depend on seeing it) | 0; negative indices represent pre-images |
 | Driver progress total | `numScans` | `numScans * numSteps`, excluding pre-images |
-| Scan boundary | Each successfully processed non-negative frame | Every `numSteps` successfully processed non-negative frames |
+| Scan boundary | Each successfully processed non-negative frame | Derived from the frame index: the frame with step `idx % numSteps + 1 == numSteps` ends scan `idx / numSteps + 1`. If that frame is missed, the next scan's first pre-image (or first real frame) marks the boundary |
 | Pre-images | Not normally expected | Update pre-progress; bodies may be read but negative-index images are not published or counted |
+| Final frame | Held back (re-polled) until the server reports standby, final index `totSteps` | Held back until standby, final index `totSteps - 1` |
 | Finite terminal evidence | Standby, final index `totSteps`, and reported scans at least `numScans` | Standby, final index `totSteps - 1`, and reported scans at least `numScans` |
+
+Short exposures can make LabVIEW's frame period shorter than one `GET_IMAGE`
+round trip (which scales with image size), so the driver routinely misses
+frames. Scan, step, completion and percentage progress are therefore derived
+from LabVIEW's frame index, not from the number of frames read, and are
+unaffected by missed frames. Scan counters never move backwards, so a frame
+re-delivered by LabVIEW is harmless.
+
+| Readback | Source and behaviour |
+|---|---|
+| `CurrentScanNumber_RBV` | Scan in progress, from the frame index (Swept: `idx / numSteps + 1`; fixed-like: the index is the scan number). It moves to the next scan at the previous scan's last frame, so it already shows the next scan during that scan's pre-images |
+| `CurrentStepNumber_RBV` | Swept: step within the scan from the frame index, and -1 from a scan's last frame until the next scan's first real frame (also pushed as -1 at acquisition start). Fixed-like: always 1 |
+| `CompletedScans_RBV` | GET_ACQ_STATS scan field on accepted (non-stale) stats frames, which becomes N at scan N's last frame. It never decreases within an image and is limited to `numScans` and to what the frame index allows (`boundCompletedScans()`: fixed-like, the index itself; Swept, `(index + 1) / numSteps`, or the scans before the one in progress during pre-images), which rejects stale counts from the previous run. It is set to `numScans` whenever the image completes (normal or standby terminal path), and reset at start and for each image of a Multiple-mode sequence |
+| `ProgressPct_RBV` | LabVIEW's position from the frame index, so it reaches 100 % however many frames were missed. Not updated when `numScans=0` |
+| `ProgressCounter_RBV`, `NumExposuresCounter_RBV` | Real frames actually read and processed by the driver; with short exposures this shows how many frames were missed |
+| `PreProgress_RBV` | Swept pre-image progress, clamped to 0-100 %. Not updated for an index -1 that does not follow another pre-image (a transient -1 just before a sweep's last frame, or a stale -1 after START) |
+| `TotalTime_RBV`, `ScanTime_RBV`, `LastScanTime_RBV` | All reset to 0 at acquisition start; scan time restarts, and last-scan time is captured, at each scan boundary |
 
 ### Acquisition state for debugging
 
@@ -165,8 +183,8 @@ after acquisition setup, before processing real frames.
 | `receivedIndex` | Index from the stats response; the image read can replace it with the data frame's index |
 | `acquisitionState`, `receivedActScan` | State and active-scan fields from the stats header; compare them with the index when investigating stale or terminal frames |
 | `totSteps` | Driver's finite progress total: `numScans` for fixed-like modes or `numScans * numSteps` for Swept; it excludes pre-images |
-| `imageAcqCounter` | Successfully read non-negative frames counted toward the current image; initially 0 |
-| `currentScanNumber`, `previousScanNumber` | Current scan and most recently completed scan marker; initially 1 and 0. Terminal recovery can align them to signal completion |
+| `imageAcqCounter` | Successfully read non-negative frames counted toward the current image; initially 0. Drives `ProgressCounter_RBV` only, not scan boundaries |
+| `currentScanNumber`, `previousScanNumber` | Current scan and most recently completed scan; initially 1 and 0. Completion is `previousScanNumber == currentScanNumber` (finite `numScans`), reached exactly at the final scan's last frame; terminal recovery can align them to signal completion |
 | `currentScanStepNumber` | Step position within the scan; initially 1 for fixed-like modes and -1 for Swept |
 | `stuckSentinelCount` | Count of qualifying unchanged Swept sentinel/standby checks; reset on idle and on other unchanged-index conditions |
 
@@ -175,9 +193,23 @@ recovery path, in addition to the normal counter-based completion path.
 Swept starts with the LabVIEW sentinel `-1033`. More than 50 consecutive
 unchanged sentinel/standby polls trigger the watchdog; it is not a general
 watchdog for every stuck index. Index jumps are logged and accommodated, but
-missed frames cannot be recreated. The driver also filters stale swept startup
-and lower-than-expected scan-boundary indices. Compare stats index, message ID,
-state, active scan and the subsequent image header when diagnosing a skip.
+missed frames cannot be recreated. The driver also filters lower-than-expected
+Swept scan-boundary indices. Compare stats index, message ID, state, active
+scan and the subsequent image header when diagnosing a skip.
+
+Right after START the server can still report the previous acquisition's
+index. Until something has been accepted in the new acquisition (a pre-image
+or frame in Swept; the readiness signal or a frame in fixed-like modes), and
+only within 5 s of the START acknowledgement, a positive index is ignored as
+stale when:
+- **Swept:** it carries a non-zero active scan in a non-standby state, or the
+  server reports pre-images for this configuration.
+- **Fixed-like:** the server reports the moving state (2).
+
+The time bound means a missed readiness signal or missed pre-images (for
+example after a long `AcqStartDelay`) can only delay frame acceptance, never
+stall the acquisition. The decision is `isStaleStartupFrame()` in
+`AcquisitionCounters.cpp` and is unit-tested.
 
 The following are idealised driver expectations for a finite run, not a
 guarantee that every index is observed; asynchronous polling can skip frames.
@@ -186,17 +218,18 @@ followed by GET_IMAGE/acknowledgement and an image read when accepted.
 
 | Example | Expected progression |
 |---|---|
-| Fixed / FixedTrigd / Dither, 2 scans | START; stats index 0 is consumed if seen; indices 1 and 2 each request an image and advance one scan; final image uses the fixed-like correction; completion returns to idle or starts the next image |
-| Swept, 2 scans of 3 steps | START; negative pre-image indices may appear before real data; real indices expected 0, 1, 2 then 3, 4, 5; every three processed real frames advances a scan; pre-images do not advance the count |
+| Fixed / FixedTrigd / Dither, 2 scans | START; stats index 0 is consumed if seen; indices 1 and 2 each request an image and advance one scan; the final frame is read once the server reports standby; completion returns to idle or starts the next image |
+| Swept, 2 scans of 3 steps | START; negative pre-image indices appear before each scan's real data; real indices expected 0, 1, 2 then 3, 4, 5; index 2 ends scan 1 (step -1, scan 2) and index 5 completes the acquisition once the server reports standby; if index 2 is missed, scan 2's first pre-image or index 3/4 marks the boundary instead |
 
 ```mermaid
 flowchart TD
-    Start[START acknowledged] --> Mode{Acquisition mode}
+    Start[START acknowledged] --> Stale[Ignore stale previous-run indices]
+    Stale --> Mode{Acquisition mode}
     Mode -->|Fixed / FixedTrigd / Dither| Ready[Index 0 if observed: readiness only]
     Ready --> Fixed[Each accepted real frame: one scan]
-    Mode -->|Swept| Pre[Negative indices: pre-progress]
-    Pre --> Swept[Accepted real frames: count steps]
-    Swept --> Boundary{numSteps frames received?}
+    Mode -->|Swept| Pre[Negative indices: pre-progress; first one marks a missed boundary]
+    Pre --> Swept[Accepted real frames: scan and step from the frame index]
+    Swept --> Boundary{Last step of its scan?}
     Boundary -->|no| Swept
     Boundary -->|yes| Scan[Advance scan]
     Fixed --> End{Finite image complete?}
@@ -210,14 +243,20 @@ flowchart TD
 For finite `numScans`, completion increments `NumImagesCounter`. Single mode
 stops; Multiple mode starts another LabVIEW acquisition until `NumImages` is
 reached; continuous mode continues. Each image comprises `numScans` scans,
-not the other way round. `numScans=0` bypasses the finite completion check;
-confirm unlimited-mode behaviour on the target server. Normal finite
+not the other way round. `numScans=0` (unlimited) bypasses the finite
+completion check; stop it with `Acquire=0` or `AbortAfterScan`. In all
+modes the scan and step readbacks, `CompletedScans_RBV` and `AbortAfterScan`
+behave as in a finite run, with the scan number following the frame index
+without limit (missed frames included); `ProgressPct_RBV` and the final-frame
+hold-back do not apply (there is no total). In fixed-like modes
+`AbortAfterScan` stops at the next poll, since every frame is a complete
+scan. Normal finite
 completion clears Acquire in `handleMultiImageSequence()` and returns to idle;
 it does not itself send STOP. The worker's explicit end sequence sends STOP
 when it observes Acquire cleared after polling.
 
 A nonzero `AbortAfterScan` requests a stop at the current
-scan boundary (in Swept, the target is captured from completed scans); set it
+scan boundary (in Swept, the target is captured from `CompletedScans_RBV`); set it
 **after** starting because start resets it. `Acquire=0` requests detector off
 and waits up to five seconds for the worker's stop event; this should not be
 assumed to provide lossless acquisition.
@@ -232,11 +271,12 @@ assumed to provide lossless acquisition.
 
 The plugin callbacks depend on `NDArrayCallbacks`. Frames with negative index,
 invalid dimensions or moving state are not published as acquired images.
-For the last fixed-like scan, the driver suppresses the initial Image32Main
-callback and computes a replacement by subtracting the stored address-2
-array from the incoming accumulated array, then publishes address 2. Verify
-the result against real data when changing this workaround; the code does not
-explicitly subtract a saved previous accumulated array.
+Both images are published exactly as received for every scan, the final one
+included. Image 2 is the running total including the current scan, so
+Image 1 of scan N equals Image 2(N) - Image 2(N-1); the server sends the real
+final-scan Image 1, so no driver-side reconstruction is applied. The
+`--final-image-check` mode of [real_client.py](../etc/scripts/real_client.py)
+re-verifies this, and the pixel byte order, against a server.
 
 `LastBuffer` requests GET_IMAGE through the normal data path without START,
 provided the IOC's own `Acquire` is off and control/data connections are
@@ -263,6 +303,12 @@ changes. The mode restriction table applies separately. ROI bounds and
 NumSteps are checked locally; DithSteps rejects negative values, and StepSize
 has a minimum of 0.000761. Energy bounds are not enforced locally.
 
+The driver-side settings `AcqStartDelay`, `ControlTimeout` and
+`StandbyTimeout` are not LabVIEW parameters: writes are stored immediately,
+at any time (idle, acquiring or disconnected), without a STANDBY wait or a
+SET to LabVIEW, and negative values are rejected. `AcqStartDelay` applies
+from the next START.
+
 The acquisition thread normally holds the asyn driver lock for parameter
 state, releasing it around blocking data reads, waits and callbacks.
 The live thread uses the live transport mutex for reads and the driver lock
@@ -281,7 +327,8 @@ Do not assume the generator is independently thread-safe.
 | IOC starts but cannot acquire after initial connection failure | Initial constructor failure prevents task creation; start server and restart IOC |
 | No progress after START | Data connection, 44-byte header and matching `msgId`, index/state, `AcqStartDelay`; Swept sentinel watchdog only covers one failure pattern |
 | Invalid marker or length | Capture bytes on the affected channel and compare header layout; image/live paths flush on these errors, stats invalid marker is treated as timeout without flushing |
-| Progress differs from LabVIEW | Compare raw `ImageIndex_RBV`, `CompletedScans_RBV`, mode, number of received frames and skipped indices; `TotSteps_RBV` becomes driver-owned after start |
+| Progress differs from LabVIEW | Compare raw `ImageIndex_RBV`, `ActScans_RBV`, `CompletedScans_RBV`, mode, and `ProgressCounter_RBV` (frames read) against `ProgressPct_RBV` (LabVIEW position); a large gap between them means frames are being missed, so consider binning/ROI or longer exposures. `TotSteps_RBV` becomes driver-owned after start |
+| Acquisition ends early or counters jump at start | Look for "Ignoring stale previous-run frame" in the log; a stale index accepted after the 5 s window would indicate a server change |
 | Unexpected image values | Check dimensions, byte order, address and vertical flip using a known pattern; follow [hardware validation](Hardware_Validation.md) |
 | Writes blocked or slow | `StatusMessage_RBV`, mode restrictions, STANDBY state, `StandbyTimeout`, `ControlTimeout` and network connect timing |
 | Live image absent | Check live connection, STARTLD and server behaviour across START, not just `LiveDataEnable_RBV` |

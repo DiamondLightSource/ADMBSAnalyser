@@ -147,11 +147,11 @@ static void test_dither_mode()
 }
 
 // ---------------------------------------------------------------------------
-// Test: Fixed mode, infinite acquisition (numScans=0)
+// Test: Fixed mode, unlimited acquisition (numScans=0)
 //
-// currentScanNumber < 0 is always false, so the scan counter never advances.
-// The acquisition-complete condition in the main loop is guarded by
-// (numScans != 0), so the acquisition continues indefinitely.
+// There is no cap: the scan number follows the frame index. The main loop's
+// completion check is guarded by (numScans != 0), so the acquisition continues
+// indefinitely.
 // ---------------------------------------------------------------------------
 static void test_fixed_infinite()
 {
@@ -159,11 +159,83 @@ static void test_fixed_infinite()
 
     for (int i = 1; i <= 5; ++i) {
         bool sc = advanceAcquisitionCounters(s, 0, 1, i, "Fixed");
-        CHECK(sc                       );   // scan boundary every frame in Fixed
-        CHECK(s.imageAcqCounter    == i);
-        CHECK(s.currentScanNumber  == 1);   // never increments (1 < 0 is false)
-        CHECK(s.previousScanNumber == 1);
+        CHECK(sc                           );   // scan boundary every frame in Fixed
+        CHECK(s.imageAcqCounter    == i    );
+        CHECK(s.previousScanNumber == i    );
+        CHECK(s.currentScanNumber  == i + 1);
+        CHECK(s.previousScanNumber != s.currentScanNumber);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Test: Fixed-like, unlimited, with missed frames: the scan number stays consistent
+// with the index (previously it stayed at 1, then jumped to a skipped-to index).
+// ---------------------------------------------------------------------------
+static void test_fixed_infinite_with_missed_frames()
+{
+    AcquisitionCounterState s = fixedInitialState();
+
+    advanceAcquisitionCounters(s, 0, 1, 1, "Dither");
+    advanceAcquisitionCounters(s, 0, 1, 2, "Dither");
+    CHECK(s.currentScanNumber == 3);
+
+    bool sc = advanceAcquisitionCounters(s, 0, 1, 7, "Dither");   // 3..6 missed
+    CHECK(sc);
+    CHECK(s.imageAcqCounter    == 3);
+    CHECK(s.previousScanNumber == 7);
+    CHECK(s.currentScanNumber  == 8);
+
+    sc = advanceAcquisitionCounters(s, 0, 1, 250, "Dither");
+    CHECK(sc);
+    CHECK(s.previousScanNumber == 250);
+    CHECK(s.currentScanNumber  == 251);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Fixed-like, finite, with missed frames: completes exactly at the final index,
+// whatever was missed before it.
+// ---------------------------------------------------------------------------
+static void test_fixed_missed_frames_complete_at_final_index()
+{
+    const int numScans = 100;
+    AcquisitionCounterState s = fixedInitialState();
+
+    advanceAcquisitionCounters(s, numScans, 1, 1, "Fixed");
+    advanceAcquisitionCounters(s, numScans, 1, 4, "Fixed");     // 2, 3 missed
+    CHECK(s.previousScanNumber == 4);
+    CHECK(s.currentScanNumber  == 5);
+
+    advanceAcquisitionCounters(s, numScans, 1, 97, "Fixed");    // many missed
+    CHECK(s.previousScanNumber != s.currentScanNumber);
+    CHECK(s.currentScanNumber  == 98);
+
+    bool sc = advanceAcquisitionCounters(s, numScans, 1, 100, "Fixed");   // 98, 99 missed
+    CHECK(sc);
+    CHECK(s.previousScanNumber == 100);
+    CHECK(s.currentScanNumber  == 100);
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Fixed-like – index 0 (readiness) and re-delivered frames change nothing.
+// ---------------------------------------------------------------------------
+static void test_fixed_index0_and_redelivered_frames()
+{
+    const int numScans = 5;
+    AcquisitionCounterState s = fixedInitialState();
+
+    bool sc = advanceAcquisitionCounters(s, numScans, 1, 0, "Fixed");
+    CHECK(!sc);
+    CHECK(s.previousScanNumber == 0);
+    CHECK(s.currentScanNumber  == 1);
+
+    advanceAcquisitionCounters(s, numScans, 1, 3, "Fixed");
+    sc = advanceAcquisitionCounters(s, numScans, 1, 3, "Fixed");   // same frame again
+    CHECK(!sc);
+    sc = advanceAcquisitionCounters(s, numScans, 1, 2, "Fixed");   // older frame
+    CHECK(!sc);
+    CHECK(s.previousScanNumber == 3);
+    CHECK(s.currentScanNumber  == 4);
 }
 
 // ---------------------------------------------------------------------------
@@ -261,13 +333,17 @@ static void test_swept_infinite()
     const int numSteps = 3;
     AcquisitionCounterState s = sweptInitialState();
 
-    // Run for two "would-be" scans worth of frames (6 frames, indices 0-5)
+    // Run for two scans worth of frames (6 frames, indices 0-5). With numScans=0 there is no
+    // cap: the scan number follows the frame index, and the main loop's completion check is
+    // bypassed by its (numScans != 0) guard, so the acquisition continues indefinitely.
     for (int i = 0; i < 2 * numSteps; ++i) {
         advanceAcquisitionCounters(s, 0, numSteps, i, "Swept");
-        CHECK(s.currentScanNumber == 1);   // never increments (1 < 0 is false)
+        CHECK(s.currentScanNumber == i / numSteps + 1 + ((i % numSteps == numSteps - 1) ? 1 : 0));
     }
 
-    CHECK(s.imageAcqCounter == 2 * numSteps);
+    CHECK(s.imageAcqCounter    == 2 * numSteps);
+    CHECK(s.previousScanNumber == 2);
+    CHECK(s.currentScanNumber  == 3);
 }
 
 // ---------------------------------------------------------------------------
@@ -464,96 +540,328 @@ static void test_swept_consecutive_acquisitions()
 }
 
 // ---------------------------------------------------------------------------
-// Test: Swept mode – frame skip that lands on a scan boundary must NOT trigger
-// premature acquisition completion.
+// Test: Swept mode – frames skipped by the driver must not delay scan boundaries.
 //
-// Root cause of the bug: when LabVIEW skips frames and the skip-recovery path
-// in processReceivedImageIndex() advances currentIndex, the index-based
-// boundary condition ((currentIndex+1)%numSteps==0) fires even though fewer
-// than numSteps frames have actually been received.  Once currentScanNumber
-// reaches numScans prematurely, the very next scan-boundary event (however
-// triggered) sets previousScanNumber==currentScanNumber → false completion.
-//
-// Fix: drive both scanCompleted and currentScanNumber++ from
-// imageAcqCounter%numSteps instead of currentIndex, so that skip recovery
-// cannot trigger spurious scan-boundary events.
-//
-// Scenario: 5 scans × 3 steps.  Frames 0-2 arrive normally (scan 1).
-// LabVIEW then skips frame 3 and sends frame 5.  With the index-based guard
-// (currentIndex=5, (5+1)%3==0) this would immediately increment
-// currentScanNumber to 3 and set previousScanNumber=2 — but imageAcqCounter
-// is only 4 (not a multiple of 3), so the imageAcqCounter-based condition
-// correctly does NOT fire.  currentScanNumber stays at 2 and the scan
-// boundary fires properly when the 6th received frame arrives.
+// With short exposures a GET_IMAGE round trip can exceed the frame period, so the driver
+// may miss frames. Scan/step are derived from the frame's cumulative index, so a skip that
+// lands on a scan's last frame is a genuine boundary, and completion happens exactly at
+// the final scan's last frame.
 // ---------------------------------------------------------------------------
 static void test_swept_skip_lands_on_scan_boundary()
 {
-    const int numScans = 5;
+    const int numScans = 3;
     const int numSteps = 3;
     AcquisitionCounterState s = sweptInitialState();
 
-    // --- Scan 1: frames 0, 1, 2 arrive normally ---
+    // Scan 1 normal: 0, 1, 2
     advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
     advanceAcquisitionCounters(s, numScans, numSteps, 1, "Swept");
-    advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
-    // Scan 1 complete: imageAcqCounter=3, 3%3==0 → boundary
-    CHECK(s.currentScanNumber  == 2);
-    CHECK(s.previousScanNumber == 1);
-    CHECK(s.imageAcqCounter    == 3);
+    bool sc = advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
+    CHECK(sc);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanStepNumber == -1);
 
-    // --- LabVIEW skips frame 3 and delivers frame 5 (a scan-boundary index) ---
-    // processReceivedImageIndex() sets currentIndex=5 via skip recovery;
-    // handleImageDataReading() calls advanceAcquisitionCounters with currentIndex=5.
-    // imageAcqCounter becomes 4 after the increment; 4%3 != 0 → NO boundary.
-    // currentScanNumber must stay at 2 (not jump to 3 as the old index-based
-    // code would do).
-    advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");
-    CHECK(s.imageAcqCounter    == 4);
-    CHECK(s.currentScanNumber  == 2);   // NOT incremented — imageAcqCounter%3 != 0
-    CHECK(s.previousScanNumber == 1);   // unchanged
+    // Frames 3 and 4 missed; frame 5 is scan 2's last step -> boundary.
+    sc = advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");
+    CHECK(sc);
+    CHECK(s.imageAcqCounter       == 4);   // frames actually read
+    CHECK(s.currentScanNumber     == 3);
+    CHECK(s.previousScanNumber    == 2);
+    CHECK(s.currentScanStepNumber == -1);
+    CHECK(s.previousScanNumber != s.currentScanNumber);   // not complete
 
-    // Key assertion: counters must NOT be equal here (would mean false completion)
+    // Scan 3: frame 6 read, frame 7 missed, frame 8 (final) read -> completion.
+    sc = advanceAcquisitionCounters(s, numScans, numSteps, 6, "Swept");
+    CHECK(!sc);
+    CHECK(s.currentScanStepNumber == 1);
     CHECK(s.previousScanNumber != s.currentScanNumber);
-
-    // --- One more frame (index 6); imageAcqCounter=5, 5%3!=0 ---
-    advanceAcquisitionCounters(s, numScans, numSteps, 6, "Swept");
-    CHECK(s.imageAcqCounter    == 5);
-    CHECK(s.currentScanNumber  == 2);
-    CHECK(s.previousScanNumber == 1);
-
-    // --- imageAcqCounter=6: 6%3==0 → real scan boundary ---
-    advanceAcquisitionCounters(s, numScans, numSteps, 7, "Swept");
+    sc = advanceAcquisitionCounters(s, numScans, numSteps, 8, "Swept");
+    CHECK(sc);
     CHECK(s.imageAcqCounter    == 6);
     CHECK(s.currentScanNumber  == 3);
-    CHECK(s.previousScanNumber == 2);
-    CHECK(s.previousScanNumber != s.currentScanNumber);  // no false completion
-
-    // --- Continue: 3 more frames → imageAcqCounter=9, boundary at 9 ---
-    advanceAcquisitionCounters(s, numScans, numSteps, 8, "Swept");
-    advanceAcquisitionCounters(s, numScans, numSteps, 9, "Swept");
-    advanceAcquisitionCounters(s, numScans, numSteps, 10, "Swept");  // imageAcqCounter=9
-    CHECK(s.imageAcqCounter    == 9);
-    CHECK(s.currentScanNumber  == 4);
     CHECK(s.previousScanNumber == 3);
-    CHECK(s.previousScanNumber != s.currentScanNumber);  // scan 3 done, not 4
+    CHECK(s.previousScanNumber == s.currentScanNumber);   // complete
+}
 
-    // --- frames 11,12,13: counters 10,11,12 — boundary at counter=12 ---
-    // With 2 frames skipped, total received = 13 (not 15),
-    // so prev==cur never fires here.  Completion comes via STANDBY detection
-    // in handleUnchangedIndexConditions in the real driver.
-    advanceAcquisitionCounters(s, numScans, numSteps, 11, "Swept");  // counter=10, no boundary
-    advanceAcquisitionCounters(s, numScans, numSteps, 12, "Swept");  // counter=11, no boundary
-    advanceAcquisitionCounters(s, numScans, numSteps, 13, "Swept");  // counter=12, boundary
-    CHECK(s.imageAcqCounter    == 12);
-    CHECK(s.currentScanNumber  == 5);
-    CHECK(s.previousScanNumber == 4);   // prev != cur — no false completion
-    CHECK(s.previousScanNumber != s.currentScanNumber);
+// ---------------------------------------------------------------------------
+// Test: Swept – last frame of a scan missed; the next scan's first real frame still
+// completes the previous scan and shows the right step.
+// ---------------------------------------------------------------------------
+static void test_swept_missed_last_frame_detected_by_next_scan()
+{
+    const int numScans = 3;
+    const int numSteps = 4;
+    AcquisitionCounterState s = sweptInitialState();
 
-    advanceAcquisitionCounters(s, numScans, numSteps, 14, "Swept");  // counter=13, last frame
-    CHECK(s.imageAcqCounter    == 13);
-    CHECK(s.currentScanNumber  == 5);
-    CHECK(s.previousScanNumber == 4);   // still no false completion
+    advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");   // 1 missed
+    CHECK(s.currentScanStepNumber == 3);
+    CHECK(s.currentScanNumber     == 1);
+
+    // Frame 3 (scan 1 last) missed; frame 5 = scan 2 step 2.
+    bool sc = advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");
+    CHECK(sc);
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.currentScanStepNumber == 2);
+
+    // Next frame in the same scan is not a new boundary.
+    sc = advanceAcquisitionCounters(s, numScans, numSteps, 6, "Swept");
+    CHECK(!sc);
+    CHECK(s.currentScanStepNumber == 3);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Swept – first pre-image after a missed last frame marks the boundary
+// (markSweptScanBoundary), so the step reads -1 through the pre-images.
+// ---------------------------------------------------------------------------
+static void test_swept_preimage_marks_boundary()
+{
+    const int numScans = 3;
+    const int numSteps = 1000;
+    AcquisitionCounterState s = sweptInitialState();
+
+    advanceAcquisitionCounters(s, numScans, numSteps, 0, "Swept");
+    advanceAcquisitionCounters(s, numScans, numSteps, 997, "Swept");
+    CHECK(s.currentScanStepNumber == 998);
+
+    // Frames 998/999 missed, pre-images of scan 2 begin; last real index accepted = 997.
+    bool nc = markSweptScanBoundary(s, numScans, numSteps, 997);
+    CHECK(nc);
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // Repeated for every following pre-image: idempotent.
+    nc = markSweptScanBoundary(s, numScans, numSteps, 997);
+    CHECK(!nc);
+    CHECK(s.currentScanNumber == 2);
+
+    // Scan 2's first real frame: no second boundary.
+    bool sc = advanceAcquisitionCounters(s, numScans, numSteps, 1000, "Swept");
+    CHECK(!sc);
+    CHECK(s.currentScanStepNumber == 1);
+    CHECK(s.previousScanNumber    == 1);
+}
+
+// ---------------------------------------------------------------------------
+// Test: markSweptScanBoundary can never complete the acquisition, and ignores
+// start-up pre-images before any real frame.
+// ---------------------------------------------------------------------------
+static void test_swept_preimage_boundary_guards()
+{
+    const int numScans = 2;
+    const int numSteps = 10;
+    AcquisitionCounterState s = sweptInitialState();
+
+    // Start-up pre-image (no real frame yet).
+    CHECK(!markSweptScanBoundary(s, numScans, numSteps, -1));
+    CHECK(s.currentScanNumber     == 1);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // In the final scan, a (stale) pre-image must not complete the acquisition.
+    advanceAcquisitionCounters(s, numScans, numSteps, 9, "Swept");    // scan 1 done
+    advanceAcquisitionCounters(s, numScans, numSteps, 15, "Swept");   // scan 2 step 6
+    CHECK(!markSweptScanBoundary(s, numScans, numSteps, 15));
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.currentScanStepNumber == 6);
     CHECK(s.previousScanNumber != s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Swept – a frame re-delivered by LabVIEW (a scan's last frame returned again
+// during the next scan's pre-images) never moves the counters backwards.
+// ---------------------------------------------------------------------------
+static void test_swept_redelivered_frame_harmless()
+{
+    const int numScans = 3;
+    const int numSteps = 4;
+    AcquisitionCounterState s = sweptInitialState();
+
+    for (int i = 0; i < 4; ++i) advanceAcquisitionCounters(s, numScans, numSteps, i, "Swept");
+    CHECK(s.currentScanNumber == 2);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // Same last frame delivered again: no new boundary, still -1.
+    bool sc = advanceAcquisitionCounters(s, numScans, numSteps, 3, "Swept");
+    CHECK(!sc);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.previousScanNumber    == 1);
+    CHECK(s.currentScanStepNumber == -1);
+
+    // An older mid-scan frame from scan 1 does not overwrite the step either.
+    advanceAcquisitionCounters(s, numScans, numSteps, 5, "Swept");   // scan 2 step 2
+    sc = advanceAcquisitionCounters(s, numScans, numSteps, 2, "Swept");
+    CHECK(!sc);
+    CHECK(s.currentScanNumber     == 2);
+    CHECK(s.currentScanStepNumber == 2);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Dither – a stale start-up frame that got through cannot end the run early.
+//
+// The stale start-up filter is the main protection. As a second line of defence, the
+// index-based counters never move backwards and only complete at index numScans, so even a
+// counted stale frame (the previous run's final index 3 in a new 5-scan run) cannot
+// complete the acquisition before LabVIEW's real frame 5.
+// ---------------------------------------------------------------------------
+static void test_dither_stale_frame_would_complete_early()
+{
+    const int numScans = 5;
+    AcquisitionCounterState s = fixedInitialState();
+
+    advanceAcquisitionCounters(s, numScans, 1, 3, "Dither");   // stale previous-run frame
+    CHECK(s.currentScanNumber == 4);
+
+    for (int i = 1; i <= 4; ++i) {                              // LabVIEW's real frames 1..4
+        advanceAcquisitionCounters(s, numScans, 1, i, "Dither");
+        CHECK(s.previousScanNumber != s.currentScanNumber);
+    }
+    advanceAcquisitionCounters(s, numScans, 1, 5, "Dither");   // real final frame
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: Dither – with the stale frame filtered, counters complete exactly at the last
+// real frame.
+// ---------------------------------------------------------------------------
+static void test_dither_filtered_start_completes_at_last_frame()
+{
+    const int numScans = 5;
+    AcquisitionCounterState s = fixedInitialState();
+
+    // Stale header (index 3, moving) right after START: filtered, counters untouched.
+    CHECK(isStaleStartupFrame(false, true, 3, 3, 2, 0, 0.01));
+
+    for (int i = 1; i <= numScans; ++i) {
+        advanceAcquisitionCounters(s, numScans, 1, i, "Dither");
+        if (i < numScans) CHECK(s.previousScanNumber != s.currentScanNumber);
+    }
+    CHECK(s.imageAcqCounter    == numScans);
+    CHECK(s.previousScanNumber == numScans);
+    CHECK(s.previousScanNumber == s.currentScanNumber);
+}
+
+// ---------------------------------------------------------------------------
+// Test: isStaleStartupFrame – Fixed-like modes.
+// ---------------------------------------------------------------------------
+static void test_stale_startup_fixed_like()
+{
+    // Previous run's final index while moving, right after START: stale.
+    CHECK( isStaleStartupFrame(false, true, 5, 5, 2, 0, 0.02));
+
+    // Readiness signal missed: a real first frame in the running state is still accepted,
+    // so the driver never depends on seeing index 0.
+    CHECK(!isStaleStartupFrame(false, true, 1, 1, 1, 0, 1.5));
+
+    // Fast completion (whole run finished between polls): standby frame accepted.
+    CHECK(!isStaleStartupFrame(false, true, 5, 5, 0, 0, 0.5));
+
+    // Index 0 is the readiness signal, never stale.
+    CHECK(!isStaleStartupFrame(false, true, 0, 0, 1, 0, 0.01));
+
+    // Once anything has been accepted (readiness or a frame), never stale -- a moving state
+    // between scans is normal.
+    CHECK(!isStaleStartupFrame(false, false, 2, 2, 2, 0, 0.5));
+
+    // Outside the window (e.g. a long AcqStartDelay) or with no START time: never stale,
+    // so a moving frame can never be held back indefinitely.
+    CHECK(!isStaleStartupFrame(false, true, 1, 1, 2, 0, STARTUP_STALE_WINDOW_S + 0.1));
+    CHECK(!isStaleStartupFrame(false, true, 1, 1, 2, 0, -1.0));
+}
+
+// ---------------------------------------------------------------------------
+// Test: isStaleStartupFrame – Swept.
+// ---------------------------------------------------------------------------
+static void test_stale_startup_swept()
+{
+    // Previous run's index with a non-zero activeScan, not standby: stale.
+    CHECK( isStaleStartupFrame(true, true, 2999, 3, 2, 0, 0.01));
+
+    // Stale index with activeScan=0, running, when pre-images are expected: stale.
+    CHECK( isStaleStartupFrame(true, true, 499, 0, 1, 15, 0.02));
+
+    // No pre-images expected and activeScan=0: a genuinely missed frame 0 -> accepted.
+    CHECK(!isStaleStartupFrame(true, true, 1, 0, 1, 0, 0.5));
+
+    // Pre-images (negative) and index 0 are never stale.
+    CHECK(!isStaleStartupFrame(true, true, -158, 0, 1, 158, 0.01));
+    CHECK(!isStaleStartupFrame(true, true, 0, 0, 1, 158, 1.2));
+
+    // After a pre-image or frame has been accepted: never stale.
+    CHECK(!isStaleStartupFrame(true, false, 1, 0, 1, 158, 1.5));
+
+    // All pre-images missed (e.g. long AcqStartDelay): once the window has expired, real
+    // frames are accepted -- including later scans' frames with a non-zero activeScan --
+    // so the acquisition cannot stall.
+    CHECK(!isStaleStartupFrame(true, true, 150, 0, 1, 158, STARTUP_STALE_WINDOW_S + 0.1));
+    CHECK(!isStaleStartupFrame(true, true, 1200, 1, 1, 158, STARTUP_STALE_WINDOW_S + 0.1));
+    CHECK(!isStaleStartupFrame(true, true, 1200, 1, 1, 158, -1.0));
+}
+
+// ---------------------------------------------------------------------------
+// Test: boundCompletedScans – Fixed-like modes.
+//
+// After missed frames the driver's currentScanNumber lags behind the stats index until the
+// header has been processed, so it must not bound the completed count in these modes: the
+// stats header that reports all scans done must be able to show numScans.
+// ---------------------------------------------------------------------------
+static void test_completed_scans_fixed_like()
+{
+    const int numScans = 100;
+
+    // Final header (index 100, scan field 100) while currentScanNumber is still 99 because
+    // the previous frame was read as 98: shows 100, not 99.
+    CHECK(boundCompletedScans(false, 100, numScans, 1, 99, 100) == 100);
+
+    // Index jumped from 97 to 100 (frames missed): still 100.
+    CHECK(boundCompletedScans(false, 100, numScans, 1, 98, 100) == 100);
+
+    // Mid-run: the reported count is shown as is.
+    CHECK(boundCompletedScans(false, 42, numScans, 1, 43, 42) == 42);
+
+    // Bounded by the received index and by numScans, never negative.
+    CHECK(boundCompletedScans(false, 7, numScans, 1, 1, 5) == 5);
+    CHECK(boundCompletedScans(false, 120, numScans, 1, 100, 120) == numScans);
+    CHECK(boundCompletedScans(false, -1, numScans, 1, 1, 1) == 0);
+
+    // numScans = 0 (unlimited): no numScans cap.
+    CHECK(boundCompletedScans(false, 250, 0, 1, 250, 250) == 250);
+}
+
+// ---------------------------------------------------------------------------
+// Test: boundCompletedScans – Swept.
+// ---------------------------------------------------------------------------
+static void test_completed_scans_swept()
+{
+    const int numScans = 3;
+    const int numSteps = 1000;
+
+    // Stale pre-image header right after START carrying the previous run's count: during
+    // scan 1's pre-images no scan can be complete, so it shows 0 (and cannot latch at 3).
+    CHECK(boundCompletedScans(true, 3, numScans, numSteps, 1, -1) == 0);
+    CHECK(boundCompletedScans(true, 0, numScans, numSteps, 1, -794) == 0);
+
+    // Real frames of scan 1: at most 0 until its last frame, which allows 1.
+    CHECK(boundCompletedScans(true, 1, numScans, numSteps, 1, 500) == 0);
+    CHECK(boundCompletedScans(true, 1, numScans, numSteps, 1, 999) == 1);
+
+    // Scan 2's pre-images (scan 2 in progress): 1. If scan 1's last frame was missed the
+    // driver's scan number is still 1 on the first pre-image header, so it lags until the
+    // next header, never overshoots.
+    CHECK(boundCompletedScans(true, 1, numScans, numSteps, 2, -650) == 1);
+    CHECK(boundCompletedScans(true, 1, numScans, numSteps, 1, -650) == 0);
+
+    // Final frame: field 3 at index 2999, even if the previous frame read was much earlier.
+    CHECK(boundCompletedScans(true, 3, numScans, numSteps, 3, 2999) == 3);
+
+    // Capped at numScans.
+    CHECK(boundCompletedScans(true, 5, numScans, numSteps, 3, 2999) == 3);
+
+    // numSteps < 1 treated as 1.
+    CHECK(boundCompletedScans(true, 2, numScans, 0, 3, 1) == 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -577,6 +885,9 @@ int main()
     test_fixed_progress_counter();
     test_dither_mode();
     test_fixed_infinite();
+    test_fixed_infinite_with_missed_frames();
+    test_fixed_missed_frames_complete_at_final_index();
+    test_fixed_index0_and_redelivered_frames();
     test_swept_two_scans_three_steps();
     test_swept_single_scan();
     test_swept_infinite();
@@ -585,7 +896,17 @@ int main()
     test_swept_three_scans();
     test_swept_consecutive_acquisitions();
     test_swept_skip_lands_on_scan_boundary();
+    test_swept_missed_last_frame_detected_by_next_scan();
+    test_swept_preimage_marks_boundary();
+    test_swept_preimage_boundary_guards();
+    test_swept_redelivered_frame_harmless();
     test_unknown_mode_treated_as_fixed();
+    test_dither_stale_frame_would_complete_early();
+    test_dither_filtered_start_completes_at_last_frame();
+    test_stale_startup_fixed_like();
+    test_stale_startup_swept();
+    test_completed_scans_fixed_like();
+    test_completed_scans_swept();
 
     if (g_passed == g_tests) {
         std::cout << "All " << g_tests << " checks passed.\n";

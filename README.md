@@ -99,9 +99,8 @@ state and the resulting images after an abort, reconnect or IOC restart.
 
 ## Licensing and publication
 
-See [NOTICE](NOTICE) for copyright and third-party notices. This checkout
-does not contain the `LICENSE` file referenced by that notice; the copyright
-holder must establish and add the driver licence before publication. Confirm
-permission to redistribute the included vendor documents separately: a driver
-licence or a notice cannot grant rights to third-party material. Keep the
-existing third-party notices when licensing the driver.
+The driver is licensed under the Apache License 2.0; see [LICENSE](LICENSE).
+See [NOTICE](NOTICE) for copyright and third-party notices, which remain
+under their own terms. Permission to redistribute the included vendor
+documents must be confirmed separately: the driver licence and notices cannot
+grant rights to third-party material.

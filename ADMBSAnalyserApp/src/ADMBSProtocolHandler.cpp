@@ -366,10 +366,16 @@ asynStatus ADMBSAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *receive
     DEBUG(4, "Frame: index=" << frame.index
              << " state=" << frame.acqState
              << " w1=" << frame.width1 << " h1=" << frame.height1
-             << " w2=" << frame.width2 << " h2=" << frame.height2);
+             << " w2=" << frame.width2 << " h2=" << frame.height2
+             << " completedScans=" << frame.completedScans);
+
+    // CompletedScans_RBV is not taken from this image header's scan field. Image frames are
+    // only read for some of the indices LabVIEW reports, whereas the GET_ACQ_STATS header
+    // carries the same field on every poll, so the PV is driven from the stats path instead
+    // (see processNewIndex() and handleUnchangedIndexConditions()). The value is logged above
+    // at level 4 for comparison.
 
     // Push Image32Main (single-scan image) if valid.
-    t_Image = t_ImageMain32;
     if (frame.index >= 0 && frame.width1 > 0 && frame.height1 > 0 && frame.acqState != 2) {
         dataCallback(frame.pixels1.data(), frame.width1, frame.height1, 2);
     } else if (frame.index >= 0 && (frame.width1 <= 0 || frame.height1 <= 0 || frame.acqState == 2)) {
@@ -379,13 +385,11 @@ asynStatus ADMBSAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *receive
     }
 
     // Push ImageBuff (accumulated image) if valid.
-    t_Image = t_ImageBuff;
     if (frame.index >= 0 && frame.width2 > 0 && frame.height2 > 0 && frame.acqState != 2) {
         dataCallback(frame.pixels2.data(), frame.width2, frame.height2, 0);
         int arrayCounter;
         getIntegerParam(NDArrayCounter, &arrayCounter);
         setIntegerParam(NDArrayCounter, arrayCounter + 1);
-        setIntegerParam(ADMBSAnalyserCompletedScans_, frame.completedScans);
         callParamCallbacks();
     } else if (frame.index >= 0 && (frame.width2 <= 0 || frame.height2 <= 0 || frame.acqState == 2)) {
         DEBUG(2, "Skipping ImageBuff: index=" << frame.index

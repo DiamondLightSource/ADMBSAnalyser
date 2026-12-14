@@ -8,7 +8,6 @@ deployments.
 |---|---|
 | Push completed frames rather than polling stats then requesting images | Reduces control round trips, but changes flow control, buffering and loss/reconnect semantics on both sides |
 | Provide an explicit voltage-reapply action | An unchanged SET may be a no-op; an explicit action would avoid perturbing energy values. The current driver does not send the old perturbation workaround |
-| Correct the final fixed-like Image32Main behaviour | Could remove driver reconstruction after validating actual pixel values for single and multiple scans |
 | Add a lightweight heartbeat and an explicit ready handshake | Avoid repeated GET-all payloads and the fixed one-second control connection delay; requires a versioned server change |
 | Specify byte order, header version, message IDs and stream lifecycle | Avoid guessing compatibility across LabVIEW releases; include test vectors with known pixel values and documented behaviour across START/reconnect |
 

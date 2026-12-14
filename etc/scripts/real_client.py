@@ -43,6 +43,14 @@ bin	    bytes	    latency	    throughput
 8	    53,148	    1.3ms	    ~40.9 MB/s
 
 --------------------------------------------------
+--> python real_client.py --final-image-check [numScans=4] [mode=Fixed] [frames_ms=500]
+
+Runs a short Fixed-like acquisition slowly enough to read every frame, then GET_IMAGE again
+after completion, and reports what Image1/Image2 contain for the final scan (all-zero
+Image1?), which accumulation rule Image2 follows (tested with both pixel byte orders), and
+whether the driver's final-scan workaround reproduces the true final scan image.
+
+--------------------------------------------------
 CONCLUSIONS:
 GET_IMAGE latency scales essentially linearly with byte count (48-51 MB/s throughput held constant from 53KB up to 3.4MB)
 with only ~1-2ms of fixed overhead on top.
@@ -571,7 +579,214 @@ def size_test_get_image(json_sock, data_sock, bin_values=(1, 2, 4, 8), samples_p
                       "bandwidth-bound, so a smaller ROI/binning would meaningfully help.")
 
 
+# ==========================================================================
+# FINAL-IMAGE CHECK
+# ==========================================================================
+def _read_raw_frame(data_sock):
+    """Like read_frame(), but keeps the pixel bodies as raw bytes so they can be decoded
+    with either byte order afterwards."""
+    header = recv_exact(data_sock, HEADER_SIZE)
+    fields = [int.from_bytes(header[i:i + 4], byteorder="big", signed=True) for i in range(0, HEADER_SIZE, 4)]
+    marker, msg_id, index, acq_state, completed, w1, h1, len1, w2, h2, len2 = fields
+    if (marker & 0xFFFFFFFF) != 0xF0F0:
+        raise ServerDisconnected(f"Bad frame marker: {hex(marker & 0xFFFFFFFF)}")
+    body1 = recv_exact(data_sock, len1) if len1 > 0 else b""
+    body2 = recv_exact(data_sock, len2) if len2 > 0 else b""
+    return {"msg_id": msg_id, "index": index, "acq_state": acq_state, "completed_scans": completed,
+            "w1": w1, "h1": h1, "body1": body1, "w2": w2, "h2": h2, "body2": body2}
+
+
+_check_msg_id = [1000]
+
+
+def _request(json_sock, data_sock, builder, want_image=False, max_reads=50):
+    """Send a GET_ACQ_STATS/GET_IMAGE with a unique id and return the matching data-port
+    reply, discarding replies to earlier requests (stale msgId) and, for images, zero-length
+    placeholder headers -- the same rules the driver's frame parser applies."""
+    _check_msg_id[0] += 1
+    msg_id = _check_msg_id[0]
+    send_msg(json_sock, builder(msg_id))
+    for _ in range(max_reads):
+        try:
+            frame = _read_raw_frame(data_sock)
+        except FrameNotReady:
+            continue
+        if frame["msg_id"] != msg_id:
+            continue
+        if want_image and not frame["body1"] and not frame["body2"]:
+            continue
+        return frame
+    raise FrameNotReady()
+
+
+def _get_value(json_sock, name):
+    _check_msg_id[0] += 1
+    reply = json.loads(send_msg(json_sock, json.dumps(
+        {"cmd": "GET", "id": _check_msg_id[0], "values": [name]})))
+    for item in reply.get("values", []):
+        if isinstance(item, dict) and item.get("name") == name:
+            return item.get("value")
+    return None
+
+
+def _wait_for_standby(json_sock, timeout_s=10.0):
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        if str(_get_value(json_sock, "state")).upper() == "STANDBY":
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _set_verified(json_sock, name, value):
+    """SET one parameter the way the driver does (wait for STANDBY first, value sent with
+    its JSON type), wait for STANDBY again, then read it back. LabVIEW can ignore a SET
+    sent while it is still applying a previous one, so unverified SETs are unreliable."""
+    if not _wait_for_standby(json_sock):
+        print(f"  ERROR: LabVIEW not in STANDBY before setting {name}")
+        return False
+    _check_msg_id[0] += 1
+    reply = json.loads(send_msg(json_sock, json.dumps(
+        {"cmd": "SET", "id": _check_msg_id[0], "values": [{name: value}]})))
+    if reply.get("response") != "OK":
+        print(f"  ERROR: SET {name}={value} rejected: {reply.get('Error', reply)}")
+        return False
+    _wait_for_standby(json_sock)
+    actual = _get_value(json_sock, name)
+    if str(actual) != str(value):
+        print(f"  ERROR: {name} reads back {actual!r} after SET {value!r}")
+        return False
+    print(f"  {name} = {actual}")
+    return True
+
+
+def _decode(body, width, height, dtype):
+    if not body:
+        return None
+    return numpy.frombuffer(body, dtype=dtype).reshape((height, width)).astype(numpy.int64)
+
+
+def final_image_check(json_sock, data_sock, num_scans=4, mode="Fixed", frames_ms=500,
+                      output_path="final_image_check.npz"):
+    """Establish what LabVIEW puts in Image1 (Image32Main) and Image2 (ImageBuf) for the
+    final scan of a Fixed-like acquisition, to decide whether the driver's final-scan
+    workaround (publish Image2(final) - Image1(final) in place of Image1(final)) is needed.
+
+    Uses a long exposure so that every frame 1..num_scans is read, then repeats GET_IMAGE
+    after completion (what the driver's LastBuffer command does). Pixel relationships are
+    tested with both byte orders, since the wire pixel byte order is itself unverified.
+    """
+    print(f"Final-image check: mode={mode}, numScans={num_scans}, frames={frames_ms} ms")
+    for name, value in (("acqMode", mode), ("numScans", num_scans), ("frames", frames_ms)):
+        if not _set_verified(json_sock, name, value):
+            print("Aborting: acquisition parameters could not be applied.")
+            return
+    time.sleep(STARTUP_DELAY_S)
+    send_msg(json_sock, cmd_start())
+    if not wait_for_labview_ready(json_sock, data_sock):
+        print("WARNING: completedScans never reset to 0 after START; results may include stale frames.")
+
+    frames = {}
+    last_index = None
+    deadline = time.time() + ACQ_TIMEOUT_S + num_scans * frames_ms / 1000.0 * 50
+    while time.time() < deadline:
+        try:
+            stats = _request(json_sock, data_sock, cmd_get_acq_stats)
+        except FrameNotReady:
+            time.sleep(0.01)
+            continue
+        idx, state, done = stats["index"], stats["acq_state"], stats["completed_scans"]
+        # The final frame is only read once LabVIEW reports standby, as the driver does.
+        if idx > 0 and idx != last_index and idx <= num_scans and (idx < num_scans or state == 0):
+            try:
+                frame = _request(json_sock, data_sock, cmd_get_image, want_image=True)
+            except FrameNotReady:
+                continue
+            frames[frame["index"]] = frame
+            print(f"  read frame {frame['index']}: state={frame['acq_state']} "
+                  f"completedScans={frame['completed_scans']}")
+            last_index = idx
+        if state == 0 and done >= num_scans and idx == num_scans and num_scans in frames:
+            break
+        time.sleep(0.02)
+    else:
+        print("ERROR: timed out before the final frame was read.")
+        return
+
+    time.sleep(1.0)
+    # What the driver's LastBuffer command does.
+    after = _request(json_sock, data_sock, cmd_get_image, want_image=True)
+    print(f"  GET_IMAGE after completion: index={after['index']} state={after['acq_state']} "
+          f"completedScans={after['completed_scans']}")
+
+    missing = [k for k in range(1, num_scans + 1) if k not in frames]
+    if missing:
+        print(f"WARNING: frames {missing} were not read (increase frames_ms); relations involving them are skipped.")
+
+    final = frames[num_scans]
+    print("\nByte-order independent checks:")
+    print(f"  final Image1 all zero:               {not any(final['body1'])}")
+    print(f"  final Image1 == final Image2:         {final['body1'] == final['body2']}")
+    print(f"  after-completion Image1 == final Image1: {after['body1'] == final['body1']}")
+    print(f"  after-completion Image2 == final Image2: {after['body2'] == final['body2']}")
+
+    for label, dtype in (("big-endian", ">i4"), ("little-endian", "<i4")):
+        img1 = {k: _decode(f["body1"], f["w1"], f["h1"], dtype) for k, f in frames.items()}
+        img2 = {k: _decode(f["body2"], f["w2"], f["h2"], dtype) for k, f in frames.items()}
+        print(f"\nDecoded as {label}:")
+        print("  k   sum(Image1)        sum(Image2)")
+        for k in sorted(frames):
+            s1 = None if img1[k] is None else int(img1[k].sum())
+            s2 = None if img2[k] is None else int(img2[k].sum())
+            print(f"  {k:<3d} {s1!s:<18} {s2!s}")
+        # Which relation does Image2 follow on the non-final frames?
+        rel = {"Image2(k) == Image1(k)  [buffer = current scan]": [],
+               "Image2(k) == Image2(k-1) + Image1(k)  [accumulated incl. current]": [],
+               "Image2(k) == Image2(k-1) + Image1(k-1)  [accumulated excl. current]": []}
+        for k in range(2, num_scans):
+            if k in frames and k - 1 in frames and img1[k] is not None and img2[k] is not None:
+                rel["Image2(k) == Image1(k)  [buffer = current scan]"].append(numpy.array_equal(img2[k], img1[k]))
+                rel["Image2(k) == Image2(k-1) + Image1(k)  [accumulated incl. current]"].append(
+                    numpy.array_equal(img2[k], img2[k - 1] + img1[k]))
+                rel["Image2(k) == Image2(k-1) + Image1(k-1)  [accumulated excl. current]"].append(
+                    numpy.array_equal(img2[k], img2[k - 1] + img1[k - 1]))
+        for name, results in rel.items():
+            verdict = "n/a" if not results else ("holds" if all(results) else
+                                                  f"fails ({results.count(False)}/{len(results)})")
+            print(f"  {name}: {verdict}")
+        if num_scans - 1 in frames:
+            true_final = img2[num_scans] - img2[num_scans - 1]
+            driver_output = img2[num_scans] - img1[num_scans]
+            print(f"  Image2(N) - Image2(N-1) == final Image1:       {numpy.array_equal(true_final, img1[num_scans])}")
+            print(f"  driver output Image2(N)-Image1(N) == Image2(N)-Image2(N-1): "
+                  f"{numpy.array_equal(driver_output, true_final)}")
+
+    numpy.savez(output_path,
+                **{f"image1_{k}": numpy.frombuffer(f["body1"], dtype=numpy.uint8) for k, f in frames.items()},
+                **{f"image2_{k}": numpy.frombuffer(f["body2"], dtype=numpy.uint8) for k, f in frames.items()},
+                after_image1=numpy.frombuffer(after["body1"], dtype=numpy.uint8),
+                after_image2=numpy.frombuffer(after["body2"], dtype=numpy.uint8))
+    print(f"\nRaw bodies saved to {output_path}")
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--final-image-check":
+        args = sys.argv[2:]
+        num_scans = int(args[0]) if len(args) > 0 else 4
+        mode = args[1] if len(args) > 1 else "Fixed"
+        frames_ms = int(args[2]) if len(args) > 2 else 500
+        json_sock, data_sock = connect_to_server()
+        try:
+            final_image_check(json_sock, data_sock, num_scans=num_scans, mode=mode, frames_ms=frames_ms)
+        finally:
+            try:
+                send_msg(json_sock, cmd_stop())
+            except (ServerDisconnected, OSError):
+                pass
+            json_sock.close()
+            data_sock.close()
+        return
+
     if len(sys.argv) > 1 and sys.argv[1] == "--size-test":
         args = sys.argv[2:]
         samples_per_size = int(args[0]) if len(args) > 0 else 15

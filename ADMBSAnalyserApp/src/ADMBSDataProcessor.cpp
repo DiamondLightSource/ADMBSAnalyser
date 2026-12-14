@@ -6,7 +6,6 @@
 //
 // Methods contained:
 //   setEnergyScales()    - energy and lens scale setup
-//   substract_images()   - image arithmetic helper (private)
 //   dataCallback()       - acquired image data callback
 //   liveDataCallback()   - live preview data callback
 //   getImageSize()       - image dimension update
@@ -20,7 +19,6 @@
 #include <epicsTypes.h>
 #include "NDArray.h"
 #include "ADMBSAnalyser.h"
-#include "ImageArithmetic.h"
 
 
 void ADMBSAnalyser::setEnergyScales()
@@ -54,32 +52,6 @@ void ADMBSAnalyser::setEnergyScales()
         lens_scale[index] = lscalemin + ((double)index * lscalemult);
     }
     doCallbacksFloat64Array(lens_scale.data(), numSlices, ADMBSAnalyserLScale_, 0);
-}
-
-
-std::vector<char> ADMBSAnalyser::substract_images(const char* image1, const char* image2,
-                                                 int length, int /*dataSize*/)
-/**
- * Get the difference between two image data arrays.
- * Used to reconstruct Image32Main for the last fixed-mode scan (see the workaround note in
- * dataCallback() and documentation/Interface_Improvement_Suggestions.md).
- *
- * @param image1 input data array to substract background from
- * @param image2 input background data array to substract
- * @param length number of elements in the data array
- * @param dataSize size of each element in bytes (unused - always sizeof(epicsInt32))
- *
- * @returns a new data array consisting of the difference between the two input arrays
- */
-{
-    DEBUG(5, "ADMBSAnalyser::substract_images(const char*, const char*, int, int) has been called.");
-
-    std::vector<char> result(length * sizeof(epicsInt32));
-    subtractImages(reinterpret_cast<const int32_t*>(image1),
-                   reinterpret_cast<const int32_t*>(image2),
-                   length,
-                   reinterpret_cast<int32_t*>(result.data()));
-    return result;
 }
 
 
@@ -131,27 +103,6 @@ asynStatus ADMBSAnalyser::dataCallback(char *pDataIn, int width, int height, int
                   &dest[((height - 1 - i) * width) * dataSize]);
     }
 
-    // A1Soft itself resets Image32Main to 0 for the last scan in fixed mode; this is a
-    // LabVIEW-side bug (documentation/Interface_Improvement_Suggestions.md), not a driver
-    // design choice, and this reconstruction must stay until that LabVIEW-side fix ships.
-    if ((last_scan_) && (t_Image == t_ImageBuff)) {
-        DEBUG(3, "Calculating Image32Main data for the last acquisition scan.");
-
-        int length = width * height;
-        std::vector<char> pImageDelta = substract_images((char*)(pImage->pData),
-                                             (char*)(this->pArrays[2]->pData),
-                                             length, dataSize);
-        DEBUG(4, "Overwriting last Image32Main data with corrected value.");
-        memcpy(this->pArrays[2]->pData, pImageDelta.data(), dims[0]*dims[1]*dataSize);
-
-        getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
-        if (arrayCallbacks) {
-            DEBUG(4, "NDArray callback for the corrected Image32Main data.");
-            DriverUnlockGuard unlockForCallback(this);
-            doCallbacksGenericPointer(this->pArrays[2], NDArrayData, 2);
-        }
-    }
-
     pImage->dataType = NDInt32;
     pImage->ndims = ndims;
     pImage->dims[0].size = dims[0];
@@ -165,36 +116,20 @@ asynStatus ADMBSAnalyser::dataCallback(char *pDataIn, int width, int height, int
 
     this->getAttributes(pImage->pAttributeList);
 
-    if (!((last_scan_) && (t_Image == t_ImageMain32))) {
-        DEBUG(4, "NDArray data callback.");
-        getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
-        if (arrayCallbacks) {
-            DriverUnlockGuard unlockForCallback(this);
-            doCallbacksGenericPointer(pImage, NDArrayData, index);
-        }
-    } else {
-        DEBUG(4, "Labview bug -- Received data will be null.");
-        DEBUG(4, "Don't push it to callbacks, just save generic image info to pArrays");
+    // Every scan's Image32Main, the final one included, is published exactly as received:
+    // LabVIEW sends the real final-scan image (Image1(N) == Image2(N) - Image2(N-1), Image2
+    // being the running total), so no reconstruction is needed.
+    DEBUG(4, "NDArray data callback.");
+    getIntegerParam(NDArrayCallbacks, &arrayCallbacks);
+    if (arrayCallbacks) {
+        DriverUnlockGuard unlockForCallback(this);
+        doCallbacksGenericPointer(pImage, NDArrayData, index);
     }
 
     if (this->pArrays[index]) this->pArrays[index]->release();
     this->pArrays[index] = pImage;
 
     callParamCallbacks();
-
-    if ((last_scan_) && (t_Image == t_ImageBuff)) {
-        if (debug_level >= 4) {
-            NDArrayInfo_t arrayInfo;
-            this->pArrays[index]->getInfo(&arrayInfo);
-            DEBUG(4, "Old image buffer data:");
-            DEBUG(4, "\tlength=" << arrayInfo.nElements << ", nbytes=" << arrayInfo.totalBytes
-                      << ", size=" << arrayInfo.xSize << "x" << arrayInfo.ySize);
-            this->pArrays[2]->getInfo(&arrayInfo);
-            DEBUG(4, "New Image32Main data:");
-            DEBUG(4, "\tlength=" << arrayInfo.nElements << ", nbytes=" << arrayInfo.totalBytes
-                      << ", size=" << arrayInfo.xSize << "x" << arrayInfo.ySize);
-        }
-    }
 
     return status;
 }
