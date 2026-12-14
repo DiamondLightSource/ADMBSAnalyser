@@ -72,13 +72,14 @@ data frames are consumed including their bodies before being discarded by
 message ID, to retain stream alignment. The parser accumulates fragmented
 headers but currently requests each body in a single read.
 
-**Pixel byte order needs commissioning:** header fields are converted from
-network order, but the driver copies pixel bytes into `NDInt32` NDArrays without
-byte swapping. The simulator generates little-endian pixels for the current
-little-endian linux-x86_64 IOC target, regardless of the simulator host's
-byte order. This agreement does not establish the real server's pixel format or
-support for a big-endian IOC. Validate actual numeric values using the
-[hardware validation procedure](Hardware_Validation.md) before trusting them.
+**Pixel byte order:** header fields are big-endian and converted from network
+order, but pixel bodies are **little-endian** and are copied into `NDInt32`
+NDArrays without byte swapping. This is correct for the little-endian
+linux-x86_64 IOC target; a big-endian IOC would need to swap them. The
+simulator also generates little-endian pixels. Image 2 is the running total
+including the current scan (Image 1(N) = Image 2(N) - Image 2(N-1)).
+`etc/scripts/real_client.py --final-image-check` verifies both properties
+against a server; re-run it when the server release changes.
 
 ## Parameters and mode constraints
 

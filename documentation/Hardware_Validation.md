@@ -37,8 +37,7 @@ LabVIEW and driver release.
    with one another or a display. Include a negative pixel if available.
 3. Reverse the order of rows to match the driver's vertical flip, then compare
    all numeric pixels with the corresponding IOC NDArray: acquired Image2 at
-   address 0, Image1 at address 2 and live image at address 1. Account for
-   the special final-scan handling below.
+   address 0, Image1 at address 2 and live image at address 1.
 4. Record the observed wire order and IOC native order. The driver does not
    swap pixel bodies; a mismatch is a data-integrity issue to resolve before
    relying on intensities. Also check plugins and saved output retain the
@@ -46,28 +45,23 @@ LabVIEW and driver release.
 
 ## Final fixed-like scan check
 
-Use Fixed mode first. Run a one-scan acquisition and a multi-scan acquisition
-(for example, two or three scans) with a reproducible pattern that changes
-between scans. Retain the raw Image1 and Image2 for every accepted scan, their
-headers, and all address-0 and address-2 callbacks. Include a non-final scan
-as a control. Check for skipped indices and correlate callbacks with the
-correct messages; repeat an inconclusive run rather than inferring missing
-frames.
+The driver publishes every scan's Image1 (address 2) and Image2 (address 0)
+exactly as received, including the final scan. This relies on two server
+properties that should be re-checked for each server release:
 
-For a server whose Image2 is an incremental accumulation with a zero initial
-baseline, the expected final per-scan image is
-`Image2(final) - Image2(previous)`; for one scan use zero as the previous
-accumulation. Confirm those server semantics independently, including whether
-Image32Main resets between scans. Compare the result and the raw final Image1
-with an independent final-scan reference, and compare the published address-2
-array exactly after orientation alignment. Perform the reference subtraction
-in a wider integer type and flag signed Int32 overflow rather than assuming
-wraparound is valid.
+- Image2 is the running total including the current scan, so
+  Image1(N) = Image2(N) - Image2(N-1).
+- The final scan's Image1 is the real final-scan image (an earlier server
+  release reset it to zero, which the driver used to work around by
+  reconstructing it).
 
-The current driver suppresses the initial final Image1 callback and subtracts
-its stored address-2 array from the new Image2 before publishing address 2.
-It does not explicitly retain the previous accumulated Image2. If the
-published result differs from the verified reference, preserve captures and
-configuration for investigation; do not treat the workaround as validated.
-Repeat for Dither and FixedTrigd only when supported and approved on the
-target instrument.
+`etc/scripts/real_client.py --final-image-check [numScans] [mode] [frames_ms]`
+runs a short Fixed, FixedTrigd or Dither acquisition slowly enough to read
+every frame, repeats GET_IMAGE after completion, and reports both properties
+together with the pixel byte order (each relation is tested with big- and
+little-endian decoding). Expected result: final Image1 not all zero; "accumulated
+incl. current" holds; "Image2(N) - Image2(N-1) == final Image1" is true; all of
+these with little-endian decoding only. If the final Image1 is zero again, do not
+publish it: report the regression to the server owner and reinstate a
+reconstruction based on Image2(N) - Image2(N-1), which requires frame N-1 to
+have been read.

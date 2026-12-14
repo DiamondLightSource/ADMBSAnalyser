@@ -59,13 +59,15 @@ Update logic: `ADMBSAnalyserApp/src/ADMBSParameterManager.cpp` (`updateParameter
 | TotSteps_RBV | ADMBSAnalyser_TOT_PROG | Aliased (see note) | `updateParameters()`, from EA `totSteps` (fixed); overwritten by acquisition |
 | CONNECTED_RBV | ADMBSAnalyser_CONNECTED | Acquisition/status-derived | `ADMBSConnectionManager.cpp` |
 | AnalyserState_RBV | ADMBSAnalyser_ANALYSER_STATE | Acquisition/status-derived (dual-source) | `updateParameters()` (idle JSON state) and `ADMBSProtocolHandler.cpp` (data-port header) |
-| CompletedScans_RBV | ADMBSAnalyser_CompletedScans | Acquisition/status-derived | `ADMBSProtocolHandler.cpp` |
+| CompletedScans_RBV | ADMBSAnalyser_CompletedScans | Acquisition/status-derived | `ADMBSAcquisitionController.cpp`, from the GET_ACQ_STATS scan field (see architecture guide) |
+| CurrentScanNumber_RBV | ADMBSAnalyser_ScanNumber | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` / `AcquisitionCounters.cpp` (Swept: from the frame index) |
+| CurrentStepNumber_RBV | ADMBSAnalyser_StepNumber | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` / `AcquisitionCounters.cpp` (Swept: from the frame index; -1 between scans) |
 | ScanTime_RBV | ADMBSAnalyser_ScanTime | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
 | LastScanTime_RBV | ADMBSAnalyser_LastScanTime | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
 | TotalTime_RBV | ADMBSAnalyser_TotalTime | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
 | ImageIndex_RBV | ADMBSAnalyser_IMG_IDX | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
-| ProgressCounter_RBV | ADMBSAnalyser_PROG_CNTR | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
-| ProgressPct_RBV | ADMBSAnalyser_PROG_PCT | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
+| ProgressCounter_RBV | ADMBSAnalyser_PROG_CNTR | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` (frames actually read) |
+| ProgressPct_RBV | ADMBSAnalyser_PROG_PCT | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` (LabVIEW position, from the frame index) |
 | PreProgress_RBV | ADMBSAnalyser_PRE_PROG | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
 | NumExposuresCounter_RBV | ADNumExposuresCounter | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
 | NumImagesCounter_RBV | ADNumImagesCounter | Acquisition/status-derived | `ADMBSAcquisitionController.cpp` |
