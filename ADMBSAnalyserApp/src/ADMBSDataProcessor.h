@@ -5,7 +5,6 @@
 // member functions of ADMBSAnalyser into a dedicated translation unit:
 //
 //   setEnergyScales()     - energy and lens scale setup
-//   substract_images()    - image arithmetic helper
 //   dataCallback()        - acquired image data callback
 //   liveDataCallback()    - live preview data callback
 //   getImageSize()        - image dimension update

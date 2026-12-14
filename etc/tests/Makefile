@@ -44,18 +44,12 @@ SRCS_FP     = test_FrameProtocol.cpp \
               $(SRC_DIR)/FrameProtocol.cpp
 
 # -----------------------------------------------------------------------
-# test_ImageArithmetic — subtractImages() pixel arithmetic (header-only)
-# -----------------------------------------------------------------------
-TARGET_IA   = test_ImageArithmetic
-SRCS_IA     = test_ImageArithmetic.cpp
-
-# -----------------------------------------------------------------------
 # test_ModeRestriction — checkModeRestriction() table lookup (header-only)
 # -----------------------------------------------------------------------
 TARGET_MR   = test_ModeRestriction
 SRCS_MR     = test_ModeRestriction.cpp
 
-TARGETS = $(TARGET_AC) $(TARGET_EAV) $(TARGET_JG) $(TARGET_FP) $(TARGET_IA) $(TARGET_MR)
+TARGETS = $(TARGET_AC) $(TARGET_EAV) $(TARGET_JG) $(TARGET_FP) $(TARGET_MR)
 
 # -----------------------------------------------------------------------
 # test_ConcurrentTransportPattern — locking-pattern stress test for the per-channel
@@ -86,9 +80,6 @@ $(TARGET_JG): $(SRCS_JG)
 $(TARGET_FP): $(SRCS_FP)
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -I. -o $@ $(SRCS_FP) $(LDFLAGS)
 
-$(TARGET_IA): $(SRCS_IA)
-	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -o $@ $(SRCS_IA) $(LDFLAGS)
-
 $(TARGET_MR): $(SRCS_MR)
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) -o $@ $(SRCS_MR) $(LDFLAGS)
 
@@ -106,7 +97,6 @@ run: $(TARGETS)
 	@echo "=== test_EAVariable ===";          ./$(TARGET_EAV)
 	@echo "=== test_JsonGenerator ===";       ./$(TARGET_JG)
 	@echo "=== test_FrameProtocol ===";       ./$(TARGET_FP)
-	@echo "=== test_ImageArithmetic ===";     ./$(TARGET_IA)
 	@echo "=== test_ModeRestriction ===";      ./$(TARGET_MR)
 ifeq ($(CONCURRENCY),1)
 	@echo "=== test_ConcurrentTransportPattern ==="; ./$(TARGET_CTP)

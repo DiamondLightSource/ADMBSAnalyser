@@ -438,20 +438,10 @@ private:
     std::vector<double>             energy_scale;
     std::vector<double>             lens_scale;
 
-    // A1Soft resets Image32Main to 0 for the last scan in fixed mode (LabVIEW-side bug, tracked
-    // as documentation/Interface_Improvement_Suggestions.md); this workaround must stay
-    // until that LabVIEW-side fix ships.
-    enum ImageDataType {
-        t_ImageBuff = 0,        // Accumulated image
-        t_ImageMain32 = 1,      // Single acquisition image
-    };
-    ImageDataType                   t_Image;
-    bool                            last_scan_;
     // Set once the driver has computed and pushed the first TotSteps value for this connection;
     // guards against a later idle GET * heartbeat overwriting a total now owned by the
     // acquisition state machine (see the totSteps case in ADMBSParameterManager::updateParameters()).
     bool                            totStepsSeeded_;
-    std::vector<char>               substract_images(const char* image1, const char* image2, int length, int dataSize);
 
 protected:
     int ADMBSAnalyserConnect_;

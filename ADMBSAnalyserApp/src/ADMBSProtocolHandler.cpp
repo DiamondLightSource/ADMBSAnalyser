@@ -376,7 +376,6 @@ asynStatus ADMBSAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *receive
     // at level 4 for comparison.
 
     // Push Image32Main (single-scan image) if valid.
-    t_Image = t_ImageMain32;
     if (frame.index >= 0 && frame.width1 > 0 && frame.height1 > 0 && frame.acqState != 2) {
         dataCallback(frame.pixels1.data(), frame.width1, frame.height1, 2);
     } else if (frame.index >= 0 && (frame.width1 <= 0 || frame.height1 <= 0 || frame.acqState == 2)) {
@@ -386,7 +385,6 @@ asynStatus ADMBSAnalyser::asynDataWriteRead(int /*requestedIndex*/, int *receive
     }
 
     // Push ImageBuff (accumulated image) if valid.
-    t_Image = t_ImageBuff;
     if (frame.index >= 0 && frame.width2 > 0 && frame.height2 > 0 && frame.acqState != 2) {
         dataCallback(frame.pixels2.data(), frame.width2, frame.height2, 0);
         int arrayCounter;

@@ -403,7 +403,6 @@ bool ADMBSAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, in
             imageAcqCounter = 0;
             previousScanNumber = 0;
             currentScanNumber = 1;
-            last_scan_ = false;
             // CompletedScans_RBV only ever increases within an image (processNewIndex()), so
             // restart it for the next image of a Multiple-mode sequence.
             setIntegerParam(ADMBSAnalyserCompletedScans_, 0);
@@ -497,14 +496,6 @@ asynStatus ADMBSAnalyser::handleImageDataReading(AcquisitionFrameState &frameSta
                                                 int numSteps, int numScans, int totSteps, std::string &mode)
 {
     DEBUG(5, "ADMBSAnalyser::handleImageDataReading() has been called.");
-
-    // A1Soft resets Image32Main to 0 for the last scan in fixed mode (see dataCallback() and
-    // documentation/Interface_Improvement_Suggestions.md); flag it here so dataCallback()
-    // knows to apply the substract_images() correction.
-    if (isFixedLikeMode(mode) && (frameState.currentScanNumber == numScans)) {
-        last_scan_ = true;
-        DEBUG(4, "Last scan iteration detected.");
-    }
 
     // Read image data if available.
     asynStatus status = asynDataWriteRead(frameState.currentIndex, &receivedIndex);
@@ -1051,7 +1042,6 @@ void ADMBSAnalyser::ADMBSAnalyserTask()
             imageAcqCounter = 0;
             imageCounter = 0;
             stuckSentinelCount = 0;
-            last_scan_ = false;
             setIntegerParam(ADMBSAnalyserImageIndex_, 0);
 
             if (!status) {
