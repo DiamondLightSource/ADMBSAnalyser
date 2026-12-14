@@ -390,6 +390,19 @@ asynStatus ADMBSAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
     int alternateVariableID;
     int alternateVariableValue;
 
+    // Driver-side setting (not a LabVIEW parameter): store it directly, at any time -- see the
+    // matching block at the top of writeFloat64() for why it must be handled here.
+    if (varIndex == ADMBSAnalyserStandbyTimeoutMs_) {
+        if (value < 0) {
+            setStringParam(ADStatusMessage, "ERROR: value must not be negative");
+            callParamCallbacks();
+            return asynError;
+        }
+        setIntegerParam(varIndex, value);
+        callParamCallbacks();
+        return asynSuccess;
+    }
+
     // Guard against attempts to write to parameters before the first successful connection and parameter initialization.
     if (!ADMBSAnalyserParamsInstantiated_) {
         DEBUG(1, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
@@ -841,6 +854,21 @@ asynStatus ADMBSAnalyser::writeInt32(asynUser *pasynUser, epicsInt32 value)
 asynStatus ADMBSAnalyser::writeFloat64(asynUser *pasynUser, epicsFloat64 value)
 {
     DEBUG(5, "ADMBSAnalyser::writeFloat64(asynUser, epicsFloat64) has been called.");
+
+    // Driver-side settings (not LabVIEW parameters): store them directly, at any time. They
+    // must be handled before the generic path below, which treats every parameter numbered
+    // from FIRST_MBS_DETECTOR_PARAM upwards as a LabVIEW (EA) parameter and silently drops
+    // anything not in paramMap.
+    if (pasynUser->reason == ADMBSAnalyserAcqStartDelay_ || pasynUser->reason == ADMBSAnalyserControlTimeout_) {
+        if (value < 0.0) {
+            setStringParam(ADStatusMessage, "ERROR: value must not be negative");
+            callParamCallbacks();
+            return asynError;
+        }
+        setDoubleParam(pasynUser->reason, value);
+        callParamCallbacks();
+        return asynSuccess;
+    }
 
     if (!ADMBSAnalyserParamsInstantiated_) {
         DEBUG(1, "Parameters not yet instantiated, only allowing writes to the connect parameter to enable reconnection.");
