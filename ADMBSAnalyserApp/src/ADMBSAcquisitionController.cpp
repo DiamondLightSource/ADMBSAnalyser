@@ -83,7 +83,12 @@ asynStatus ADMBSAnalyser::startAcquisition()
     std::string jsonOut(jg->startAcq(jg->currentCommandIndex()+1));
     snprintf(cmd, sizeof(cmd), "%s", jsonOut.c_str());
     DEBUG(3, "Start Acquisition Command: " << cmd);
+    haveStartAckTime_ = false;
     status = asynWriteRead(cmd, EA_MAX_STRING);
+    if (!status) {
+        epicsTimeGetCurrent(&startAckTime_);
+        haveStartAckTime_ = true;
+    }
 
     // LabVIEW continues streaming on the live data port during an acquisition,
     // so enable the flag to reflect that live data is active.
@@ -278,7 +283,7 @@ asynStatus ADMBSAnalyser::startLiveData()
 // -> manages out-of-order detection
 asynStatus ADMBSAnalyser::processReceivedImageIndex(int receivedIndex, int &currentIndex, int &nextIndex, int &lastIndex,
                                                     int &currentScanNumber, int &currentPreImage, int &totPreImages,
-                                                    int numSteps, std::string &mode, int &acquisitionState)
+                                                    int numSteps, std::string &mode, int &/*acquisitionState*/)
 {
     DEBUG(5, "ADMBSAnalyser::processReceivedImageIndex() has been called.");
 
@@ -290,11 +295,25 @@ asynStatus ADMBSAnalyser::processReceivedImageIndex(int receivedIndex, int &curr
             if (totPreImages == 0) {
                 totPreImages = -receivedIndex;
             }
-            // Update the pre-image acquisition progress bar
+            // Update the pre-image acquisition progress bar -- except for an index -1 that does
+            // not follow another pre-image: LabVIEW can report a transient -1 just before a
+            // sweep's last frame, and a stale -1 right after START (lastIndex still the start-up
+            // sentinel); either would show PreProgress_RBV at 100% for one poll. A genuine final
+            // pre-image -1 follows another pre-image.
             currentPreImage = totPreImages + receivedIndex + 1;
-            setIntegerParam(ADMBSAnalyserPreProgress_, (currentPreImage * 100 / totPreImages));
-            callParamCallbacks();
-            DEBUG(2, "Swept mode, acquisition of pre-image " << currentPreImage << " completed.");
+            bool genuinePreImage = (receivedIndex < -1) ||
+                                   (lastIndex < 0 && lastIndex != SWEPT_INIT_SENTINEL);
+            if (genuinePreImage) {
+                int pct = currentPreImage * 100 / totPreImages;
+                if (pct < 0)   pct = 0;     // a stale first pre-image index can exceed totPreImages
+                if (pct > 100) pct = 100;
+                setIntegerParam(ADMBSAnalyserPreProgress_, pct);
+                callParamCallbacks();
+                DEBUG(2, "Swept mode, acquisition of pre-image " << currentPreImage << " completed.");
+            } else {
+                DEBUG(2, "Ignoring transient/stale pre-image index -1 (previous index "
+                      << lastIndex << ") for pre-progress.");
+            }
             // Do not advance the frame index; the next real frame still starts at currentIndex.
             nextIndex = currentIndex;
         } else {
@@ -323,7 +342,8 @@ asynStatus ADMBSAnalyser::processReceivedImageIndex(int receivedIndex, int &curr
             DEBUG(1, "Skipping " << skip << " frame(s) at index " << currentIndex << " in " << mode << " mode.");
             currentIndex = receivedIndex;
             nextIndex = receivedIndex + 1;
-            if (!isFixedLikeMode(mode)) { currentScanNumber = receivedIndex; }
+            // Scan numbers are not adjusted here: advanceAcquisitionCounters() derives them
+            // from the index of the frame actually read, in every mode.
         }
     }
     else {
@@ -332,12 +352,9 @@ asynStatus ADMBSAnalyser::processReceivedImageIndex(int receivedIndex, int &curr
         nextIndex = currentIndex + 1;
     }
 
-    // Check if the full scan has completed
+    // Holding back a final frame until LabVIEW reports it ready is done by re-polling in
+    // processNewIndex(), before this function is called.
     DEBUG(4, "Scan completion progress: receivedIndex=" << receivedIndex);
-    if ((receivedIndex == lastIndex + numSteps) && (acquisitionState)) {
-        DEBUG(3, "Final image data but A1Soft completion flag not ready.");
-        return asynError;
-    }
 
     return asynSuccess;
 }
@@ -359,6 +376,11 @@ bool ADMBSAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, in
     if ((previousScanNumber == currentScanNumber) && (numScans != 0)) {
         imageCounter++;
         setIntegerParam(ADNumImagesCounter, imageCounter);
+        // All numScans scans of this image are done (completion is derived from the frame
+        // index, so it is exact). Publish the final count here as the standby terminal paths
+        // do: the stats header that completed the image may not have been able to raise
+        // CompletedScans_RBV that far (see boundCompletedScans()).
+        setIntegerParam(ADMBSAnalyserCompletedScans_, numScans);
 
         getIntegerParam(ADImageMode, &imageMode);
         getIntegerParam(ADNumImages, &numImages);
@@ -382,6 +404,9 @@ bool ADMBSAnalyser::handleMultiImageSequence(int &acquire, int &imageCounter, in
             previousScanNumber = 0;
             currentScanNumber = 1;
             last_scan_ = false;
+            // CompletedScans_RBV only ever increases within an image (processNewIndex()), so
+            // restart it for the next image of a Multiple-mode sequence.
+            setIntegerParam(ADMBSAnalyserCompletedScans_, 0);
             if (startAcquisition()) {
                 setIntegerParam(ADAcquire, 0);
                 setIntegerParam(ADStatus, ADStatusError);
@@ -498,13 +523,69 @@ asynStatus ADMBSAnalyser::handleImageDataReading(AcquisitionFrameState &frameSta
         // counted as real acquisition frames: skip all counter and scan-state updates.
         if (receivedIndex < 0) {
             DEBUG(2, "Pre-image frame (index=" << receivedIndex << ") consumed; skipping counter updates.");
+
+            // Swept: a pre-image after real frames proves the previous scan has finished. If its
+            // last frame was missed (frequent with short exposures), the scan boundary would
+            // otherwise only be recognised at the next scan's first real frame, leaving
+            // CurrentStepNumber_RBV/CurrentScanNumber_RBV on the old scan through all of these
+            // pre-images. currentIndex-1 is the last real index this acquisition accepted.
+            // Index -1 is excluded: besides being the last pre-image (by which time the first
+            // pre-image has long since marked the boundary), LabVIEW can report a transient -1
+            // just before a sweep's last frame, which would otherwise mark the scan complete one
+            // frame early.
+            if (mode == "Swept" && receivedIndex < -1 &&
+                frameState.imageAcqCounter > 0 && frameState.currentScanStepNumber != -1) {
+                AcquisitionCounterState counters = { frameState.imageAcqCounter, frameState.currentScanNumber,
+                                                     frameState.previousScanNumber, frameState.currentScanStepNumber };
+                bool newlyCompleted = markSweptScanBoundary(counters, numScans, numSteps, frameState.currentIndex - 1);
+                frameState.previousScanNumber    = counters.previousScanNumber;
+                frameState.currentScanNumber     = counters.currentScanNumber;
+                frameState.currentScanStepNumber = counters.currentScanStepNumber;
+                if (newlyCompleted) {
+                    DEBUG(2, "Scan " << frameState.previousScanNumber << " completed (last frame missed; "
+                          << "detected from pre-image " << receivedIndex << ").");
+                    // Same timing side effects as a normally-detected boundary, except
+                    // PreProgress_RBV, which processReceivedImageIndex() has just set for this
+                    // very pre-image.
+                    setDoubleParam(ADMBSAnalyserLastScanTime_, time_diff);
+                    epicsTimeGetCurrent(&scanStart_);
+                    detectorIsOn_ = true;
+                }
+                setIntegerParam(ADMBSAnalyserStepNumber_, frameState.currentScanStepNumber);
+                setIntegerParam(ADMBSAnalyserScanNumber_, frameState.currentScanNumber);
+            }
             return asynSuccess;
+        }
+
+        // Index used for the Swept scan/step derivation. receivedIndex is now the data frame's
+        // own index, which is normally the stats index or one ahead (LabVIEW can move on between
+        // GET_ACQ_STATS and GET_IMAGE), and can be the previous scan's last frame re-delivered
+        // during pre-images. Anything outside [currentIndex-1, currentIndex+1] is untrustworthy
+        // (such as LabVIEW's index shifted by a whole scan, see processReceivedImageIndex()), so
+        // clamp to that window.
+        int frameIndex = receivedIndex;
+        if (frameIndex > frameState.currentIndex + 1) {
+            DEBUG(1, "Data frame index " << receivedIndex << " too far ahead of expected "
+                  << frameState.currentIndex << "; using expected index for scan/step counters.");
+            frameIndex = frameState.currentIndex;
+        } else if (frameIndex < frameState.currentIndex - 1) {
+            frameIndex = frameState.currentIndex - 1;
+        }
+        // Only the stats path (which waits for state 0 at the final index, see processNewIndex())
+        // may complete a finite acquisition: a data frame one ahead of the stats index that is the
+        // final frame may still be "moving", and completing on it would end the acquisition
+        // without publishing the final image.
+        {
+            const int finalIndex = (mode == "Swept") ? totSteps - 1 : totSteps;
+            if (totSteps > 0 && frameIndex == finalIndex && frameState.currentIndex < frameIndex) {
+                frameIndex = frameState.currentIndex;
+            }
         }
 
         // Advance the pure counters (no EPICS side-effects).
         AcquisitionCounterState counters = { frameState.imageAcqCounter, frameState.currentScanNumber,
                                              frameState.previousScanNumber, frameState.currentScanStepNumber };
-        bool scanCompleted = advanceAcquisitionCounters(counters, numScans, numSteps, frameState.currentIndex, mode);
+        bool scanCompleted = advanceAcquisitionCounters(counters, numScans, numSteps, frameIndex, mode);
 
         // Write back to caller variables.
         frameState.imageAcqCounter       = counters.imageAcqCounter;
@@ -513,9 +594,16 @@ asynStatus ADMBSAnalyser::handleImageDataReading(AcquisitionFrameState &frameSta
         frameState.currentScanStepNumber = counters.currentScanStepNumber;
 
         // Update EPICS parameters.
+        // ProgressCounter_RBV/NumExposuresCounter_RBV: frames actually processed by the driver
+        // (deliberately shows how many frames are missed). ProgressPct_RBV: LabVIEW's
+        // position in the acquisition, from the frame index (Swept 0-based, Fixed-like 1-based),
+        // so it reaches 100% however many frames were missed.
         setIntegerParam(ADNumExposuresCounter, frameState.imageAcqCounter);
         if (totSteps > 0) {
-            setIntegerParam(ADMBSAnalyserProgressPct_, (frameState.imageAcqCounter * 100 / totSteps));
+            int framesDone = (mode == "Swept") ? frameIndex + 1 : frameIndex;
+            if (framesDone < 0)        framesDone = 0;
+            if (framesDone > totSteps) framesDone = totSteps;
+            setIntegerParam(ADMBSAnalyserProgressPct_, (int)((long long)framesDone * 100 / totSteps));
         }
         setIntegerParam(ADMBSAnalyserProgressCounter_, frameState.imageAcqCounter);
 
@@ -621,10 +709,18 @@ void ADMBSAnalyser::initAcquisitionParameters(
     setIntegerParam(ADNumExposuresCounter, imageAcqCounter);
     setIntegerParam(ADNumImagesCounter, imageCounter);
     setIntegerParam(ADMBSAnalyserScanNumber_, currentScanNumber);
+    // Push the mode's starting step number now (-1 for Swept) so CurrentStepNumber_RBV
+    // already reads -1 while the first scan's pre-images are being consumed; otherwise it
+    // stays at the idle-branch reset value of 0 until the first real frame is processed,
+    // since pre-image frames don't go through the normal counter-update path.
+    setIntegerParam(ADMBSAnalyserStepNumber_, currentScanStepNumber);
     setIntegerParam(ADMBSAnalyserProgressCounter_, 0);
     setIntegerParam(ADMBSAnalyserTotalProgress_, totSteps);
+    // Reset all three timing readbacks (TotalTime_RBV, ScanTime_RBV, LastScanTime_RBV) so a
+    // new measurement never starts out showing the previous measurement's values.
     setDoubleParam(ADMBSAnalyserAcquireTime_, 0);
     setDoubleParam(ADMBSAnalyserScanTime_, 0);
+    setDoubleParam(ADMBSAnalyserLastScanTime_, 0);
     setIntegerParam(TotSteps, totSteps);
     DEBUG(4, "Acquisition parameters: steps=" << (mode == "Swept" ? numSteps : 1)
           << ", scans=" << numScans << ", totSteps=" << totSteps);
@@ -666,6 +762,9 @@ void ADMBSAnalyser::handleUnchangedIndexConditions(
         // Align scan counters so the end-of-acquisition check fires
         // on the very next loop iteration.
         previousScanNumber = currentScanNumber;
+        // LabVIEW reports all scans done; the final frame may never have been processed as a
+        // new index, so set CompletedScans_RBV here too.
+        setIntegerParam(ADMBSAnalyserCompletedScans_, numScans);
     }
     // Terminal condition for Fixed/Dither/FixedTrigd modes: the acquisition
     // completed so fast that the C++ side never observed intermediate frames.
@@ -679,6 +778,7 @@ void ADMBSAnalyser::handleUnchangedIndexConditions(
               << receivedIndex << " (totSteps=" << totSteps
               << "), actScans=" << receivedActScan);
         previousScanNumber = currentScanNumber;
+        setIntegerParam(ADMBSAnalyserCompletedScans_, numScans);
     }
     // Watchdog: if LabVIEW reports standby (State=0) while the index is
     // still at the swept-mode initialization sentinel, the acquisition has
@@ -748,16 +848,33 @@ bool ADMBSAnalyser::processNewIndex(
         return true;
     }
 
-    // Swept start-up: right after START, LabVIEW may still report the previous scan's last
-    // frame (e.g. index 1999, activeScan=1, state=2). Nothing has been accepted yet
-    // (lastIndex/currentIndex still hold their initial SWEPT_INIT_SENTINEL/0), so a positive
-    // index with a non-zero activeScan in a non-standby state is stale; accepting it would push
-    // currentIndex past the real frames and discard them.
-    if (mode == "Swept" && frameState.lastIndex == SWEPT_INIT_SENTINEL && frameState.currentIndex == 0 &&
-        receivedIndex > 0 && receivedActScan > 0 && acquisitionState != 0) {
-        DEBUG(2, "Ignoring stale previous-scan frame at swept start: index " << receivedIndex
-              << ", activeScan=" << receivedActScan << ", state=" << acquisitionState << "; re-polling.");
-        return true;
+    // Start-up: right after START, LabVIEW can still report the previous acquisition's index
+    // (Swept: with or without a non-zero activeScan; Fixed-like: the previous run's final index,
+    // moving). Accepting it would push currentIndex past the real frames (Swept) or count the
+    // previous run's scans towards this one, ending the acquisition early (Fixed-like).
+    // "Nothing accepted yet" means lastIndex/currentIndex still hold their initial values --
+    // a processed pre-image (Swept) or the index-0 readiness signal (Fixed-like) moves
+    // lastIndex on. The decision itself (isStaleStartupFrame(), unit-tested) is bounded to a
+    // short window after the START acknowledgement, so a missed readiness signal or missed
+    // pre-images can only delay frame acceptance, never stall the acquisition.
+    {
+        bool swept = (mode == "Swept");
+        bool nothingAccepted = swept
+            ? (frameState.lastIndex == SWEPT_INIT_SENTINEL && frameState.currentIndex == 0)
+            : (frameState.lastIndex == -1 && frameState.currentIndex == 1);
+        double sinceStart = -1.0;
+        if (haveStartAckTime_) {
+            epicsTimeStamp now;
+            epicsTimeGetCurrent(&now);
+            sinceStart = epicsTimeDiffInSeconds(&now, &startAckTime_);
+        }
+        if (isStaleStartupFrame(swept, nothingAccepted, receivedIndex, receivedActScan,
+                                acquisitionState, frameState.totPreImages, sinceStart)) {
+            DEBUG(2, "Ignoring stale previous-run frame at " << mode << " start: index " << receivedIndex
+                  << ", activeScan=" << receivedActScan << ", state=" << acquisitionState
+                  << ", " << sinceStart << " s after START; re-polling.");
+            return true;
+        }
     }
 
     // If the final-frame index is visible but the LabVIEW state flag is not
@@ -769,7 +886,13 @@ bool ADMBSAnalyser::processNewIndex(
     // the last sequence's final index combined with a non-ready state flag)
     // would corrupt currentIndex at the very start of a new sequence,
     // causing all real intermediate frames to be misclassified and ignored.
-    if ((receivedIndex == totSteps) && (acquisitionState)) {
+    // The final index is totSteps for Fixed-like modes (1-based) but totSteps-1 for Swept
+    // (0-based). Waiting for state 0 matters in Swept too: the final frame can be reported
+    // while LabVIEW is still moving (state 2), and frames in that state are not published.
+    const int finalIndex = (mode == "Swept") ? totSteps - 1 : totSteps;
+    // totSteps > 0: with numScans=0 (unlimited) there is no final frame, and for Swept
+    // finalIndex would be -1, i.e. the last pre-image, which must not be held back.
+    if ((totSteps > 0) && (receivedIndex == finalIndex) && (acquisitionState)) {
         DEBUG(3, "Final image data but A1Soft completion flag not ready.");
         // Do NOT update lastIndex so the next poll re-enters this block
         // and reads the frame once acquisitionState drops to 0.
@@ -787,6 +910,21 @@ bool ADMBSAnalyser::processNewIndex(
               << ", expected " << frameState.currentIndex
               << " — stale frame index, re-polling for correct index.");
         return true;
+    }
+
+    // CompletedScans_RBV: driven from the GET_ACQ_STATS header's scan field, which changes to N
+    // at scan N's last frame and is available on every poll. Only stats frames that survived
+    // every stale/not-ready filter above get here (a stale start-up frame can still report the
+    // previous run's final count), and the PV never moves backwards within an image.
+    {
+        // Limits are in boundCompletedScans() (AcquisitionCounters, unit-tested).
+        int completed = boundCompletedScans(mode == "Swept", receivedActScan, numScans, numSteps,
+                                            frameState.currentScanNumber, receivedIndex);
+        int shown = 0;
+        getIntegerParam(ADMBSAnalyserCompletedScans_, &shown);
+        if (completed > shown) {
+            setIntegerParam(ADMBSAnalyserCompletedScans_, completed);
+        }
     }
 
     // Process received image index (validation, pre-image handling, error recovery)

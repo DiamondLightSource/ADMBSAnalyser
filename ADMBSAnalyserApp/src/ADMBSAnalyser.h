@@ -364,6 +364,11 @@ private:
     // own id counter), so it must not double as a "no reply seen yet" sentinel.
     bool                            firstReplySeen_;
 
+    // Time of the last acknowledged START (initial or Multiple-mode restart); bounds the
+    // stale start-up frame guard (isStaleStartupFrame()). haveStartAckTime_ is false until
+    // a START has been acknowledged.
+    epicsTimeStamp                  startAckTime_;
+    bool                            haveStartAckTime_;
     epicsTimeStamp                  acquireStart_;
     epicsTimeStamp                  scanStart_;
     epicsTimeStamp                  scanCurrent_;

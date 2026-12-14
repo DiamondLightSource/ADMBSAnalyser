@@ -113,6 +113,7 @@ ADMBSAnalyser::ADMBSAnalyser(const char *portName, const char *driverPort, const
     lastImgMsgId_ = -1;
     firstReplySeen_ = false;
     haveLastFrameTimeStamp_ = false;
+    haveStartAckTime_ = false;
     reconnectCount_ = 0;
     stuckSentinelTriggerCount_ = 0;
     shutdownRequested_ = false;
